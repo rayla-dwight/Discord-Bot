@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from bot.cogs.admin_setup_cog import AdminSetupCog, OverrideValueModal, VariableSelect, VariableSelectView
+from bot.services.restart_service import RestartDecision
+
+
+class DummyInteraction:
+    def __init__(self, *, guild=None, user=None) -> None:
+        self.guild = guild
+        self.user = user
+        self.response = SimpleNamespace(send_message=AsyncMock(), send_modal=AsyncMock())
+
+
+def test_is_admin_user_paths() -> None:
+    service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+    cog = AdminSetupCog(bot=SimpleNamespace(), restart_service=service)
+
+    assert cog._is_admin_user(DummyInteraction(guild=None, user=SimpleNamespace(id=1))) is False
+
+    member = SimpleNamespace(
+        id=1,
+        roles=[SimpleNamespace(id=10)],
+        guild_permissions=SimpleNamespace(administrator=True),
+    )
+    interaction = DummyInteraction(guild=object(), user=member)
+    assert cog._is_admin_user(interaction) is True
+
+
+def test_admin_setup_denied_and_success() -> None:
+    service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=False, reason="no"))
+    cog = AdminSetupCog(bot=SimpleNamespace(), restart_service=service)
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=False))
+    interaction = DummyInteraction(guild=object(), user=user)
+
+    asyncio.run(cog.admin_setup.callback(cog, interaction))
+    assert "not authorized" in interaction.response.send_message.await_args.args[0]
+
+
+def test_admin_setup_in_guild_success(monkeypatch) -> None:
+    cog = AdminSetupCog(bot=SimpleNamespace(), restart_service=SimpleNamespace())
+    monkeypatch.setattr(cog, "_is_admin_user", lambda _i: True)
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+    asyncio.run(cog.admin_setup.callback(cog, interaction))
+    assert "Select a variable" in interaction.response.send_message.await_args.args[0]
+
+
+def test_get_current_value_and_get_overrides(monkeypatch) -> None:
+    cog = AdminSetupCog(bot=SimpleNamespace(), restart_service=SimpleNamespace())
+    monkeypatch.setattr("bot.cogs.admin_setup_cog.get_effective_config_values", lambda: {"LOG_LEVEL": "DEBUG"})
+    monkeypatch.setattr("bot.cogs.admin_setup_cog.load_runtime_overrides", lambda: {"LOG_LEVEL": "DEBUG"})
+    assert cog.get_current_value("LOG_LEVEL") == "DEBUG"
+    assert cog.get_overrides() == {"LOG_LEVEL": "DEBUG"}
+
+
+def test_variable_select_and_modal_submit(monkeypatch) -> None:
+    cog = AdminSetupCog(bot=SimpleNamespace(), restart_service=SimpleNamespace())
+    monkeypatch.setattr(cog, "get_current_value", lambda _k: "old")
+    monkeypatch.setattr(cog, "get_overrides", lambda: {"LOG_LEVEL": "INFO"})
+
+    select = VariableSelect(cog=cog)
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+    select._values = ["LOG_LEVEL"]
+    asyncio.run(select.callback(interaction))
+    interaction.response.send_modal.assert_awaited_once()
+
+    modal = OverrideValueModal(key="LOG_LEVEL", current_value="INFO", cog=cog)
+    modal.value._value = "DEBUG"
+    monkeypatch.setattr("bot.cogs.admin_setup_cog.save_runtime_overrides", lambda _o: "x.json")
+    submit_interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+    asyncio.run(modal.on_submit(submit_interaction))
+    submit_interaction.response.send_message.assert_awaited_once()
+
+
+def test_modal_rejects_invalid_value(monkeypatch) -> None:
+    cog = AdminSetupCog(bot=SimpleNamespace(), restart_service=SimpleNamespace())
+    modal = OverrideValueModal(key="STATUS_CHANNEL_ID", current_value="", cog=cog)
+    modal.value._value = "not-int"
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+    asyncio.run(modal.on_submit(interaction))
+    assert "Invalid value" in interaction.response.send_message.await_args.args[0]
+
+
+def test_variable_select_view_contains_selector() -> None:
+    cog = AdminSetupCog(bot=SimpleNamespace(), restart_service=SimpleNamespace())
+    view = VariableSelectView(cog=cog)
+    assert len(view.children) == 1

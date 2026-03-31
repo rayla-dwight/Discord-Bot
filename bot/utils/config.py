@@ -19,6 +19,10 @@ OVERRIDEABLE_ENV_VARS = {
 }
 
 
+def is_test_mode() -> bool:
+    return os.getenv("CODEX", "").upper() == "TRUE"
+
+
 @dataclass(slots=True)
 class Settings:
     discord_bot_token: str

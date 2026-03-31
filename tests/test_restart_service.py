@@ -20,6 +20,7 @@ def test_restart_service_allows_authorized_user() -> None:
 def test_restart_service_blocks_when_in_progress() -> None:
     service = RestartService(allowed_users={1}, allowed_roles=set())
     service.begin_restart()
+    assert service.restart_requested is True
 
     decision = service.validate_restart_request(RestartRequest(user_id=1, role_ids=set()))
     assert not decision.allowed
