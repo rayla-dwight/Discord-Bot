@@ -1,0 +1,115 @@
+import asyncio
+
+import discord
+
+from bot.services.status_service import StatusService
+
+
+class DummyResponse:
+    def __init__(self, status: int) -> None:
+        self.status = status
+        self.reason = "test"
+        self.text = ""
+
+
+def make_not_found() -> discord.NotFound:
+    return discord.NotFound(response=DummyResponse(404), message="missing")
+
+
+def make_forbidden(message: str = "forbidden") -> discord.Forbidden:
+    return discord.Forbidden(response=DummyResponse(403), message=message)
+
+
+class FakeMessage:
+    def __init__(self, message_id: int, content: str = "") -> None:
+        self.id = message_id
+        self.content = content
+        self.raise_on_edit: Exception | None = None
+
+    async def edit(self, *, content: str) -> None:
+        if self.raise_on_edit is not None:
+            raise self.raise_on_edit
+        self.content = content
+
+
+class FakeChannel:
+    def __init__(self) -> None:
+        self.messages: dict[int, FakeMessage] = {}
+        self.next_id = 100
+        self.sent_contents: list[str] = []
+        self.raise_on_send: Exception | None = None
+
+    async def fetch_message(self, message_id: int) -> FakeMessage:
+        message = self.messages.get(message_id)
+        if message is None:
+            raise make_not_found()
+        return message
+
+    async def send(self, content: str, **_: object) -> FakeMessage:
+        if self.raise_on_send is not None:
+            raise self.raise_on_send
+        message = FakeMessage(self.next_id, content=content)
+        self.messages[self.next_id] = message
+        self.next_id += 1
+        self.sent_contents.append(content)
+        return message
+
+
+def test_get_or_create_reuses_existing_message(tmp_path) -> None:
+    message_id_file = tmp_path / "status_message_id.txt"
+    message_id_file.write_text("555\n", encoding="utf-8")
+
+    channel = FakeChannel()
+    existing = FakeMessage(555)
+    channel.messages[555] = existing
+
+    service = StatusService(status_message_id_file=str(message_id_file))
+    result = asyncio.run(service.get_or_create_status_message(channel, fallback_content="x"))
+
+    assert result is existing
+    assert channel.sent_contents == []
+
+
+def test_get_or_create_replaces_deleted_message(tmp_path) -> None:
+    message_id_file = tmp_path / "status_message_id.txt"
+    message_id_file.write_text("555\n", encoding="utf-8")
+
+    channel = FakeChannel()
+    service = StatusService(status_message_id_file=str(message_id_file))
+
+    replacement = asyncio.run(service.get_or_create_status_message(channel, fallback_content="online"))
+
+    assert replacement.id == 100
+    assert message_id_file.read_text(encoding="utf-8").strip() == "100"
+
+
+def test_update_status_sends_new_message_when_edit_forbidden(tmp_path) -> None:
+    message_id_file = tmp_path / "status_message_id.txt"
+    message_id_file.write_text("555\n", encoding="utf-8")
+
+    channel = FakeChannel()
+    existing = FakeMessage(555)
+    existing.raise_on_edit = make_forbidden("no edit")
+    channel.messages[555] = existing
+
+    service = StatusService(status_message_id_file=str(message_id_file))
+    replacement = asyncio.run(service.update_status(channel, "🔄 Bot is restarting…"))
+
+    assert replacement is not None
+    assert replacement.id == 100
+    assert replacement.content == "🔄 Bot is restarting…"
+    assert message_id_file.read_text(encoding="utf-8").strip() == "100"
+
+
+def test_update_status_handles_invalid_stored_id(tmp_path) -> None:
+    message_id_file = tmp_path / "status_message_id.txt"
+    message_id_file.write_text("invalid\n", encoding="utf-8")
+
+    channel = FakeChannel()
+    service = StatusService(status_message_id_file=str(message_id_file))
+
+    result = asyncio.run(service.update_status(channel, "✅ Bot is online"))
+
+    assert result is not None
+    assert result.id == 100
+    assert message_id_file.read_text(encoding="utf-8").strip() == "100"
