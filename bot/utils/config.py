@@ -1,11 +1,22 @@
 from __future__ import annotations
 
-import os
+import json
 import logging
-from pathlib import Path
+import os
 from dataclasses import dataclass
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+OVERRIDEABLE_ENV_VARS = {
+    "DISCORD_BOT_TOKEN",
+    "STATUS_CHANNEL_ID",
+    "COMMAND_GUILD_ID",
+    "RESTART_ADMIN_USER_IDS",
+    "RESTART_ADMIN_ROLE_IDS",
+    "LOG_LEVEL",
+    "SHUTDOWN_GRACE_SECONDS",
+}
 
 
 @dataclass(slots=True)
@@ -39,18 +50,96 @@ def _parse_csv_int_set(raw: str | None) -> set[int]:
     return values
 
 
+def _get_overrides_path() -> Path:
+    return Path(os.getenv("BOT_RUNTIME_OVERRIDES_FILE", "runtime_overrides.local.json"))
+
+
+def load_runtime_overrides() -> dict[str, str]:
+    path = _get_overrides_path()
+    if not path.exists():
+        return {}
+
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ConfigError(f"Failed to read runtime overrides from {path}: {exc}") from exc
+
+    if not isinstance(payload, dict):
+        raise ConfigError(f"Runtime overrides file must contain a JSON object: {path}")
+
+    overrides: dict[str, str] = {}
+    for key, value in payload.items():
+        if key not in OVERRIDEABLE_ENV_VARS:
+            logger.warning("Ignoring unknown runtime override key: %s", key)
+            continue
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            raise ConfigError(f"Override value for {key} must be a string")
+        overrides[key] = value
+    return overrides
+
+
+def save_runtime_overrides(overrides: dict[str, str]) -> Path:
+    path = _get_overrides_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(overrides, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return path
+
+
+def get_effective_config_values() -> dict[str, str | None]:
+    values: dict[str, str | None] = {key: os.getenv(key) for key in OVERRIDEABLE_ENV_VARS}
+    values.update(load_runtime_overrides())
+    return values
+
+
+def validate_override_value(key: str, raw_value: str) -> None:
+    if key not in OVERRIDEABLE_ENV_VARS:
+        raise ConfigError(f"Unknown override key: {key}")
+
+    if key == "DISCORD_BOT_TOKEN":
+        if not raw_value.strip():
+            raise ConfigError("DISCORD_BOT_TOKEN cannot be empty")
+        return
+
+    if key in {"STATUS_CHANNEL_ID", "COMMAND_GUILD_ID", "SHUTDOWN_GRACE_SECONDS"}:
+        try:
+            int(raw_value)
+        except ValueError as exc:
+            raise ConfigError(f"{key} must be an integer") from exc
+        return
+
+    if key in {"RESTART_ADMIN_USER_IDS", "RESTART_ADMIN_ROLE_IDS"}:
+        _parse_csv_int_set(raw_value)
+        return
+
+
+def settings_to_overrides(settings: Settings) -> dict[str, str]:
+    return {
+        "DISCORD_BOT_TOKEN": settings.discord_bot_token,
+        "STATUS_CHANNEL_ID": "" if settings.status_channel_id is None else str(settings.status_channel_id),
+        "COMMAND_GUILD_ID": "" if settings.command_guild_id is None else str(settings.command_guild_id),
+        "RESTART_ADMIN_USER_IDS": ",".join(str(v) for v in sorted(settings.restart_admin_user_ids)),
+        "RESTART_ADMIN_ROLE_IDS": ",".join(str(v) for v in sorted(settings.restart_admin_role_ids)),
+        "LOG_LEVEL": settings.log_level,
+        "SHUTDOWN_GRACE_SECONDS": str(settings.shutdown_grace_seconds),
+    }
+
+
 def load_settings() -> Settings:
     cwd = Path.cwd()
     logger.info("Loading settings from process environment (cwd=%s).", cwd)
     logger.info("Environment file hint: %s", os.getenv("BOT_ENV_FILE", "/home/ubuntu/adoption_bot/.env"))
 
-    token = os.getenv("DISCORD_BOT_TOKEN")
+    config_values = get_effective_config_values()
+
+    token = config_values.get("DISCORD_BOT_TOKEN")
     if not token:
         logger.error("Missing required env var DISCORD_BOT_TOKEN (found=%s).", bool(token))
         raise ConfigError("DISCORD_BOT_TOKEN is required.")
     logger.info("DISCORD_BOT_TOKEN found (length=%s).", len(token))
 
-    status_channel_id_raw = os.getenv("STATUS_CHANNEL_ID")
+    status_channel_id_raw = config_values.get("STATUS_CHANNEL_ID")
     if status_channel_id_raw:
         try:
             status_channel_id = int(status_channel_id_raw)
@@ -61,7 +150,7 @@ def load_settings() -> Settings:
         status_channel_id = None
     logger.info("STATUS_CHANNEL_ID raw value: %s", status_channel_id_raw if status_channel_id_raw else "<unset>")
 
-    command_guild_id_raw = os.getenv("COMMAND_GUILD_ID")
+    command_guild_id_raw = config_values.get("COMMAND_GUILD_ID")
     if command_guild_id_raw:
         try:
             command_guild_id = int(command_guild_id_raw)
@@ -72,13 +161,13 @@ def load_settings() -> Settings:
         command_guild_id = None
     logger.info("COMMAND_GUILD_ID raw value: %s", command_guild_id_raw if command_guild_id_raw else "<unset>")
 
-    restart_admin_user_ids_raw = os.getenv("RESTART_ADMIN_USER_IDS")
-    restart_admin_role_ids_raw = os.getenv("RESTART_ADMIN_ROLE_IDS")
+    restart_admin_user_ids_raw = config_values.get("RESTART_ADMIN_USER_IDS")
+    restart_admin_role_ids_raw = config_values.get("RESTART_ADMIN_ROLE_IDS")
     logger.info("RESTART_ADMIN_USER_IDS raw value: %s", restart_admin_user_ids_raw if restart_admin_user_ids_raw else "<unset>")
     logger.info("RESTART_ADMIN_ROLE_IDS raw value: %s", restart_admin_role_ids_raw if restart_admin_role_ids_raw else "<unset>")
 
-    log_level = os.getenv("LOG_LEVEL", "INFO")
-    shutdown_grace_seconds_raw = os.getenv("SHUTDOWN_GRACE_SECONDS", "15")
+    log_level = config_values.get("LOG_LEVEL") or "INFO"
+    shutdown_grace_seconds_raw = config_values.get("SHUTDOWN_GRACE_SECONDS") or "15"
     logger.info("LOG_LEVEL raw value: %s", log_level)
     logger.info("SHUTDOWN_GRACE_SECONDS raw value: %s", shutdown_grace_seconds_raw)
 

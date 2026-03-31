@@ -19,6 +19,7 @@ Modular Discord bot foundation using **latest discord.py** conventions.
 
 - `/ping` slash command
 - `/restart` command boundary + restart authorization service with graceful shutdown trigger
+- `/admin_setup` admin command with dropdown + modal to edit runtime configuration overrides
 - Online status post on startup (when `STATUS_CHANNEL_ID` is configured)
 - Typed config loader, permission helpers, shutdown utility, and unit tests for restart flow/auth logic
 
@@ -64,3 +65,10 @@ sudo systemctl status adoption-bot
   - where config is being loaded from (`os.environ`, current working directory, environment-file hint)
   - whether required vars are present (without printing secret token values)
   - raw values for non-secret config entries to make debugging easier
+
+## Runtime config overrides
+
+- `/admin_setup` lets authorized admins choose a config key from a dropdown and set/remove an override value via modal input.
+- Overrides are persisted in `runtime_overrides.local.json` (ignored by git).
+- You can customize this file path with `BOT_RUNTIME_OVERRIDES_FILE=/path/to/file.json`.
+- Overrides take precedence over process environment values.
