@@ -82,22 +82,14 @@ if __name__ == "__main__":
         run()
     except ConfigError as exc:
         logger.critical("Configuration error: %s", exc)
-        sys.stderr.write(
-            "FATAL: configuration error while starting adoption-bot: "
-            f"{exc}\n"
-            "Run: journalctl -u adoption-bot.service -n 200 --no-pager\n"
-        )
-        sys.stderr.flush()
+
+main
         raise SystemExit(1) from exc
     except Exception:
         logger.exception(
             "Unhandled fatal error while starting/running the bot. "
             "Check `journalctl -u adoption-bot.service -n 200 --no-pager` for details."
         )
-        sys.stderr.write(
-            "FATAL: unhandled exception while starting/running adoption-bot.\n"
-            "Run: journalctl -u adoption-bot.service -n 200 --no-pager\n"
-        )
-        traceback.print_exc(file=sys.stderr)
-        sys.stderr.flush()
+
+main
         raise SystemExit(1)
