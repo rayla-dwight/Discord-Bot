@@ -12,6 +12,7 @@ def test_load_settings_requires_token(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_load_settings_parses_valid_values(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DISCORD_BOT_TOKEN", "token")
     monkeypatch.setenv("STATUS_CHANNEL_ID", "123")
+    monkeypatch.setenv("COMMAND_GUILD_ID", "1435764651072688293")
     monkeypatch.setenv("RESTART_ADMIN_USER_IDS", "1,2")
     monkeypatch.setenv("RESTART_ADMIN_ROLE_IDS", "7,8")
     monkeypatch.setenv("SHUTDOWN_GRACE_SECONDS", "20")
@@ -19,6 +20,7 @@ def test_load_settings_parses_valid_values(monkeypatch: pytest.MonkeyPatch) -> N
     settings = load_settings()
 
     assert settings.status_channel_id == 123
+    assert settings.command_guild_id == 1435764651072688293
     assert settings.restart_admin_user_ids == {1, 2}
     assert settings.restart_admin_role_ids == {7, 8}
     assert settings.shutdown_grace_seconds == 20
@@ -27,6 +29,14 @@ def test_load_settings_parses_valid_values(monkeypatch: pytest.MonkeyPatch) -> N
 def test_load_settings_rejects_invalid_shutdown(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DISCORD_BOT_TOKEN", "token")
     monkeypatch.setenv("SHUTDOWN_GRACE_SECONDS", "abc")
+
+    with pytest.raises(ConfigError):
+        load_settings()
+
+
+def test_load_settings_rejects_invalid_command_guild_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DISCORD_BOT_TOKEN", "token")
+    monkeypatch.setenv("COMMAND_GUILD_ID", "not-an-int")
 
     with pytest.raises(ConfigError):
         load_settings()

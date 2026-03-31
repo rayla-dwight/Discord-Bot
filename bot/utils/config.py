@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 class Settings:
     discord_bot_token: str
     status_channel_id: int | None
+    command_guild_id: int | None
     restart_admin_user_ids: set[int]
     restart_admin_role_ids: set[int]
     log_level: str = "INFO"
@@ -60,6 +61,17 @@ def load_settings() -> Settings:
         status_channel_id = None
     logger.info("STATUS_CHANNEL_ID raw value: %s", status_channel_id_raw if status_channel_id_raw else "<unset>")
 
+    command_guild_id_raw = os.getenv("COMMAND_GUILD_ID")
+    if command_guild_id_raw:
+        try:
+            command_guild_id = int(command_guild_id_raw)
+        except ValueError as exc:
+            logger.error("COMMAND_GUILD_ID must be an integer, got: %s", command_guild_id_raw)
+            raise ConfigError(f"Invalid COMMAND_GUILD_ID: {command_guild_id_raw}") from exc
+    else:
+        command_guild_id = None
+    logger.info("COMMAND_GUILD_ID raw value: %s", command_guild_id_raw if command_guild_id_raw else "<unset>")
+
     restart_admin_user_ids_raw = os.getenv("RESTART_ADMIN_USER_IDS")
     restart_admin_role_ids_raw = os.getenv("RESTART_ADMIN_ROLE_IDS")
     logger.info("RESTART_ADMIN_USER_IDS raw value: %s", restart_admin_user_ids_raw if restart_admin_user_ids_raw else "<unset>")
@@ -79,6 +91,7 @@ def load_settings() -> Settings:
     return Settings(
         discord_bot_token=token,
         status_channel_id=status_channel_id,
+        command_guild_id=command_guild_id,
         restart_admin_user_ids=_parse_csv_int_set(restart_admin_user_ids_raw),
         restart_admin_role_ids=_parse_csv_int_set(restart_admin_role_ids_raw),
         log_level=log_level,

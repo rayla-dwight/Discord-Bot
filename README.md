@@ -11,6 +11,7 @@ Modular Discord bot foundation using **latest discord.py** conventions.
    - `DISCORD_BOT_TOKEN`
    - `RESTART_ADMIN_USER_IDS`
    - `RESTART_ADMIN_ROLE_IDS`
+   - Optional: `COMMAND_GUILD_ID` (for instant per-guild slash command registration in development)
 4. Start bot:
    - `python -m bot.main`
 
@@ -20,6 +21,17 @@ Modular Discord bot foundation using **latest discord.py** conventions.
 - `/restart` command boundary + restart authorization service with graceful shutdown trigger
 - Online status post on startup (when `STATUS_CHANNEL_ID` is configured)
 - Typed config loader, permission helpers, shutdown utility, and unit tests for restart flow/auth logic
+
+### Slash command registration mode
+
+- If `COMMAND_GUILD_ID` is set, the bot syncs slash commands directly to that guild for faster updates.
+- If `COMMAND_GUILD_ID` is unset, the bot falls back to global slash command sync.
+
+Example for your server:
+
+```bash
+export COMMAND_GUILD_ID=1435764651072688293
+```
 
 ## systemd deployment notes for `/restart`
 
