@@ -20,3 +20,35 @@ Modular Discord bot foundation using **latest discord.py** conventions.
 - `/restart` command boundary + restart authorization service with graceful shutdown trigger
 - Online status post on startup (when `STATUS_CHANNEL_ID` is configured)
 - Typed config loader, permission helpers, shutdown utility, and unit tests for restart flow/auth logic
+
+## systemd deployment notes for `/restart`
+
+When `/restart` is used by an authorized admin, the bot performs a graceful shutdown and then exits with a dedicated non-zero code (`85`). This lets systemd relaunch the process even if your service uses `Restart=on-failure`.
+
+Recommended service file settings:
+
+```ini
+[Service]
+WorkingDirectory=/home/ubuntu/adoption_bot
+ExecStart=/home/ubuntu/adoption_bot/venv/bin/python -m bot.main
+EnvironmentFile=/home/ubuntu/adoption_bot/.env
+Restart=on-failure
+RestartSec=2
+```
+
+After editing a unit file, always run:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart adoption-bot
+sudo systemctl status adoption-bot
+```
+
+## Logging behavior
+
+- The bot now logs to both stdout/stderr (journalctl) and a local file at `logs/adoption_bot.log`.
+- You can override the file location with `LOG_FILE=/some/path/bot.log`.
+- Startup config logging includes:
+  - where config is being loaded from (`os.environ`, current working directory, environment-file hint)
+  - whether required vars are present (without printing secret token values)
+  - raw values for non-secret config entries to make debugging easier
