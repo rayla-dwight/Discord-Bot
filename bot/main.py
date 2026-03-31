@@ -33,7 +33,16 @@ class AdoptionBot(commands.Bot):
         self.shutdown_grace_seconds = shutdown_grace_seconds
         self._commands_synced = False
 
+    def _command_scope_guild(self) -> discord.Object | None:
+        if self.command_guild_id is None:
+            return None
+        return discord.Object(id=self.command_guild_id)
+
     async def setup_hook(self) -> None:
+        command_guild = self._command_scope_guild()
+        if command_guild is not None:
+            self.tree.clear_commands(guild=command_guild)
+
         await self.load_extension("bot.cogs.ping_cog")
         await self.load_extension("bot.cogs.restart_cog")
         await self.load_extension("bot.cogs.admin_setup_cog")
@@ -42,11 +51,8 @@ class AdoptionBot(commands.Bot):
             logger.info("Slash commands already synced; skipping duplicate sync.")
             return
 
-        if self.command_guild_id is not None:
-            guild = discord.Object(id=self.command_guild_id)
-            self.tree.clear_commands(guild=guild)
-            self.tree.copy_global_to(guild=guild)
-            await self.tree.sync(guild=guild)
+        if command_guild is not None:
+            await self.tree.sync(guild=command_guild)
             self._commands_synced = True
             logger.info("Synced slash commands once to guild_id=%s", self.command_guild_id)
             return
