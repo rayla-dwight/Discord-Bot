@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+import logging
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from bot.services.restart_service import RestartRequest, RestartService
+from bot.services.status_service import StatusService
+from bot.utils.shutdown import graceful_shutdown
+
+logger = logging.getLogger(__name__)
+
+
+class RestartCog(commands.Cog):
+    def __init__(self, bot: commands.Bot, restart_service: RestartService, status_service: StatusService) -> None:
+        self.bot = bot
+        self.restart_service = restart_service
+        self.status_service = status_service
+
+    @app_commands.command(name="restart", description="Admin-only graceful restart.")
+    async def restart(self, interaction: discord.Interaction) -> None:
+        if interaction.guild is None:
+            await interaction.response.send_message("This command is only available in servers.", ephemeral=True)
+            return
+
+        role_ids = {role.id for role in interaction.user.roles} if isinstance(interaction.user, discord.Member) else set()
+        decision = self.restart_service.validate_restart_request(
+            RestartRequest(user_id=interaction.user.id, role_ids=role_ids)
+        )
+
+        if not decision.allowed:
+            await interaction.response.send_message(decision.reason, ephemeral=True)
+            return
+
+        await interaction.response.send_message("Restart authorized. Starting graceful shutdown.", ephemeral=True)
+        await self.restart_service.execute_restart(
+            request=RestartRequest(user_id=interaction.user.id, role_ids=role_ids),
+            announce_restart=self._announce_restart,
+            shutdown=self._shutdown_bot,
+        )
+        logger.info("Restart sequence started by user_id=%s", interaction.user.id)
+
+    async def _announce_restart(self, user_id: int) -> None:
+        status_channel_id = getattr(self.bot, "status_channel_id", None)
+        if status_channel_id is None:
+            return
+
+        channel = self.bot.get_channel(status_channel_id)
+        if channel is None:
+            logger.warning("Unable to post restart status; channel id=%s not found.", status_channel_id)
+            return
+        await self.status_service.report_shutdown_start(channel, initiated_by=user_id)
+
+    async def _shutdown_bot(self) -> None:
+        shutdown_grace_seconds = int(getattr(self.bot, "shutdown_grace_seconds", 15))
+        await graceful_shutdown(self.bot, timeout_seconds=shutdown_grace_seconds)
+
+
+async def setup(bot: commands.Bot) -> None:
+    service: RestartService = bot.restart_service  # type: ignore[attr-defined]
+    status_service: StatusService = bot.status_service  # type: ignore[attr-defined]
+    await bot.add_cog(RestartCog(bot, service, status_service))
