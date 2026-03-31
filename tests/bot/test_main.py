@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import discord
+import pytest
+
+from bot import main
+from bot.services.restart_service import RestartService
+from bot.services.status_service import StatusService
+from bot.utils.config import Settings
+
+
+def test_command_scope_guild_none() -> None:
+    bot = object.__new__(main.AdoptionBot)
+    bot.command_guild_id = None
+    assert bot._command_scope_guild() is None
+
+
+def test_command_scope_guild_object() -> None:
+    bot = object.__new__(main.AdoptionBot)
+    bot.command_guild_id = 123
+    guild = bot._command_scope_guild()
+    assert isinstance(guild, discord.Object)
+    assert guild.id == 123
+
+
+def test_create_bot_maps_settings() -> None:
+    settings = Settings("token", 1, 2, {3}, {4}, "INFO", 15)
+    restart_service = RestartService(allowed_users=set(), allowed_roles=set())
+    status_service = StatusService()
+
+    bot = main.create_bot(settings=settings, restart_service=restart_service, status_service=status_service)
+    assert bot.status_channel_id == 1
+    assert bot.command_guild_id == 2
+
+
+@pytest.mark.parametrize("command_guild_id", [None, 77])
+def test_setup_hook_loads_extensions_and_syncs_once(command_guild_id: int | None) -> None:
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=StatusService(),
+        status_channel_id=None,
+        command_guild_id=command_guild_id,
+        shutdown_grace_seconds=15,
+    )
+    bot.load_extension = AsyncMock()
+    bot.tree.clear_commands = Mock()
+    bot.tree.sync = AsyncMock()
+
+    asyncio.run(bot.setup_hook())
+    asyncio.run(bot.setup_hook())
+
+    assert bot.load_extension.await_count == 6
+    assert bot.tree.sync.await_count == 1
+
+
+def test_on_ready_reports_online_when_channel_present() -> None:
+    status_service = SimpleNamespace(report_online=AsyncMock())
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=status_service,
+        status_channel_id=99,
+        command_guild_id=None,
+        shutdown_grace_seconds=15,
+    )
+    channel = object()
+    bot.get_channel = lambda _id: channel
+
+    asyncio.run(bot.on_ready())
+
+    status_service.report_online.assert_awaited_once_with(channel)
+
+
+def test_on_ready_skips_when_no_status_channel() -> None:
+    status_service = SimpleNamespace(report_online=AsyncMock())
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=status_service,
+        status_channel_id=None,
+        command_guild_id=None,
+        shutdown_grace_seconds=15,
+    )
+
+    asyncio.run(bot.on_ready())
+
+    status_service.report_online.assert_not_called()
+
+
+def test_run_skips_discord_connection_in_codex_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CODEX", "TRUE")
+    monkeypatch.setenv("DISCORD_BOT_TOKEN", "token")
+    monkeypatch.setattr(main, "configure_logging", lambda *_args, **_kwargs: None)
+    run_called = {"called": False}
+
+    def fake_create_bot(**_kwargs):
+        return SimpleNamespace(run=lambda _token: run_called.__setitem__("called", True))
+
+    monkeypatch.setattr(main, "create_bot", fake_create_bot)
+    main.run()
+
+    assert run_called["called"] is False
+
+
+def test_run_calls_bot_run_when_not_test_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CODEX", raising=False)
+    monkeypatch.setenv("DISCORD_BOT_TOKEN", "token")
+    monkeypatch.setattr(main, "configure_logging", lambda *_args, **_kwargs: None)
+    run_called = {"token": None}
+
+    class FakeRestartService:
+        restart_requested = False
+
+        def __init__(self, **_kwargs):
+            pass
+
+    monkeypatch.setattr(main, "RestartService", FakeRestartService)
+
+    def fake_create_bot(**_kwargs):
+        return SimpleNamespace(run=lambda token: run_called.__setitem__("token", token))
+
+    monkeypatch.setattr(main, "create_bot", fake_create_bot)
+    main.run()
+    assert run_called["token"] == "token"
+
+
+def test_run_exits_with_restart_code_when_requested(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CODEX", raising=False)
+    monkeypatch.setenv("DISCORD_BOT_TOKEN", "token")
+    monkeypatch.setattr(main, "configure_logging", lambda *_args, **_kwargs: None)
+
+    class FakeRestartService:
+        restart_requested = True
+
+        def __init__(self, **_kwargs):
+            pass
+
+    monkeypatch.setattr(main, "RestartService", FakeRestartService)
+    monkeypatch.setattr(main, "create_bot", lambda **_kwargs: SimpleNamespace(run=lambda _token: None))
+
+    with pytest.raises(SystemExit) as exc:
+        main.run()
+    assert exc.value.code == main.RESTART_REQUESTED_EXIT_CODE

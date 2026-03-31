@@ -7,7 +7,7 @@ from discord.ext import commands
 
 from bot.services.status_service import StatusService
 from bot.services.restart_service import RestartService
-from bot.utils.config import ConfigError, load_settings
+from bot.utils.config import ConfigError, Settings, is_test_mode, load_settings
 from bot.utils.logger import configure_logging
 
 logger = logging.getLogger(__name__)
@@ -85,13 +85,11 @@ def run() -> None:
         allowed_users=settings.restart_admin_user_ids,
         allowed_roles=settings.restart_admin_role_ids,
     )
-    bot = AdoptionBot(
-        restart_service=restart_service,
-        status_service=StatusService(),
-        status_channel_id=settings.status_channel_id,
-        command_guild_id=settings.command_guild_id,
-        shutdown_grace_seconds=settings.shutdown_grace_seconds,
-    )
+    bot = create_bot(settings=settings, restart_service=restart_service, status_service=StatusService())
+    if is_test_mode():
+        logger.info("CODEX=TRUE detected; running in simulation mode. Discord API connection is disabled.")
+        return
+
     bot.run(settings.discord_bot_token)
     if restart_service.restart_requested:
         logger.info(
@@ -99,6 +97,21 @@ def run() -> None:
             RESTART_REQUESTED_EXIT_CODE,
         )
         raise SystemExit(RESTART_REQUESTED_EXIT_CODE)
+
+
+def create_bot(
+    *,
+    settings: Settings,
+    restart_service: RestartService,
+    status_service: StatusService,
+) -> AdoptionBot:
+    return AdoptionBot(
+        restart_service=restart_service,
+        status_service=status_service,
+        status_channel_id=settings.status_channel_id,
+        command_guild_id=settings.command_guild_id,
+        shutdown_grace_seconds=settings.shutdown_grace_seconds,
+    )
 
 
 if __name__ == "__main__":
