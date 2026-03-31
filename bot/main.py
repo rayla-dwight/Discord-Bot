@@ -80,4 +80,11 @@ if __name__ == "__main__":
     try:
         run()
     except ConfigError as exc:
-        raise SystemExit(f"Configuration error: {exc}")
+        logger.critical("Configuration error: %s", exc)
+        raise SystemExit(1) from exc
+    except Exception:
+        logger.exception(
+            "Unhandled fatal error while starting/running the bot. "
+            "Check `journalctl -u adoption-bot.service -n 200 --no-pager` for details."
+        )
+        raise SystemExit(1)
