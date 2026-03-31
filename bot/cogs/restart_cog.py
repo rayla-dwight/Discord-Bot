@@ -61,4 +61,12 @@ class RestartCog(commands.Cog):
 async def setup(bot: commands.Bot) -> None:
     service: RestartService = bot.restart_service  # type: ignore[attr-defined]
     status_service: StatusService = bot.status_service  # type: ignore[attr-defined]
+    command_guild_id = getattr(bot, "command_guild_id", None)
+    if command_guild_id is not None:
+        await bot.add_cog(
+            RestartCog(bot, service, status_service),
+            guild=discord.Object(id=command_guild_id),
+        )
+        return
+
     await bot.add_cog(RestartCog(bot, service, status_service))
