@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
 
 import discord
@@ -12,6 +13,7 @@ from bot.utils.config import ConfigError, load_settings
 from bot.utils.logger import configure_logging
 
 logger = logging.getLogger(__name__)
+RESTART_REQUESTED_EXIT_CODE = 85
 
 
 class AdoptionBot(commands.Bot):
@@ -48,8 +50,12 @@ class AdoptionBot(commands.Bot):
 
 
 def run() -> None:
+    bootstrap_log_level = os.getenv("LOG_LEVEL", "INFO")
+    log_file = os.getenv("LOG_FILE", "logs/adoption_bot.log")
+    configure_logging(bootstrap_log_level, log_file=log_file)
+
     settings = load_settings()
-    configure_logging(settings.log_level)
+    configure_logging(settings.log_level, log_file=log_file)
 
     restart_service = RestartService(
         allowed_users=settings.restart_admin_user_ids,
@@ -63,7 +69,11 @@ def run() -> None:
     )
     bot.run(settings.discord_bot_token)
     if restart_service.restart_requested:
-        sys.exit(0)
+        logger.info(
+            "Restart requested via /restart; exiting process with code %s so the service manager relaunches it.",
+            RESTART_REQUESTED_EXIT_CODE,
+        )
+        raise SystemExit(RESTART_REQUESTED_EXIT_CODE)
 
 
 if __name__ == "__main__":
