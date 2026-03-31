@@ -21,6 +21,7 @@ class AdoptionBot(commands.Bot):
         restart_service: RestartService,
         status_service: StatusService,
         status_channel_id: int | None,
+        command_guild_id: int | None,
         shutdown_grace_seconds: int,
     ) -> None:
         intents = discord.Intents.default()
@@ -28,12 +29,21 @@ class AdoptionBot(commands.Bot):
         self.restart_service = restart_service
         self.status_service = status_service
         self.status_channel_id = status_channel_id
+        self.command_guild_id = command_guild_id
         self.shutdown_grace_seconds = shutdown_grace_seconds
 
     async def setup_hook(self) -> None:
         await self.load_extension("bot.cogs.ping_cog")
         await self.load_extension("bot.cogs.restart_cog")
+        if self.command_guild_id is not None:
+            guild = discord.Object(id=self.command_guild_id)
+            self.tree.copy_global_to(guild=guild)
+            await self.tree.sync(guild=guild)
+            logger.info("Synced slash commands to guild_id=%s", self.command_guild_id)
+            return
+
         await self.tree.sync()
+        logger.info("Synced slash commands globally")
 
     async def on_ready(self) -> None:
         logger.info("Logged in as %s (%s)", self.user, getattr(self.user, "id", None))
@@ -63,6 +73,7 @@ def run() -> None:
         restart_service=restart_service,
         status_service=StatusService(),
         status_channel_id=settings.status_channel_id,
+        command_guild_id=settings.command_guild_id,
         shutdown_grace_seconds=settings.shutdown_grace_seconds,
     )
     bot.run(settings.discord_bot_token)
