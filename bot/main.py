@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import traceback
 
 import discord
 from discord.ext import commands
@@ -81,10 +82,14 @@ if __name__ == "__main__":
         run()
     except ConfigError as exc:
         logger.critical("Configuration error: %s", exc)
+
+main
         raise SystemExit(1) from exc
     except Exception:
         logger.exception(
             "Unhandled fatal error while starting/running the bot. "
             "Check `journalctl -u adoption-bot.service -n 200 --no-pager` for details."
         )
+
+main
         raise SystemExit(1)
