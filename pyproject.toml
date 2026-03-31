@@ -1,0 +1,18 @@
+[project]
+name = "adoption-bot"
+version = "0.1.0"
+description = "Modular Discord bot foundation"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "discord.py>=2.6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+addopts = "-q"
