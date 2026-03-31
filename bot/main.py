@@ -2,9 +2,6 @@ from __future__ import annotations
 
 import logging
 import os
-import sys
-import traceback
-
 import discord
 from discord.ext import commands
 
@@ -52,7 +49,7 @@ class AdoptionBot(commands.Bot):
 
 def run() -> None:
     bootstrap_log_level = os.getenv("LOG_LEVEL", "INFO")
-    log_file = os.getenv("LOG_FILE", "logs/adoption_bot.log")
+    log_file = os.getenv("LOG_FILE")
     configure_logging(bootstrap_log_level, log_file=log_file)
 
     settings = load_settings()
@@ -83,7 +80,6 @@ if __name__ == "__main__":
     except ConfigError as exc:
         logger.critical("Configuration error: %s", exc)
 
-main
         raise SystemExit(1) from exc
     except Exception:
         logger.exception(
@@ -91,5 +87,4 @@ main
             "Check `journalctl -u adoption-bot.service -n 200 --no-pager` for details."
         )
 
-main
         raise SystemExit(1)
