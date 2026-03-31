@@ -46,8 +46,8 @@ sudo systemctl status adoption-bot
 
 ## Logging behavior
 
-- The bot now logs to both stdout/stderr (journalctl) and a local file at `logs/adoption_bot.log`.
-- You can override the file location with `LOG_FILE=/some/path/bot.log`.
+- The bot logs to both stdout/stderr (journalctl) and a local file at `<repo>/logs/adoption_bot.log` by default (resolved from code location, not current working directory).
+- You can override the file location with `LOG_FILE=/some/path/bot.log`. If the file path cannot be created/opened, the bot warns and continues with stream logging only.
 - Startup config logging includes:
   - where config is being loaded from (`os.environ`, current working directory, environment-file hint)
   - whether required vars are present (without printing secret token values)
