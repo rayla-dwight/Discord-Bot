@@ -13,6 +13,7 @@ def test_create_request_creates_forward_and_reverse_rows(tmp_path) -> None:
     assert len(rows) == 2
     assert {row.relationship_type for row in rows} == {"owns_pet", "owned_by"}
     assert {row.status for row in rows} == {"pending"}
+    assert all(row.metadata["attributes"] == {"temporary": False, "active": True} for row in rows)
 
 
 def test_accept_request_transitions_both_rows(tmp_path) -> None:
@@ -375,12 +376,29 @@ def test_admin_upsert_relationship_type_allows_new_creatable_type(tmp_path) -> N
         reverse_type="cared_for_by",
         display_name="Caretaker/Pet",
         creatable=True,
+        attributes={"temporary": True, "active": False, "custom_flag": True},
     )
 
     assert saved.allowed is True
     create = service.create_request(subject_id=1, relationship_type="caretaker_of", object_id=2)
     assert create.allowed is True
     assert service.get_relationship_display_name("caretaker_of") == "Caretaker/Pet"
+    rows = service.debug_relationships(request_id=create.request_id)
+    assert len(rows) == 2
+    assert rows[0].metadata["attributes"] == {"temporary": True, "active": False, "custom_flag": True}
+
+
+def test_relationship_type_attributes_default_when_not_specified(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    saved = service.admin_upsert_relationship_type(
+        relationship_type="handler_of",
+        reverse_type="handled_by",
+    )
+
+    assert saved.allowed is True
+    rel_def = dict(service.list_relationship_types())["handler_of"]
+    assert rel_def.attributes == {"temporary": False, "active": True}
 
 
 def test_admin_remove_relationship_type_blocks_new_requests_for_it(tmp_path) -> None:

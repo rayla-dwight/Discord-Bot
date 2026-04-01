@@ -17,17 +17,29 @@ class RelationshipTypeDef:
     allow_self: bool = False
     creatable: bool = True
     display_name: str | None = None
+    attributes: dict[str, bool] | None = None
 
 
 DEFAULT_RELATIONSHIP_TYPES: dict[str, RelationshipTypeDef] = {
-    "owns_pet": RelationshipTypeDef(reverse_type="owned_by", creatable=True, display_name="Pet/Owner"),
-    "owned_by": RelationshipTypeDef(reverse_type="owns_pet", creatable=False, display_name="Owner/Pet"),
+    "owns_pet": RelationshipTypeDef(
+        reverse_type="owned_by",
+        creatable=True,
+        display_name="Pet/Owner",
+        attributes={"temporary": False, "active": True},
+    ),
+    "owned_by": RelationshipTypeDef(
+        reverse_type="owns_pet",
+        creatable=False,
+        display_name="Owner/Pet",
+        attributes={"temporary": False, "active": True},
+    ),
     "significant_other": RelationshipTypeDef(
         reverse_type="significant_other",
         exclusive=True,
         allow_self=False,
         creatable=True,
         display_name="Significant Other",
+        attributes={"temporary": False, "active": True},
     ),
 }
 
@@ -77,10 +89,14 @@ class RelationshipService:
                     creatable INTEGER NOT NULL DEFAULT 1,
                     exclusive INTEGER NOT NULL DEFAULT 0,
                     allow_self INTEGER NOT NULL DEFAULT 0,
-                    display_name TEXT
+                    display_name TEXT,
+                    attributes_json TEXT
                 )
                 """
             )
+            columns = {str(row["name"]) for row in conn.execute("PRAGMA table_info(relationship_type_defs)").fetchall()}
+            if "attributes_json" not in columns:
+                conn.execute("ALTER TABLE relationship_type_defs ADD COLUMN attributes_json TEXT")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS relationships (
@@ -126,8 +142,8 @@ class RelationshipService:
                 conn.execute(
                     """
                     INSERT OR IGNORE INTO relationship_type_defs
-                    (relationship_type, reverse_type, creatable, exclusive, allow_self, display_name)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    (relationship_type, reverse_type, creatable, exclusive, allow_self, display_name, attributes_json)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         relationship_type,
@@ -136,6 +152,7 @@ class RelationshipService:
                         1 if rel.exclusive else 0,
                         1 if rel.allow_self else 0,
                         rel.display_name,
+                        json.dumps(self._normalize_type_attributes(rel.attributes), sort_keys=True),
                     ),
                 )
             conn.commit()
@@ -145,7 +162,7 @@ class RelationshipService:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT relationship_type, reverse_type, creatable, exclusive, allow_self, display_name
+                SELECT relationship_type, reverse_type, creatable, exclusive, allow_self, display_name, attributes_json
                 FROM relationship_type_defs
                 ORDER BY relationship_type ASC
                 """
@@ -157,6 +174,7 @@ class RelationshipService:
                 exclusive=bool(row["exclusive"]),
                 allow_self=bool(row["allow_self"]),
                 display_name=str(row["display_name"]) if row["display_name"] else None,
+                attributes=self._normalize_type_attributes(self._metadata_from_raw(row["attributes_json"])),
             )
             for row in rows
         }
@@ -182,19 +200,22 @@ class RelationshipService:
         creatable: bool = True,
         exclusive: bool = False,
         allow_self: bool = False,
+        attributes: dict[str, Any] | None = None,
     ) -> RelationshipDecision:
         with self._connect() as conn:
+            normalized_attributes = self._normalize_type_attributes(attributes)
             conn.execute(
                 """
                 INSERT INTO relationship_type_defs
-                (relationship_type, reverse_type, creatable, exclusive, allow_self, display_name)
-                VALUES (?, ?, ?, ?, ?, ?)
+                (relationship_type, reverse_type, creatable, exclusive, allow_self, display_name, attributes_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(relationship_type) DO UPDATE SET
                     reverse_type=excluded.reverse_type,
                     creatable=excluded.creatable,
                     exclusive=excluded.exclusive,
                     allow_self=excluded.allow_self,
-                    display_name=excluded.display_name
+                    display_name=excluded.display_name,
+                    attributes_json=excluded.attributes_json
                 """,
                 (
                     relationship_type,
@@ -203,6 +224,7 @@ class RelationshipService:
                     1 if exclusive else 0,
                     1 if allow_self else 0,
                     display_name,
+                    json.dumps(normalized_attributes, sort_keys=True),
                 ),
             )
             conn.commit()
@@ -249,6 +271,9 @@ class RelationshipService:
             base_metadata = dict(metadata or {})
             base_metadata["request_id"] = request_id
             base_metadata["initiator_id"] = subject_id
+            base_metadata["attributes"] = self._normalize_type_attributes(
+                base_metadata.get("attributes") if isinstance(base_metadata.get("attributes"), dict) else rel.attributes
+            )
             serialized = json.dumps(base_metadata, sort_keys=True)
 
             conn.execute(
@@ -687,7 +712,9 @@ class RelationshipService:
         return valid_pairs
 
     def _metadata_from_row(self, row: sqlite3.Row) -> dict[str, Any]:
-        raw = row["metadata"]
+        return self._metadata_from_raw(row["metadata"])
+
+    def _metadata_from_raw(self, raw: Any) -> dict[str, Any]:
         if not raw:
             return {}
         try:
@@ -695,6 +722,14 @@ class RelationshipService:
         except json.JSONDecodeError:
             return {}
         return parsed if isinstance(parsed, dict) else {}
+
+    def _normalize_type_attributes(self, attributes: dict[str, Any] | None) -> dict[str, bool]:
+        normalized: dict[str, bool] = {"temporary": False, "active": True}
+        if isinstance(attributes, dict):
+            for key, value in attributes.items():
+                if isinstance(key, str):
+                    normalized[key.strip().lower()] = bool(value)
+        return normalized
 
     def _to_row(self, row: sqlite3.Row) -> RelationshipRow:
         return RelationshipRow(
