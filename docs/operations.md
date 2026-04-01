@@ -2,39 +2,57 @@
 
 ## Deploy checklist
 
-1. Confirm environment values are set (`DISCORD_BOT_TOKEN`, `STATUS_CHANNEL_ID`, `RESTART_ADMIN_USER_IDS`/`RESTART_ADMIN_ROLE_IDS`).
-2. Review `runtime_overrides.local.json` if present and remove stale overrides.
-3. Restart the service manager unit (systemd/supervisor) and verify process comes up cleanly.
-4. Confirm `/ping` responds in the command scope guild.
+1. Confirm required environment values exist: `DISCORD_BOT_TOKEN`, `RESTART_ADMIN_USER_IDS`, `RESTART_ADMIN_ROLE_IDS`.
+2. Confirm command-sync target (`COMMAND_GUILD_ID` set for dev guild sync, unset for global).
+3. Review `runtime_overrides.local.json` (or `BOT_RUNTIME_OVERRIDES_FILE`) and remove stale emergency overrides.
+4. Restart the process manager unit and verify clean startup logs.
+5. Confirm `/ping` responds from an expected guild context.
+6. If relationship workflows are enabled, verify configured channels are accessible by the bot:
+   - `RELATIONSHIP_REQUESTS_CHANNEL_ID`
+   - `RELATIONSHIP_UPDATES_CHANNEL_ID`
+   - `RELATIONSHIP_DASHBOARD_CHANNEL_ID`
 
 ## Restart verification
 
-1. Execute `/restart` from an authorized admin account.
-2. Confirm ephemeral "Restart authorized" response appears.
-3. Check logs for:
+1. Execute `/restart` as an authorized admin.
+2. Verify ephemeral authorization response appears.
+3. Check logs for restart audit events:
    - `audit.command.restart.approved`
    - `audit.command.restart.execution`
-4. Validate bot process exits with restart exit code `85` and is relaunched by the service manager.
-5. Confirm status message updates from online -> restarting -> online after relaunch.
+4. Verify process exits with code `85` and the service manager relaunches it.
+5. Confirm bot returns online and status messaging reflects the restart lifecycle.
 
-## Roll back runtime overrides
+## Runtime override rollback
 
 1. Run `/admin_setup`.
-2. Select the overridden key.
-3. Submit an empty value to clear the override.
-4. Re-run `/restart` if required to apply runtime-sensitive values.
+2. Select the override key.
+3. Submit an empty modal value to remove the key.
+4. Re-run `/restart` when a restart is required for full operational effect.
+
+## Relationship workflow validation after deploy
+
+1. Run `/relationship action:view` as a normal user.
+2. Create a test request via `/relationship action:create user:@member`.
+3. Confirm request routing behavior:
+   - if `RELATIONSHIP_REQUESTS_CHANNEL_ID` is configured, a request message appears,
+   - if unset, slash-command-only fallback remains available.
+4. Complete the request (accept/reject/cancel) and verify state transitions.
 
 ## Incident diagnostics
 
-- Check logs for `correlation_id` emitted by app command error handling.
-- Review restart audit codes:
+- Use `correlation_id` values from command error handling to trace related failures.
+- Restart reason codes to monitor:
   - `NOT_AUTHORIZED`
   - `RESTART_IN_PROGRESS`
   - `ANNOUNCE_FAILED`
   - `SHUTDOWN_FAILED`
   - `RESTART_INITIATED`
-- Review admin setup validation codes:
+- Admin setup reason codes to monitor:
   - `UNKNOWN_OVERRIDE_KEY`
   - `EMPTY_TOKEN`
   - `INVALID_INT_VALUE`
   - `INVALID_INT_SET`
+- Relationship failures to prioritize:
+  - permission mismatches,
+  - channel post/edit failures,
+  - stale or already-resolved request actions.

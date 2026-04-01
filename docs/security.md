@@ -2,26 +2,35 @@
 
 ## Threat model summary
 
-- Primary risk: unauthorized administrative control over bot restart or runtime config.
-- Secondary risk: accidental misconfiguration causing service outage.
-- Tertiary risk: insufficient auditability during incidents.
+- **Primary risk:** unauthorized use of privileged commands (`/restart`, `/admin_setup`, admin relationship commands).
+- **Secondary risk:** operator misconfiguration causing service interruption or unsafe runtime behavior.
+- **Tertiary risk:** insufficient audit data during moderation or incident response.
 
-## Permission policy
+## Permission model
 
-- `/restart` is deny-by-default.
-- Access is granted only to users/roles listed in `RESTART_ADMIN_USER_IDS` and `RESTART_ADMIN_ROLE_IDS`.
+- `/restart` is deny-by-default and uses explicit allowlists:
+  - `RESTART_ADMIN_USER_IDS`
+  - `RESTART_ADMIN_ROLE_IDS`
 - `/admin_setup` is restricted to:
   - guild administrators, or
-  - principals that pass restart admin policy checks.
+  - actors passing restart-admin authorization checks.
+- Relationship admin workflows (`/admin_relationship`) should be limited to trusted staff roles through Discord role permissions and command governance.
+
+## Data handling and persistence
+
+- Runtime overrides are stored locally in JSON and validated before acceptance.
+- Relationship state is persisted in SQLite with explicit request status lifecycle (`pending`, `accepted`, `rejected`).
+- Legacy relationship imports intentionally scope to relationship data only; unrelated historical tables are excluded.
 
 ## Audit and traceability
 
-- Restart command logs structured audit events with decision codes.
-- Admin setup logs authorization denials and override validation failures with reason codes.
-- App command global error handler emits correlation IDs to support incident tracing.
+- Restart command emits structured audit events with reason codes.
+- Admin setup logs authorization and validation failures.
+- Command error handling emits correlation IDs for incident triage.
+- Relationship moderation and request actions should be monitored for unauthorized interaction attempts and stale-request activity.
 
 ## Operational safeguards
 
-- Restart operations guard against duplicate in-flight restarts.
-- Status operations retry transient Discord HTTP failures with bounded backoff.
-- Runtime overrides are persisted to a local JSON file and validated before acceptance.
+- Restart flow guards duplicate in-flight restart attempts.
+- Status updates use bounded retry/backoff behavior for transient Discord HTTP failures.
+- Relationship request actions rely on persistence re-checks to avoid duplicate finalization from repeated component interactions.
