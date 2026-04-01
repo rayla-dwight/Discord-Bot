@@ -53,17 +53,37 @@ class RelationshipCog(commands.Cog):
             ephemeral=True,
         )
 
-    @app_commands.command(name="relationship_accept", description="Accept a pending relationship request.")
-    async def relationship_accept(self, interaction: discord.Interaction, request_id: str) -> None:
-        decision = self.relationship_service.accept_request(request_id=request_id, confirmer_id=interaction.user.id)
+    @app_commands.command(name="relationship_accept", description="Accept a pending relationship request from a user.")
+    @app_commands.describe(user="The user who initiated the relationship request")
+    async def relationship_accept(self, interaction: discord.Interaction, user: discord.User) -> None:
+        decision = self.relationship_service.accept_request_for_users(
+            initiator_id=user.id,
+            target_id=interaction.user.id,
+        )
         await interaction.response.send_message(
             f"{decision.reason} (code: {decision.reason_code})",
             ephemeral=True,
         )
 
-    @app_commands.command(name="relationship_reject", description="Reject a pending relationship request.")
-    async def relationship_reject(self, interaction: discord.Interaction, request_id: str) -> None:
-        decision = self.relationship_service.reject_request(request_id=request_id, confirmer_id=interaction.user.id)
+    @app_commands.command(name="relationship_reject", description="Reject a pending relationship request from a user.")
+    @app_commands.describe(user="The user who initiated the relationship request")
+    async def relationship_reject(self, interaction: discord.Interaction, user: discord.User) -> None:
+        decision = self.relationship_service.reject_request_for_users(
+            initiator_id=user.id,
+            target_id=interaction.user.id,
+        )
+        await interaction.response.send_message(
+            f"{decision.reason} (code: {decision.reason_code})",
+            ephemeral=True,
+        )
+
+    @app_commands.command(name="relationship_cancel", description="Cancel your outgoing pending relationship request to a user.")
+    @app_commands.describe(user="The user you sent the relationship request to")
+    async def relationship_cancel(self, interaction: discord.Interaction, user: discord.User) -> None:
+        decision = self.relationship_service.cancel_request_for_users(
+            initiator_id=interaction.user.id,
+            target_id=user.id,
+        )
         await interaction.response.send_message(
             f"{decision.reason} (code: {decision.reason_code})",
             ephemeral=True,
@@ -145,6 +165,72 @@ class RelationshipCog(commands.Cog):
         if len(raw) > 1800:
             raw = raw[:1800] + "\n...truncated"
         await interaction.response.send_message(f"```json\n{raw}\n```", ephemeral=True)
+
+    @app_commands.command(name="admin_relationship_edit", description="Admin-only relationship editor for any request field.")
+    @app_commands.choices(
+        relationship_type=[
+            app_commands.Choice(name="owns_pet", value="owns_pet"),
+            app_commands.Choice(name="significant_other", value="significant_other"),
+        ],
+        status=[
+            app_commands.Choice(name="pending", value="pending"),
+            app_commands.Choice(name="accepted", value="accepted"),
+            app_commands.Choice(name="rejected", value="rejected"),
+        ],
+        confirmed_at_mode=[
+            app_commands.Choice(name="keep", value="keep"),
+            app_commands.Choice(name="set_now", value="set_now"),
+            app_commands.Choice(name="clear", value="clear"),
+        ],
+    )
+    async def admin_relationship_edit(
+        self,
+        interaction: discord.Interaction,
+        request_id: str,
+        subject: discord.User | None = None,
+        relationship_type: str | None = None,
+        object_user: discord.User | None = None,
+        status: str | None = None,
+        created_at: str | None = None,
+        confirmed_at_mode: str = "keep",
+        metadata_json: str | None = None,
+    ) -> None:
+        if not self._is_admin_user(interaction):
+            await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
+            return
+
+        metadata: dict[str, object] | None = None
+        if metadata_json is not None:
+            try:
+                parsed = json.loads(metadata_json)
+            except json.JSONDecodeError:
+                await interaction.response.send_message("metadata_json must be valid JSON.", ephemeral=True)
+                return
+            if not isinstance(parsed, dict):
+                await interaction.response.send_message("metadata_json must decode to a JSON object.", ephemeral=True)
+                return
+            metadata = parsed
+
+        confirmed_at: str | None = None
+        if confirmed_at_mode == "set_now":
+            confirmed_at = discord.utils.utcnow().isoformat()
+        elif confirmed_at_mode == "clear":
+            confirmed_at = ""
+
+        decision = self.relationship_service.admin_update_request(
+            request_id=request_id,
+            subject_id=subject.id if subject is not None else None,
+            relationship_type=relationship_type,
+            object_id=object_user.id if object_user is not None else None,
+            status=status if status in {"pending", "accepted", "rejected"} else None,
+            created_at=created_at,
+            confirmed_at=confirmed_at,
+            metadata=metadata,
+        )
+        await interaction.response.send_message(
+            f"{decision.reason} (code: {decision.reason_code})",
+            ephemeral=True,
+        )
 
 
 async def setup(bot: commands.Bot) -> None:

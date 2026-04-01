@@ -44,3 +44,86 @@ def test_admin_debug_relationship_denied_when_not_admin() -> None:
 
     asyncio.run(cog.admin_debug_relationship.callback(cog, interaction, None, None))
     assert "not authorized" in interaction.response.send_message.await_args.args[0]
+
+
+def test_relationship_accept_by_user_calls_service() -> None:
+    service = SimpleNamespace(
+        accept_request_for_users=lambda **_kwargs: SimpleNamespace(reason="Relationship accepted.", reason_code="REQUEST_FINALIZED")
+    )
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+
+    asyncio.run(cog.relationship_accept.callback(cog, interaction, SimpleNamespace(id=2)))
+    assert "REQUEST_FINALIZED" in interaction.response.send_message.await_args.args[0]
+
+
+def test_relationship_reject_by_user_calls_service() -> None:
+    service = SimpleNamespace(
+        reject_request_for_users=lambda **_kwargs: SimpleNamespace(reason="Relationship rejected.", reason_code="REQUEST_FINALIZED")
+    )
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+
+    asyncio.run(cog.relationship_reject.callback(cog, interaction, SimpleNamespace(id=2)))
+    assert "REQUEST_FINALIZED" in interaction.response.send_message.await_args.args[0]
+
+
+def test_relationship_cancel_calls_service() -> None:
+    service = SimpleNamespace(
+        cancel_request_for_users=lambda **_kwargs: SimpleNamespace(reason="Relationship request cancelled.", reason_code="REQUEST_CANCELLED")
+    )
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+
+    asyncio.run(cog.relationship_cancel.callback(cog, interaction, SimpleNamespace(id=2)))
+    assert "REQUEST_CANCELLED" in interaction.response.send_message.await_args.args[0]
+
+
+def test_admin_relationship_edit_rejects_invalid_metadata_json() -> None:
+    service = SimpleNamespace()
+    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True))
+    interaction = DummyInteraction(guild=object(), user=user)
+
+    asyncio.run(
+        cog.admin_relationship_edit.callback(
+            cog,
+            interaction,
+            "req-1",
+            None,
+            None,
+            None,
+            None,
+            None,
+            "keep",
+            "{not-json}",
+        )
+    )
+    assert "valid JSON" in interaction.response.send_message.await_args.args[0]
+
+
+def test_admin_relationship_edit_calls_service() -> None:
+    service = SimpleNamespace(
+        admin_update_request=lambda **_kwargs: SimpleNamespace(reason="Relationship request updated.", reason_code="REQUEST_UPDATED")
+    )
+    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True))
+    interaction = DummyInteraction(guild=object(), user=user)
+
+    asyncio.run(
+        cog.admin_relationship_edit.callback(
+            cog,
+            interaction,
+            "req-1",
+            SimpleNamespace(id=10),
+            "owns_pet",
+            SimpleNamespace(id=20),
+            "accepted",
+            "2026-01-01T00:00:00+00:00",
+            "set_now",
+            '{"note":"ok"}',
+        )
+    )
+    assert "REQUEST_UPDATED" in interaction.response.send_message.await_args.args[0]
