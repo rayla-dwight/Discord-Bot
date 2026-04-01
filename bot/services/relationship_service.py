@@ -63,6 +63,12 @@ class LegacyImportResult:
 
 
 @dataclass(frozen=True, slots=True)
+class RelationshipBulkEndResult:
+    ended_pairs: int
+    request_ids: list[str]
+
+
+@dataclass(frozen=True, slots=True)
 class RelationshipRow:
     id: int
     subject_id: int
@@ -495,6 +501,23 @@ class RelationshipService:
             "HISTORY_RESET",
         )
 
+    def end_all_relationships_for_user(self, *, user_id: int) -> RelationshipBulkEndResult:
+        with self._connect() as conn:
+            pairs = self._find_pairs_for_user_by_status(conn, user_id=user_id, status="accepted")
+            if not pairs:
+                return RelationshipBulkEndResult(ended_pairs=0, request_ids=[])
+
+            request_ids: list[str] = []
+            conn.execute("BEGIN")
+            for request_id, rows in pairs:
+                conn.execute(
+                    "UPDATE relationships SET status='rejected', confirmed_at=NULL WHERE id IN (?, ?)",
+                    (rows[0]["id"], rows[1]["id"]),
+                )
+                request_ids.append(request_id)
+            conn.commit()
+        return RelationshipBulkEndResult(ended_pairs=len(request_ids), request_ids=request_ids)
+
     def _finalize_request(self, *, request_id: str, confirmer_id: int, decision: RelationshipStatus) -> RelationshipDecision:
         with self._connect() as conn:
             rows = self._find_by_request_id(conn, request_id)
@@ -834,6 +857,32 @@ class RelationshipService:
                 continue
             valid_pairs.append((request_id, pair_rows))
         return valid_pairs
+
+    def _find_pairs_for_user_by_status(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        user_id: int,
+        status: RelationshipStatus,
+    ) -> list[tuple[str, list[sqlite3.Row]]]:
+        rows = conn.execute(
+            """
+            SELECT * FROM relationships
+            WHERE status = ?
+              AND (subject_id = ? OR object_id = ?)
+            ORDER BY created_at DESC, id DESC
+            """,
+            (status, user_id, user_id),
+        ).fetchall()
+
+        by_request_id: dict[str, list[sqlite3.Row]] = {}
+        for row in rows:
+            request_id = self._metadata_from_row(row).get("request_id")
+            if not isinstance(request_id, str) or not request_id:
+                continue
+            by_request_id.setdefault(request_id, []).append(row)
+
+        return [(request_id, pair_rows) for request_id, pair_rows in by_request_id.items() if len(pair_rows) == 2]
 
     def _metadata_from_row(self, row: sqlite3.Row) -> dict[str, Any]:
         return self._metadata_from_raw(row["metadata"])

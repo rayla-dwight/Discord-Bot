@@ -35,7 +35,7 @@ def test_command_scope_guild_object() -> None:
 
 
 def test_create_bot_maps_settings(tmp_path: Path) -> None:
-    settings = Settings("token", 1, 2, {3}, {4}, "INFO", 15, "relationships.sqlite3", 55)
+    settings = Settings("token", 1, 2, {3}, {4}, "INFO", 15, "relationships.sqlite3", 55, 66)
     restart_service = RestartService(allowed_users=set(), allowed_roles=set())
     status_service = StatusService()
     relationship_service = _relationship_service_for_test(tmp_path)
@@ -49,6 +49,7 @@ def test_create_bot_maps_settings(tmp_path: Path) -> None:
     assert bot.status_channel_id == 1
     assert bot.command_guild_id == 2
     assert bot.relationship_requests_channel_id == 55
+    assert bot.relationship_updates_channel_id == 66
 
 
 @pytest.mark.parametrize("command_guild_id", [None, 77])

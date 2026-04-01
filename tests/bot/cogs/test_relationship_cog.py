@@ -14,6 +14,7 @@ class DummyInteraction:
         self.user = user
         self.channel = channel
         self.response = SimpleNamespace(send_message=AsyncMock())
+        self.followup = SimpleNamespace(send=AsyncMock())
 
 
 def test_relationship_create_rejects_dm() -> None:
@@ -65,6 +66,58 @@ def test_relationship_view_handles_empty_result() -> None:
     assert "No relationships found" in interaction.response.send_message.await_args.args[0]
 
 
+def test_relationship_view_includes_readable_details() -> None:
+    rows = [
+        SimpleNamespace(
+            id=42,
+            subject_id=100,
+            relationship_type="owns_pet",
+            object_id=200,
+            status="accepted",
+            created_at="2026-01-01T00:00:00+00:00",
+            metadata={"request_id": "REL-000042", "source": "slash"},
+        )
+    ]
+    service = SimpleNamespace(list_relationships=lambda **_kwargs: rows)
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=100))
+
+    asyncio.run(cog.relationship.callback(cog, interaction, "view", None, None, None, "all"))
+    content = interaction.response.send_message.await_args.args[0]
+    assert "Relationship view (1 of 1)" in content
+    assert "request_id=REL-000042" in content
+    assert "filters: user=100, status=any, direction=all, relationship_type=any" in content
+    assert "metadata: request_id=REL-000042, source=slash" in content
+
+
+def test_admin_relationship_type_list_uses_readable_multiline_format() -> None:
+    service = SimpleNamespace(
+        list_relationship_types=lambda: [
+            (
+                "owns_pet",
+                SimpleNamespace(
+                    reverse_type="owned_by",
+                    display_name="Pet/Owner",
+                    creatable=True,
+                    exclusive=False,
+                    allow_self=False,
+                    attributes={"active": True, "temporary": False},
+                ),
+            )
+        ]
+    )
+    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True))
+    interaction = DummyInteraction(guild=object(), user=user)
+
+    asyncio.run(cog.admin_relationship.callback(cog, interaction, "type_list", None, None))
+    content = interaction.response.send_message.await_args.args[0]
+    assert "Relationship types" in content
+    assert "reverse: `owned_by`" in content
+    assert "attributes: active=True, temporary=False" in content
+
+
 def test_relationship_without_action_shows_guided_flow() -> None:
     service = SimpleNamespace()
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
@@ -88,9 +141,74 @@ def test_admin_debug_relationship_denied_when_not_admin() -> None:
     assert "not authorized" in interaction.response.send_message.await_args.args[0]
 
 
+def test_admin_debug_relationship_formats_recent_rows_with_attributes() -> None:
+    rows = [
+        SimpleNamespace(
+            id=1,
+            subject_id=10,
+            relationship_type="owns_pet",
+            object_id=20,
+            status="accepted",
+            created_at="2026-01-01T00:00:00+00:00",
+            confirmed_at="2026-01-01T01:00:00+00:00",
+            metadata={"request_id": "REL-000001"},
+        ),
+        SimpleNamespace(
+            id=2,
+            subject_id=10,
+            relationship_type="owns_pet",
+            object_id=30,
+            status="pending",
+            created_at="2026-02-01T00:00:00+00:00",
+            confirmed_at=None,
+            metadata={},
+        ),
+    ]
+    service = SimpleNamespace(
+        debug_relationships=lambda **_kwargs: rows,
+        relationship_types={
+            "owns_pet": SimpleNamespace(
+                reverse_type="owned_by",
+                display_name="Pet/Owner",
+                attributes={"active": True, "temporary": False},
+            )
+        },
+    )
+    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True))
+    interaction = DummyInteraction(guild=object(), user=user)
+
+    asyncio.run(cog.admin_relationship.callback(cog, interaction, "debug", None, None))
+    content = interaction.response.send_message.await_args.args[0]
+    assert "most recent first" in content
+    assert "**#2**" in content
+    assert "attributes=active=True, temporary=False" in content
+
+
+def test_on_member_remove_ends_relationships_and_posts_update() -> None:
+    sent = AsyncMock()
+    updates_channel = SimpleNamespace(send=sent)
+    guild = SimpleNamespace(id=9, get_channel=lambda _id: updates_channel)
+    service = SimpleNamespace(end_all_relationships_for_user=lambda **_kwargs: SimpleNamespace(ended_pairs=2))
+    cog = RelationshipCog(
+        bot=SimpleNamespace(relationship_updates_channel_id=321),
+        relationship_service=service,
+        restart_service=SimpleNamespace(),
+    )
+    member = SimpleNamespace(id=12, mention="<@12>", guild=guild)
+
+    asyncio.run(cog.on_member_remove(member))
+    assert sent.await_count == 1
+
+
+
+
 def test_relationship_accept_by_user_calls_service() -> None:
     service = SimpleNamespace(
-        accept_request_for_users=lambda **_kwargs: SimpleNamespace(reason="Relationship accepted.", reason_code="REQUEST_FINALIZED")
+        accept_request_for_users=lambda **_kwargs: SimpleNamespace(
+            allowed=True, reason="Relationship accepted.", reason_code="REQUEST_FINALIZED"
+        )
     )
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
@@ -123,7 +241,9 @@ def test_relationship_cancel_calls_service() -> None:
 
 def test_relationship_end_calls_service() -> None:
     service = SimpleNamespace(
-        end_relationship_for_users=lambda **_kwargs: SimpleNamespace(reason="Relationship ended.", reason_code="RELATIONSHIP_ENDED")
+        end_relationship_for_users=lambda **_kwargs: SimpleNamespace(
+            allowed=True, reason="Relationship ended.", reason_code="RELATIONSHIP_ENDED"
+        )
     )
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
