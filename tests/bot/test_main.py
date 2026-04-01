@@ -11,6 +11,7 @@ from discord.ext import commands
 from bot import main
 from bot.services.restart_service import RestartService
 from bot.services.status_service import StatusService
+from bot.services.relationship_service import RelationshipService
 from bot.utils.config import Settings
 
 
@@ -32,8 +33,14 @@ def test_create_bot_maps_settings() -> None:
     settings = Settings("token", 1, 2, {3}, {4}, "INFO", 15)
     restart_service = RestartService(allowed_users=set(), allowed_roles=set())
     status_service = StatusService()
+    relationship_service = RelationshipService(db_path=":memory:")
 
-    bot = main.create_bot(settings=settings, restart_service=restart_service, status_service=status_service)
+    bot = main.create_bot(
+        settings=settings,
+        restart_service=restart_service,
+        status_service=status_service,
+        relationship_service=relationship_service,
+    )
     assert bot.status_channel_id == 1
     assert bot.command_guild_id == 2
 
@@ -46,6 +53,7 @@ def test_setup_hook_loads_extensions_and_syncs_once(command_guild_id: int | None
         status_channel_id=None,
         command_guild_id=command_guild_id,
         shutdown_grace_seconds=15,
+        relationship_service=RelationshipService(db_path=":memory:"),
     )
     bot.load_extension = AsyncMock()
     bot.tree.clear_commands = Mock()
@@ -54,7 +62,7 @@ def test_setup_hook_loads_extensions_and_syncs_once(command_guild_id: int | None
     asyncio.run(bot.setup_hook())
     asyncio.run(bot.setup_hook())
 
-    assert bot.load_extension.await_count == 6
+    assert bot.load_extension.await_count == 8
     assert bot.tree.sync.await_count == 1
 
 
@@ -66,6 +74,7 @@ def test_on_ready_reports_online_when_channel_present() -> None:
         status_channel_id=99,
         command_guild_id=None,
         shutdown_grace_seconds=15,
+        relationship_service=RelationshipService(db_path=":memory:"),
     )
     channel = object()
     bot.get_channel = lambda _id: channel
@@ -83,6 +92,7 @@ def test_on_ready_skips_when_no_status_channel() -> None:
         status_channel_id=None,
         command_guild_id=None,
         shutdown_grace_seconds=15,
+        relationship_service=RelationshipService(db_path=":memory:"),
     )
 
     asyncio.run(bot.on_ready())
@@ -97,6 +107,7 @@ def test_on_app_command_error_uses_interaction_response_when_not_done() -> None:
         status_channel_id=None,
         command_guild_id=None,
         shutdown_grace_seconds=15,
+        relationship_service=RelationshipService(db_path=":memory:"),
     )
     response = SimpleNamespace(is_done=lambda: False, send_message=AsyncMock())
     interaction = SimpleNamespace(
@@ -121,6 +132,7 @@ def test_on_app_command_error_uses_followup_when_response_done() -> None:
         status_channel_id=None,
         command_guild_id=None,
         shutdown_grace_seconds=15,
+        relationship_service=RelationshipService(db_path=":memory:"),
     )
     response = SimpleNamespace(is_done=lambda: True, send_message=AsyncMock())
     interaction = SimpleNamespace(
@@ -146,6 +158,7 @@ def test_close_reports_shutdown_complete_when_status_channel_present(monkeypatch
         status_channel_id=99,
         command_guild_id=None,
         shutdown_grace_seconds=15,
+        relationship_service=RelationshipService(db_path=":memory:"),
     )
     channel = object()
     bot.get_channel = lambda _id: channel
