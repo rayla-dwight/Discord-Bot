@@ -346,6 +346,26 @@ class RelationshipCog(commands.Cog):
             ephemeral=True,
         )
 
+    @app_commands.command(
+        name="admin_relationship_reset_user",
+        description="Admin-only hard reset of all relationship history for a selected user.",
+    )
+    @app_commands.describe(user="The user whose relationship rows should be deleted")
+    async def admin_relationship_reset_user(
+        self,
+        interaction: discord.Interaction,
+        user: discord.User,
+    ) -> None:
+        if not self._is_admin_user(interaction):
+            await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
+            return
+
+        decision = self.relationship_service.admin_reset_relationship_history_for_user(user_id=user.id)
+        await interaction.response.send_message(
+            f"{decision.reason} (code: {decision.reason_code})",
+            ephemeral=True,
+        )
+
 
 async def setup(bot: commands.Bot) -> None:
     service: RelationshipService = bot.relationship_service  # type: ignore[attr-defined]

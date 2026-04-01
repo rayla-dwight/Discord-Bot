@@ -148,3 +148,30 @@ def test_admin_relationship_edit_calls_service() -> None:
         )
     )
     assert "REQUEST_UPDATED" in interaction.response.send_message.await_args.args[0]
+
+
+def test_admin_relationship_reset_user_denied_when_not_admin() -> None:
+    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=False, reason="no"))
+    service = SimpleNamespace(admin_reset_relationship_history_for_user=lambda **_kwargs: None)
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=False))
+    interaction = DummyInteraction(guild=object(), user=user)
+
+    asyncio.run(cog.admin_relationship_reset_user.callback(cog, interaction, SimpleNamespace(id=2)))
+    assert "not authorized" in interaction.response.send_message.await_args.args[0]
+
+
+def test_admin_relationship_reset_user_calls_service() -> None:
+    service = SimpleNamespace(
+        admin_reset_relationship_history_for_user=lambda **_kwargs: SimpleNamespace(
+            reason="Deleted 2 relationship rows for the selected user.",
+            reason_code="HISTORY_RESET",
+        )
+    )
+    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True))
+    interaction = DummyInteraction(guild=object(), user=user)
+
+    asyncio.run(cog.admin_relationship_reset_user.callback(cog, interaction, SimpleNamespace(id=2)))
+    assert "HISTORY_RESET" in interaction.response.send_message.await_args.args[0]

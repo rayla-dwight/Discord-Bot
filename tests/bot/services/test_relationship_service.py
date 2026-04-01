@@ -131,3 +131,182 @@ def test_admin_update_request_updates_core_fields_for_pair(tmp_path) -> None:
     assert {row.created_at for row in rows} == {"2026-01-01T00:00:00+00:00"}
     assert {row.confirmed_at for row in rows} == {"2026-01-01T01:00:00+00:00"}
     assert all(row.metadata["note"] == "admin edit" for row in rows)
+
+
+def test_create_request_rejects_unknown_relationship_type(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    decision = service.create_request(subject_id=1, relationship_type="not_real", object_id=2)
+
+    assert decision.allowed is False
+    assert decision.reason_code == "UNKNOWN_RELATIONSHIP_TYPE"
+
+
+def test_create_request_rejects_non_creatable_direction(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    decision = service.create_request(subject_id=1, relationship_type="owned_by", object_id=2)
+
+    assert decision.allowed is False
+    assert decision.reason_code == "INVALID_DIRECTION"
+
+
+def test_create_request_rejects_self_relationship_for_non_self_allowed_type(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    decision = service.create_request(subject_id=1, relationship_type="significant_other", object_id=1)
+
+    assert decision.allowed is False
+    assert decision.reason_code == "SELF_RELATIONSHIP_INVALID"
+
+
+def test_accept_request_rejects_non_participant(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    create = service.create_request(subject_id=10, relationship_type="owns_pet", object_id=20)
+
+    decision = service.accept_request(request_id=create.request_id or "", confirmer_id=30)
+
+    assert decision.allowed is False
+    assert decision.reason_code == "NOT_PARTICIPANT"
+
+
+def test_accept_request_rejects_initiator_confirmation(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    create = service.create_request(subject_id=10, relationship_type="owns_pet", object_id=20)
+
+    decision = service.accept_request(request_id=create.request_id or "", confirmer_id=10)
+
+    assert decision.allowed is False
+    assert decision.reason_code == "CONFIRMATION_NOT_ALLOWED"
+
+
+def test_accept_request_rejects_when_pair_not_found(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    decision = service.accept_request(request_id="missing-request-id", confirmer_id=20)
+
+    assert decision.allowed is False
+    assert decision.reason_code == "PAIR_NOT_FOUND"
+
+
+def test_reject_request_rejects_when_not_pending(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    create = service.create_request(subject_id=10, relationship_type="owns_pet", object_id=20)
+    assert service.reject_request(request_id=create.request_id or "", confirmer_id=20).allowed is True
+
+    second_reject = service.reject_request(request_id=create.request_id or "", confirmer_id=20)
+
+    assert second_reject.allowed is False
+    assert second_reject.reason_code == "NOT_PENDING"
+
+
+def test_admin_update_request_rejects_unknown_request_id(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    decision = service.admin_update_request(request_id="missing-request-id", status="accepted")
+
+    assert decision.allowed is False
+    assert decision.reason_code == "PAIR_NOT_FOUND"
+
+
+def test_admin_update_request_rejects_unknown_relationship_type(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    create = service.create_request(subject_id=1, relationship_type="owns_pet", object_id=2)
+
+    decision = service.admin_update_request(
+        request_id=create.request_id or "",
+        relationship_type="not_real",
+    )
+
+    assert decision.allowed is False
+    assert decision.reason_code == "UNKNOWN_RELATIONSHIP_TYPE"
+
+
+def test_admin_update_request_rejects_non_creatable_direction(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    create = service.create_request(subject_id=1, relationship_type="owns_pet", object_id=2)
+
+    decision = service.admin_update_request(
+        request_id=create.request_id or "",
+        relationship_type="owned_by",
+    )
+
+    assert decision.allowed is False
+    assert decision.reason_code == "INVALID_DIRECTION"
+
+
+def test_list_relationships_filters_by_direction_status_and_relationship_type(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    one = service.create_request(subject_id=100, relationship_type="owns_pet", object_id=200)
+    two = service.create_request(subject_id=300, relationship_type="owns_pet", object_id=100)
+    assert one.allowed is True
+    assert two.allowed is True
+    assert service.accept_request(request_id=one.request_id or "", confirmer_id=200).allowed is True
+
+    outgoing = service.list_relationships(user_id=100, direction="outgoing", status="accepted", relationship_type="owns_pet")
+    incoming = service.list_relationships(user_id=100, direction="incoming", status="pending", relationship_type="owns_pet")
+
+    assert len(outgoing) == 1
+    assert outgoing[0].subject_id == 100
+    assert outgoing[0].object_id == 200
+    assert outgoing[0].status == "accepted"
+
+    assert len(incoming) == 1
+    assert incoming[0].subject_id == 300
+    assert incoming[0].object_id == 100
+    assert incoming[0].status == "pending"
+
+
+def test_debug_relationships_filters_by_user_id(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    first = service.create_request(subject_id=1, relationship_type="owns_pet", object_id=2)
+    second = service.create_request(subject_id=3, relationship_type="owns_pet", object_id=4)
+    assert first.allowed is True
+    assert second.allowed is True
+
+    rows = service.debug_relationships(user_id=1)
+
+    assert len(rows) == 2
+    assert {row.subject_id for row in rows} == {1, 2}
+
+
+def test_debug_relationships_handles_invalid_json_metadata(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    with service._connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO relationships
+            (subject_id, relationship_type, object_id, status, created_at, confirmed_at, metadata)
+            VALUES (1, 'owns_pet', 2, 'pending', '2026-01-01T00:00:00+00:00', NULL, '{not-valid-json')
+            """
+        )
+        conn.commit()
+
+    rows = service.debug_relationships(user_id=1)
+
+    assert len(rows) == 1
+    assert rows[0].metadata == {}
+
+
+def test_admin_reset_relationship_history_for_user_deletes_all_related_rows(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    first = service.create_request(subject_id=10, relationship_type="owns_pet", object_id=20)
+    second = service.create_request(subject_id=30, relationship_type="owns_pet", object_id=10)
+    assert first.allowed is True
+    assert second.allowed is True
+
+    decision = service.admin_reset_relationship_history_for_user(user_id=10)
+
+    assert decision.allowed is True
+    assert decision.reason_code == "HISTORY_RESET"
+    assert service.debug_relationships(user_id=10) == []
+    assert service.debug_relationships() == []
+
+
+def test_admin_reset_relationship_history_for_user_handles_missing_history(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    decision = service.admin_reset_relationship_history_for_user(user_id=999)
+
+    assert decision.allowed is True
+    assert decision.reason_code == "NO_HISTORY_FOUND"
