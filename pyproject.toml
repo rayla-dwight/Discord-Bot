@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "adoption-bot"
 version = "0.1.0"
@@ -13,6 +17,9 @@ dev = [
   "pytest>=8.0.0",
   "pytest-cov>=5.0.0",
 ]
+
+[tool.setuptools.packages.find]
+include = ["bot*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
