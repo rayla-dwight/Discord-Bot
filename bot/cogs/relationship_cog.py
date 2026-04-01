@@ -296,6 +296,58 @@ class RelationshipActionUserSelectView(discord.ui.View):
         self.add_item(RelationshipActionUserSelect(cog=cog, action=action))
 
 
+class RelationshipCreateTypeSelect(discord.ui.Select):
+    def __init__(
+        self,
+        *,
+        cog: "RelationshipCog",
+        target_user: discord.User | discord.Member,
+        creatable_types: list[tuple[str, object]],
+    ) -> None:
+        self.cog = cog
+        self.target_user = target_user
+        options = [
+            discord.SelectOption(
+                label=str(getattr(definition, "display_name", relationship_type))[:100],
+                value=relationship_type,
+                description=f"Create a {relationship_type} request."[:100],
+            )
+            for relationship_type, definition in creatable_types[:25]
+        ]
+        super().__init__(
+            placeholder="Select relationship type...",
+            min_values=1,
+            max_values=1,
+            options=options,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        relationship_type = self.values[0]
+        await self.cog._create_relationship_request(
+            interaction=interaction,
+            user=self.target_user,
+            relationship_type=relationship_type,
+        )
+
+
+class RelationshipCreateTypeSelectView(discord.ui.View):
+    def __init__(
+        self,
+        *,
+        cog: "RelationshipCog",
+        target_user: discord.User | discord.Member,
+        creatable_types: list[tuple[str, object]],
+    ) -> None:
+        super().__init__(timeout=120)
+        self.add_item(
+            RelationshipCreateTypeSelect(
+                cog=cog,
+                target_user=target_user,
+                creatable_types=creatable_types,
+            )
+        )
+
+
 class AdminRelationshipGuidedFlowView(discord.ui.View):
     def __init__(self) -> None:
         super().__init__(timeout=240)
@@ -731,28 +783,21 @@ class RelationshipCog(commands.Cog):
                     view=RelationshipActionUserSelectView(cog=self, action="create"),
                 )
                 return
-            relationship_type = self._default_creatable_relationship_type()
-
-            decision = self.relationship_service.create_request(
-                subject_id=interaction.user.id,
-                relationship_type=relationship_type,
-                object_id=user.id,
-                metadata={
-                    "guild_id": getattr(interaction.guild, "id", None),
-                    "channel_id": getattr(interaction.channel, "id", None),
-                },
-            )
-            if decision.allowed and decision.request_id and self.relationship_requests_channel_id is not None:
-                await self._post_relationship_request_message(
-                    interaction=interaction,
-                    target=user,
-                    relationship_type=relationship_type,
-                    request_id=decision.request_id,
+            creatable_types = list(self.relationship_service.list_relationship_types(creatable_only=True))
+            if not creatable_types:
+                await interaction.response.send_message(
+                    "No relationship types are currently available for member requests.",
+                    ephemeral=True,
                 )
-
+                return
             await interaction.response.send_message(
-                f"{decision.reason} (code: {decision.reason_code}, relationship_id: {decision.request_id})",
+                f"Choose the relationship type for <@{user.id}>:",
                 ephemeral=True,
+                view=RelationshipCreateTypeSelectView(
+                    cog=self,
+                    target_user=user,
+                    creatable_types=creatable_types,
+                ),
             )
             return
 
@@ -908,6 +953,35 @@ class RelationshipCog(commands.Cog):
             return
 
         await interaction.response.send_message("Unsupported action selected.", ephemeral=True)
+
+    async def _create_relationship_request(
+        self,
+        *,
+        interaction: discord.Interaction,
+        user: discord.User | discord.Member,
+        relationship_type: str,
+    ) -> None:
+        decision = self.relationship_service.create_request(
+            subject_id=interaction.user.id,
+            relationship_type=relationship_type,
+            object_id=user.id,
+            metadata={
+                "guild_id": getattr(interaction.guild, "id", None),
+                "channel_id": getattr(interaction.channel, "id", None),
+            },
+        )
+        if decision.allowed and decision.request_id and self.relationship_requests_channel_id is not None:
+            await self._post_relationship_request_message(
+                interaction=interaction,
+                target=user,
+                relationship_type=relationship_type,
+                request_id=decision.request_id,
+            )
+
+        await interaction.response.send_message(
+            f"{decision.reason} (code: {decision.reason_code}, relationship_id: {decision.request_id})",
+            ephemeral=True,
+        )
 
     async def _post_relationship_request_message(
         self,

@@ -53,14 +53,27 @@ def test_relationship_create_posts_request_message_when_channel_configured() -> 
     cog = RelationshipCog(bot=bot, relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=guild, user=SimpleNamespace(id=1, mention="<@1>"), channel=SimpleNamespace(id=10))
 
-    asyncio.run(
-        cog.relationship.callback(
-            cog, interaction, "create", SimpleNamespace(id=2, mention="<@2>")
-        )
-    )
+    asyncio.run(cog._create_relationship_request(interaction=interaction, user=SimpleNamespace(id=2, mention="<@2>"), relationship_type="owns_pet"))
 
     assert send.await_count == 1
     assert "pending relationship request" in send.await_args.kwargs["content"]
+
+
+def test_relationship_create_with_user_prompts_for_relationship_type() -> None:
+    service = SimpleNamespace(
+        list_relationship_types=lambda **_kwargs: [
+            ("owns_pet", SimpleNamespace(display_name="Pet/Owner")),
+            ("significant_other", SimpleNamespace(display_name="Partners")),
+        ]
+    )
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+
+    asyncio.run(cog.relationship.callback(cog, interaction, "create", SimpleNamespace(id=2)))
+    kwargs = interaction.response.send_message.await_args.kwargs
+    assert "Choose the relationship type" in interaction.response.send_message.await_args.args[0]
+    assert kwargs["ephemeral"] is True
+    assert kwargs["view"] is not None
 
 
 def test_relationship_view_handles_empty_result() -> None:
