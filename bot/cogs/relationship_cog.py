@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 
 import discord
 from discord import app_commands
@@ -8,6 +9,35 @@ from discord.ext import commands
 
 from bot.services.relationship_service import RELATIONSHIP_TYPES, RelationshipService
 from bot.services.restart_service import RestartRequest, RestartService
+
+
+logger = logging.getLogger(__name__)
+
+
+class RelationshipRequestActionView(discord.ui.View):
+    def __init__(self, *, request_id: str, target_id: int) -> None:
+        super().__init__(timeout=None)
+        self.request_id = request_id
+        self.target_id = target_id
+
+        accept_button = discord.ui.Button(
+            label="Accept",
+            style=discord.ButtonStyle.success,
+            custom_id=f"relreq:accept:{request_id}:{target_id}",
+        )
+        reject_button = discord.ui.Button(
+            label="Deny",
+            style=discord.ButtonStyle.danger,
+            custom_id=f"relreq:reject:{request_id}:{target_id}",
+        )
+        report_button = discord.ui.Button(
+            label="Report",
+            style=discord.ButtonStyle.secondary,
+            custom_id=f"relreq:report:{request_id}:{target_id}",
+        )
+        self.add_item(accept_button)
+        self.add_item(reject_button)
+        self.add_item(report_button)
 
 
 class RelationshipCog(commands.Cog):
@@ -20,6 +50,7 @@ class RelationshipCog(commands.Cog):
         self.bot = bot
         self.relationship_service = relationship_service
         self.restart_service = restart_service
+        self.relationship_requests_channel_id = getattr(bot, "relationship_requests_channel_id", None)
 
     @app_commands.command(name="relationship_create", description="Create a directed relationship request.")
     @app_commands.choices(
@@ -48,10 +79,93 @@ class RelationshipCog(commands.Cog):
                 "channel_id": getattr(interaction.channel, "id", None),
             },
         )
+        if decision.ok and decision.request_id and self.relationship_requests_channel_id is not None:
+            await self._post_relationship_request_message(
+                interaction=interaction,
+                target=target,
+                relationship_type=relationship_type,
+                request_id=decision.request_id,
+            )
+
         await interaction.response.send_message(
             f"{decision.reason} (code: {decision.reason_code}, request_id: {decision.request_id})",
             ephemeral=True,
         )
+
+    async def _post_relationship_request_message(
+        self,
+        *,
+        interaction: discord.Interaction,
+        target: discord.User,
+        relationship_type: str,
+        request_id: str,
+    ) -> None:
+        channel = interaction.guild.get_channel(self.relationship_requests_channel_id) if interaction.guild else None
+        if channel is None:
+            logger.warning(
+                "Relationship request channel not found. guild_id=%s channel_id=%s request_id=%s",
+                getattr(interaction.guild, "id", None),
+                self.relationship_requests_channel_id,
+                request_id,
+            )
+            return
+
+        embed = discord.Embed(
+            title="New relationship request",
+            description=(
+                f"{interaction.user.mention} requested `{relationship_type}` with {target.mention}.\n"
+                "Use the buttons below to accept, deny, or report this request."
+            ),
+            color=discord.Color.blurple(),
+        )
+        embed.add_field(name="Request ID", value=request_id, inline=False)
+
+        await channel.send(
+            content=f"{target.mention} you have a pending relationship request.",
+            embed=embed,
+            view=RelationshipRequestActionView(request_id=request_id, target_id=target.id),
+        )
+
+    @commands.Cog.listener()
+    async def on_interaction(self, interaction: discord.Interaction) -> None:
+        if interaction.type != discord.InteractionType.component or not interaction.data:
+            return
+
+        custom_id = str(interaction.data.get("custom_id", ""))
+        parts = custom_id.split(":", maxsplit=3)
+        if len(parts) != 4 or parts[0] != "relreq":
+            return
+
+        action, request_id, target_id_raw = parts[1], parts[2], parts[3]
+        try:
+            target_id = int(target_id_raw)
+        except ValueError:
+            return
+
+        if interaction.user.id != target_id:
+            await interaction.response.send_message("Only the target user can use these buttons.", ephemeral=True)
+            return
+
+        if action == "accept":
+            decision = self.relationship_service.accept_request(request_id=request_id, confirmer_id=interaction.user.id)
+            await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
+            if decision.ok and interaction.message is not None:
+                await interaction.message.edit(view=None)
+            return
+
+        if action == "reject":
+            decision = self.relationship_service.reject_request(request_id=request_id, confirmer_id=interaction.user.id)
+            await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
+            if decision.ok and interaction.message is not None:
+                await interaction.message.edit(view=None)
+            return
+
+        if action == "report":
+            await interaction.response.send_message(
+                "Thanks. This request has been flagged for moderator review.",
+                ephemeral=True,
+            )
+            return
 
     @app_commands.command(name="relationship_accept", description="Accept a pending relationship request from a user.")
     @app_commands.describe(user="The user who initiated the relationship request")

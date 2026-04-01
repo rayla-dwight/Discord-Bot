@@ -21,9 +21,30 @@ def test_relationship_create_rejects_dm() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=None, user=SimpleNamespace(id=1), channel=SimpleNamespace(id=10))
 
-    choice = SimpleNamespace(value="owns_pet")
-    asyncio.run(cog.relationship_create.callback(cog, interaction, SimpleNamespace(id=2), choice))
+    asyncio.run(cog.relationship_create.callback(cog, interaction, SimpleNamespace(id=2), "owns_pet"))
     assert "only available in servers" in interaction.response.send_message.await_args.args[0]
+
+
+def test_relationship_create_posts_request_message_when_channel_configured() -> None:
+    send = AsyncMock()
+    request_channel = SimpleNamespace(send=send)
+    guild = SimpleNamespace(id=777, get_channel=lambda _id: request_channel)
+    service = SimpleNamespace(
+        create_request=lambda **_kwargs: SimpleNamespace(
+            ok=True,
+            reason="Relationship request created.",
+            reason_code="REQUEST_CREATED",
+            request_id="req-1",
+        )
+    )
+    bot = SimpleNamespace(relationship_requests_channel_id=123)
+    cog = RelationshipCog(bot=bot, relationship_service=service, restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=guild, user=SimpleNamespace(id=1, mention="<@1>"), channel=SimpleNamespace(id=10))
+
+    asyncio.run(cog.relationship_create.callback(cog, interaction, SimpleNamespace(id=2, mention="<@2>"), "owns_pet"))
+
+    assert send.await_count == 1
+    assert "pending relationship request" in send.await_args.kwargs["content"]
 
 
 def test_relationship_view_handles_empty_result() -> None:
