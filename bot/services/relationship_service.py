@@ -16,16 +16,18 @@ class RelationshipTypeDef:
     exclusive: bool = False
     allow_self: bool = False
     creatable: bool = True
+    display_name: str | None = None
 
 
-RELATIONSHIP_TYPES: dict[str, RelationshipTypeDef] = {
-    "owns_pet": RelationshipTypeDef(reverse_type="owned_by", creatable=True),
-    "owned_by": RelationshipTypeDef(reverse_type="owns_pet", creatable=False),
+DEFAULT_RELATIONSHIP_TYPES: dict[str, RelationshipTypeDef] = {
+    "owns_pet": RelationshipTypeDef(reverse_type="owned_by", creatable=True, display_name="Pet/Owner"),
+    "owned_by": RelationshipTypeDef(reverse_type="owns_pet", creatable=False, display_name="Owner/Pet"),
     "significant_other": RelationshipTypeDef(
         reverse_type="significant_other",
         exclusive=True,
         allow_self=False,
         creatable=True,
+        display_name="Significant Other",
     ),
 }
 
@@ -69,6 +71,18 @@ class RelationshipService:
         with self._connect() as conn:
             conn.execute(
                 """
+                CREATE TABLE IF NOT EXISTS relationship_type_defs (
+                    relationship_type TEXT PRIMARY KEY,
+                    reverse_type TEXT NOT NULL,
+                    creatable INTEGER NOT NULL DEFAULT 1,
+                    exclusive INTEGER NOT NULL DEFAULT 0,
+                    allow_self INTEGER NOT NULL DEFAULT 0,
+                    display_name TEXT
+                )
+                """
+            )
+            conn.execute(
+                """
                 CREATE TABLE IF NOT EXISTS relationships (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     subject_id INTEGER NOT NULL,
@@ -108,6 +122,104 @@ class RelationshipService:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_relationship_request_ids_relationship_id ON relationship_request_ids(relationship_id)"
             )
+            for relationship_type, rel in DEFAULT_RELATIONSHIP_TYPES.items():
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO relationship_type_defs
+                    (relationship_type, reverse_type, creatable, exclusive, allow_self, display_name)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        relationship_type,
+                        rel.reverse_type,
+                        1 if rel.creatable else 0,
+                        1 if rel.exclusive else 0,
+                        1 if rel.allow_self else 0,
+                        rel.display_name,
+                    ),
+                )
+            conn.commit()
+        self.relationship_types = self._load_relationship_types()
+
+    def _load_relationship_types(self) -> dict[str, RelationshipTypeDef]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT relationship_type, reverse_type, creatable, exclusive, allow_self, display_name
+                FROM relationship_type_defs
+                ORDER BY relationship_type ASC
+                """
+            ).fetchall()
+        return {
+            str(row["relationship_type"]): RelationshipTypeDef(
+                reverse_type=str(row["reverse_type"]),
+                creatable=bool(row["creatable"]),
+                exclusive=bool(row["exclusive"]),
+                allow_self=bool(row["allow_self"]),
+                display_name=str(row["display_name"]) if row["display_name"] else None,
+            )
+            for row in rows
+        }
+
+    def list_relationship_types(self, *, creatable_only: bool = False) -> list[tuple[str, RelationshipTypeDef]]:
+        type_defs = self.relationship_types.items()
+        if creatable_only:
+            return [(name, rel) for name, rel in type_defs if rel.creatable]
+        return list(type_defs)
+
+    def get_relationship_display_name(self, relationship_type: str) -> str:
+        rel = self.relationship_types.get(relationship_type)
+        if rel is None:
+            return relationship_type
+        return rel.display_name or relationship_type
+
+    def admin_upsert_relationship_type(
+        self,
+        *,
+        relationship_type: str,
+        reverse_type: str,
+        display_name: str | None = None,
+        creatable: bool = True,
+        exclusive: bool = False,
+        allow_self: bool = False,
+    ) -> RelationshipDecision:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO relationship_type_defs
+                (relationship_type, reverse_type, creatable, exclusive, allow_self, display_name)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(relationship_type) DO UPDATE SET
+                    reverse_type=excluded.reverse_type,
+                    creatable=excluded.creatable,
+                    exclusive=excluded.exclusive,
+                    allow_self=excluded.allow_self,
+                    display_name=excluded.display_name
+                """,
+                (
+                    relationship_type,
+                    reverse_type,
+                    1 if creatable else 0,
+                    1 if exclusive else 0,
+                    1 if allow_self else 0,
+                    display_name,
+                ),
+            )
+            conn.commit()
+        self.relationship_types = self._load_relationship_types()
+        return RelationshipDecision(True, "Relationship type saved.", "RELATIONSHIP_TYPE_SAVED")
+
+    def admin_remove_relationship_type(self, *, relationship_type: str) -> RelationshipDecision:
+        with self._connect() as conn:
+            rowcount = conn.execute(
+                "DELETE FROM relationship_type_defs WHERE relationship_type = ?",
+                (relationship_type,),
+            ).rowcount
+            conn.commit()
+        self.relationship_types = self._load_relationship_types()
+        if rowcount <= 0:
+            return RelationshipDecision(False, "Relationship type not found.", "RELATIONSHIP_TYPE_NOT_FOUND")
+        return RelationshipDecision(True, "Relationship type removed.", "RELATIONSHIP_TYPE_REMOVED")
 
     def create_request(
         self,
@@ -117,7 +229,7 @@ class RelationshipService:
         object_id: int,
         metadata: dict[str, Any] | None = None,
     ) -> RelationshipDecision:
-        rel = RELATIONSHIP_TYPES.get(relationship_type)
+        rel = self.relationship_types.get(relationship_type)
         if rel is None:
             return RelationshipDecision(False, "Unknown relationship type.", "UNKNOWN_RELATIONSHIP_TYPE")
         if not rel.creatable:
@@ -191,6 +303,39 @@ class RelationshipService:
             conn.commit()
             return RelationshipDecision(True, "Relationship request cancelled.", "REQUEST_CANCELLED", request_id=request_id)
 
+    def end_relationship_for_users(
+        self,
+        *,
+        user_id: int,
+        partner_id: int,
+        relationship_type: str | None = None,
+    ) -> RelationshipDecision:
+        with self._connect() as conn:
+            pairs = self._find_pairs_for_users_by_status(
+                conn,
+                initiator_id=user_id,
+                target_id=partner_id,
+                status="accepted",
+                relationship_type=relationship_type,
+            )
+            if not pairs:
+                return RelationshipDecision(False, "No active relationship found for that user.", "ACTIVE_RELATIONSHIP_NOT_FOUND")
+            if len(pairs) > 1:
+                return RelationshipDecision(
+                    False,
+                    "Multiple active relationships found for that user. Provide relationship_type to disambiguate.",
+                    "MULTIPLE_ACTIVE_RELATIONSHIPS",
+                )
+
+            request_id, rows = pairs[0]
+            conn.execute("BEGIN")
+            conn.execute(
+                "UPDATE relationships SET status='rejected', confirmed_at=NULL WHERE id IN (?, ?)",
+                (rows[0]["id"], rows[1]["id"]),
+            )
+            conn.commit()
+            return RelationshipDecision(True, "Relationship ended.", "RELATIONSHIP_ENDED", request_id=request_id)
+
     def get_pending_request_id_for_users(self, *, initiator_id: int, target_id: int) -> RelationshipDecision:
         with self._connect() as conn:
             pairs = self._find_pending_pairs_for_users(conn, initiator_id=initiator_id, target_id=target_id)
@@ -231,7 +376,7 @@ class RelationshipService:
             new_subject_id = int(subject_id if subject_id is not None else forward_row["subject_id"])
             new_object_id = int(object_id if object_id is not None else forward_row["object_id"])
             new_relationship_type = str(relationship_type or forward_row["relationship_type"])
-            rel_def = RELATIONSHIP_TYPES.get(new_relationship_type)
+            rel_def = self.relationship_types.get(new_relationship_type)
             if rel_def is None:
                 return RelationshipDecision(False, "Unknown relationship type.", "UNKNOWN_RELATIONSHIP_TYPE")
             if not rel_def.creatable:
@@ -491,10 +636,27 @@ class RelationshipService:
         initiator_id: int,
         target_id: int,
     ) -> list[tuple[str, list[sqlite3.Row]]]:
+        return self._find_pairs_for_users_by_status(
+            conn,
+            initiator_id=initiator_id,
+            target_id=target_id,
+            status="pending",
+        )
+
+    def _find_pairs_for_users_by_status(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        initiator_id: int,
+        target_id: int,
+        status: RelationshipStatus,
+        relationship_type: str | None = None,
+    ) -> list[tuple[str, list[sqlite3.Row]]]:
+        params: list[Any] = [status, initiator_id, target_id, target_id, initiator_id]
         rows = conn.execute(
-            """
+            f"""
             SELECT * FROM relationships
-            WHERE status = 'pending'
+            WHERE status = ?
               AND (
                 (subject_id = ? AND object_id = ?)
                 OR
@@ -502,7 +664,7 @@ class RelationshipService:
               )
             ORDER BY created_at DESC, id DESC
             """,
-            (initiator_id, target_id, target_id, initiator_id),
+            params,
         ).fetchall()
 
         by_request_id: dict[str, list[sqlite3.Row]] = {}
@@ -518,6 +680,8 @@ class RelationshipService:
                 continue
             initiator = self._metadata_from_row(pair_rows[0]).get("initiator_id")
             if initiator != initiator_id:
+                continue
+            if relationship_type and relationship_type not in {str(pair_rows[0]["relationship_type"]), str(pair_rows[1]["relationship_type"])}:
                 continue
             valid_pairs.append((request_id, pair_rows))
         return valid_pairs

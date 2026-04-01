@@ -119,6 +119,47 @@ def test_get_pending_request_id_for_users_returns_request_id(tmp_path) -> None:
     assert result.request_id == create.request_id
 
 
+def test_end_relationship_for_users_marks_accepted_as_rejected(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    create = service.create_request(subject_id=100, relationship_type="owns_pet", object_id=200)
+    assert create.allowed is True
+    assert service.accept_request(request_id=create.request_id or "", confirmer_id=200).allowed is True
+
+    ended = service.end_relationship_for_users(user_id=100, partner_id=200)
+
+    assert ended.allowed is True
+    assert ended.reason_code == "RELATIONSHIP_ENDED"
+    rows = service.debug_relationships(request_id=create.request_id)
+    assert {row.status for row in rows} == {"rejected"}
+
+
+def test_end_relationship_for_users_requires_active_relationship(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    ended = service.end_relationship_for_users(user_id=100, partner_id=200)
+
+    assert ended.allowed is False
+    assert ended.reason_code == "ACTIVE_RELATIONSHIP_NOT_FOUND"
+
+
+def test_end_relationship_for_users_can_disambiguate_by_relationship_type(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    owns_pet = service.create_request(subject_id=100, relationship_type="owns_pet", object_id=200)
+    significant = service.create_request(subject_id=100, relationship_type="significant_other", object_id=200)
+    assert owns_pet.allowed is True
+    assert significant.allowed is True
+    assert service.accept_request(request_id=owns_pet.request_id or "", confirmer_id=200).allowed is True
+    assert service.accept_request(request_id=significant.request_id or "", confirmer_id=200).allowed is True
+
+    ambiguous = service.end_relationship_for_users(user_id=100, partner_id=200)
+    assert ambiguous.allowed is False
+    assert ambiguous.reason_code == "MULTIPLE_ACTIVE_RELATIONSHIPS"
+
+    ended = service.end_relationship_for_users(user_id=100, partner_id=200, relationship_type="owns_pet")
+    assert ended.allowed is True
+    assert ended.request_id == owns_pet.request_id
+
+
 def test_admin_update_request_updates_core_fields_for_pair(tmp_path) -> None:
     service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
     create = service.create_request(subject_id=10, relationship_type="owns_pet", object_id=20)
@@ -324,3 +365,35 @@ def test_admin_reset_relationship_history_for_user_handles_missing_history(tmp_p
 
     assert decision.allowed is True
     assert decision.reason_code == "NO_HISTORY_FOUND"
+
+
+def test_admin_upsert_relationship_type_allows_new_creatable_type(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    saved = service.admin_upsert_relationship_type(
+        relationship_type="caretaker_of",
+        reverse_type="cared_for_by",
+        display_name="Caretaker/Pet",
+        creatable=True,
+    )
+
+    assert saved.allowed is True
+    create = service.create_request(subject_id=1, relationship_type="caretaker_of", object_id=2)
+    assert create.allowed is True
+    assert service.get_relationship_display_name("caretaker_of") == "Caretaker/Pet"
+
+
+def test_admin_remove_relationship_type_blocks_new_requests_for_it(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    assert service.admin_upsert_relationship_type(
+        relationship_type="trainer_of",
+        reverse_type="trained_by",
+        creatable=True,
+    ).allowed is True
+
+    removed = service.admin_remove_relationship_type(relationship_type="trainer_of")
+
+    assert removed.allowed is True
+    create = service.create_request(subject_id=1, relationship_type="trainer_of", object_id=2)
+    assert create.allowed is False
+    assert create.reason_code == "UNKNOWN_RELATIONSHIP_TYPE"
