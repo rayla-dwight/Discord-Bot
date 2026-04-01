@@ -66,6 +66,17 @@ def test_setup_hook_loads_extensions_and_syncs_once(command_guild_id: int | None
 
     assert bot.load_extension.await_count == 8
     assert bot.tree.sync.await_count == 1
+    if command_guild_id is None:
+        assert bot.tree.clear_commands.call_count == 2
+        for call in bot.tree.clear_commands.call_args_list:
+            assert call.kwargs == {"guild": None}
+    else:
+        assert bot.tree.clear_commands.call_count == 4
+        first_call = bot.tree.clear_commands.call_args_list[0]
+        second_call = bot.tree.clear_commands.call_args_list[1]
+        assert first_call.kwargs == {"guild": None}
+        assert isinstance(second_call.kwargs["guild"], discord.Object)
+        assert second_call.kwargs["guild"].id == command_guild_id
 
 
 def test_on_ready_reports_online_when_channel_present() -> None:
