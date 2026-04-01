@@ -14,6 +14,78 @@ from bot.services.restart_service import RestartRequest, RestartService
 logger = logging.getLogger(__name__)
 
 
+class RelationshipGuidedFlowView(discord.ui.View):
+    def __init__(self) -> None:
+        super().__init__(timeout=180)
+        self.add_item(RelationshipActionSelect())
+
+
+class RelationshipActionSelect(discord.ui.Select):
+    def __init__(self) -> None:
+        options = [
+            discord.SelectOption(
+                label="Send a request",
+                value="create",
+                description="Start a new relationship request with another user.",
+                emoji="💌",
+            ),
+            discord.SelectOption(
+                label="Respond to a request",
+                value="respond",
+                description="Accept or reject a request someone sent you.",
+                emoji="✅",
+            ),
+            discord.SelectOption(
+                label="Stop a request or relationship",
+                value="stop",
+                description="Cancel a pending request or end an active relationship.",
+                emoji="🛑",
+            ),
+            discord.SelectOption(
+                label="View relationships",
+                value="view",
+                description="See your relationship list with optional filters.",
+                emoji="📖",
+            ),
+        ]
+        super().__init__(
+            placeholder="Pick what you want to do...",
+            min_values=1,
+            max_values=1,
+            options=options,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        selected = self.values[0]
+        guidance = {
+            "create": (
+                "### Send a request\n"
+                "Only 2 fields are needed:\n"
+                "- `user`\n"
+                "- `relationship_type`\n\n"
+                "Use: `/relationship action:create user:@member relationship_type:owns_pet`"
+            ),
+            "respond": (
+                "### Respond to a request\n"
+                "Use one of these actions and only provide `user`:\n"
+                "- `/relationship action:accept user:@member`\n"
+                "- `/relationship action:reject user:@member`"
+            ),
+            "stop": (
+                "### Stop a request or relationship\n"
+                "- Cancel pending request: `/relationship action:cancel user:@member`\n"
+                "- End active relationship: `/relationship action:end user:@member`"
+            ),
+            "view": (
+                "### View relationships\n"
+                "Start simple, then add filters only if needed:\n"
+                "- `/relationship action:view`\n"
+                "- Optional filters: `user`, `status`, `direction`, `relationship_type`"
+            ),
+        }
+        await interaction.response.edit_message(content=guidance[selected], view=None)
+
+
 class RelationshipRequestActionView(discord.ui.View):
     def __init__(self, *, request_id: str, target_id: int) -> None:
         super().__init__(timeout=None)
@@ -96,12 +168,9 @@ class RelationshipCog(commands.Cog):
         if action is None:
             await interaction.response.send_message(
                 "### Relationship hub\n"
-                "Use this command with an action, for example:\n"
-                "- `/relationship action:create user:@member relationship_type:owns_pet`\n"
-                "- `/relationship action:view`\n"
-                "- `/relationship action:end user:@member`\n"
-                "This keeps slash commands clean while still supporting all relationship workflows.",
+                "Choose a goal below and I'll show only the relevant command options.",
                 ephemeral=True,
+                view=RelationshipGuidedFlowView(),
             )
             return
 
