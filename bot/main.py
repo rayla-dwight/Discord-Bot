@@ -94,6 +94,7 @@ class AdoptionBot(commands.Bot):
             getattr(interaction.guild, "id", None),
             exc_info=error,
         )
+        self.status_service.record_runtime_error(f"App command error ({command_name}): {error}")
 
         message = (
             "Something went wrong while processing that command. "
@@ -171,6 +172,7 @@ if __name__ == "__main__":
         run()
     except ConfigError as exc:
         logger.critical("Configuration error: %s", exc)
+        StatusService().record_runtime_error(f"Configuration error: {exc}")
 
         raise SystemExit(1) from exc
     except Exception:
@@ -178,5 +180,6 @@ if __name__ == "__main__":
             "Unhandled fatal error while starting/running the bot. "
             "Check `journalctl -u adoption-bot.service -n 200 --no-pager` for details."
         )
+        StatusService().record_runtime_error("Unhandled fatal error while starting/running the bot.")
 
         raise SystemExit(1)

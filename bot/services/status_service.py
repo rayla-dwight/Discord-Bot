@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 import os
 import asyncio
+import json
+from datetime import datetime, timezone
 from pathlib import Path
 from collections.abc import Awaitable, Callable
 from typing import Protocol, TypeVar
@@ -26,11 +28,15 @@ class StatusService:
         status_message_id_file: str | None = None,
         max_retries: int = 2,
         retry_backoff_seconds: float = 0.25,
+        runtime_state_file: str | None = None,
+        git_pull_log_file: str | None = None,
     ) -> None:
         path = status_message_id_file or os.getenv("STATUS_MESSAGE_ID_FILE", "status_message_id.txt")
         self._status_message_id_file = Path(path)
         self._max_retries = max_retries
         self._retry_backoff_seconds = retry_backoff_seconds
+        self._runtime_state_file = Path(runtime_state_file or os.getenv("STATUS_RUNTIME_STATE_FILE", "status_runtime_state.json"))
+        self._git_pull_log_file = Path(git_pull_log_file or os.getenv("GIT_PULL_LOG_FILE", "/home/ubuntu/adoption_bot/git_pull.log"))
 
     async def _run_with_http_retries(self, operation: str, action: Callable[[], Awaitable[T]]) -> T:
         attempt = 0
@@ -92,6 +98,76 @@ class StatusService:
                 exc_info=True,
             )
 
+    @staticmethod
+    def _now_iso() -> str:
+        return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+    def _load_runtime_state(self) -> dict[str, str]:
+        if not self._runtime_state_file.exists():
+            return {}
+        try:
+            payload = json.loads(self._runtime_state_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            logger.warning("Failed reading runtime state file: %s", self._runtime_state_file, exc_info=True)
+            return {}
+        if not isinstance(payload, dict):
+            return {}
+        return {str(key): str(value) for key, value in payload.items()}
+
+    def _save_runtime_state(self, state: dict[str, str]) -> None:
+        try:
+            self._runtime_state_file.parent.mkdir(parents=True, exist_ok=True)
+            self._runtime_state_file.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
+        except OSError:
+            logger.warning("Failed writing runtime state file: %s", self._runtime_state_file, exc_info=True)
+
+    def record_runtime_error(self, error: str) -> None:
+        state = self._load_runtime_state()
+        state["last_error"] = error
+        state["last_error_at"] = self._now_iso()
+        self._save_runtime_state(state)
+
+    def _last_successful_git_pull(self) -> str:
+        if not self._git_pull_log_file.exists():
+            return "unknown"
+        try:
+            lines = self._git_pull_log_file.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            logger.warning("Failed reading git pull log file: %s", self._git_pull_log_file, exc_info=True)
+            return "unknown"
+        current_block_timestamp: str | None = None
+        last_success: str | None = None
+        for line in lines:
+            if line.startswith("==== ") and line.endswith(" ===="):
+                current_block_timestamp = line[len("==== ") : -len(" ====")].strip()
+                continue
+            if "Git pull succeeded" in line and current_block_timestamp:
+                last_success = current_block_timestamp
+        return last_success or "unknown"
+
+    def _build_online_status_content(self) -> str:
+        state = self._load_runtime_state()
+        start_time = state.get("current_start_time", self._now_iso())
+        state["current_start_time"] = start_time
+        state["last_online_at"] = self._now_iso()
+        self._save_runtime_state(state)
+
+        restart_time = state.get("last_restart_time", "unknown")
+        restart_reason = state.get("last_restart_reason", "unknown")
+        error_at = state.get("last_error_at")
+        error = state.get("last_error", "none")
+        error_text = f"{error_at} — {error}" if error_at else error
+        git_pull = self._last_successful_git_pull()
+
+        return (
+            "✅ Bot is online\n"
+            f"• Start time (UTC): {start_time}\n"
+            f"• Last restart time (UTC): {restart_time}\n"
+            f"• Last restart reason: {restart_reason}\n"
+            f"• Last error: {error_text}\n"
+            f"• Last successful git pull: {git_pull}"
+        )
+
     async def get_or_create_status_message(self, channel: StatusChannel, *, fallback_content: str) -> discord.Message:
         stored_message_id = self._load_status_message_id()
         if stored_message_id is not None:
@@ -152,9 +228,20 @@ class StatusService:
         return replacement
 
     async def report_online(self, channel: StatusChannel) -> None:
-        await self.update_status(channel, "✅ Bot is online")
+        await self.update_status(channel, self._build_online_status_content())
 
-    async def report_shutdown_start(self, channel: StatusChannel, initiated_by: int | None = None) -> None:
+    async def report_shutdown_start(
+        self,
+        channel: StatusChannel,
+        initiated_by: int | None = None,
+        reason: str | None = None,
+    ) -> None:
+        state = self._load_runtime_state()
+        state["last_restart_time"] = self._now_iso()
+        state["last_restart_reason"] = reason or "Manual /restart command"
+        if initiated_by is not None:
+            state["last_restart_initiated_by"] = str(initiated_by)
+        self._save_runtime_state(state)
         suffix = f" by <@{initiated_by}>" if initiated_by else ""
         await self.update_status(channel, f"🔄 Bot is restarting{suffix}…")
 

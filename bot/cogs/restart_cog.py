@@ -77,7 +77,11 @@ class RestartCog(commands.Cog):
         if channel is None:
             logger.warning("Unable to post restart status; channel id=%s not found.", status_channel_id)
             return
-        await self.status_service.report_shutdown_start(channel, initiated_by=user_id)
+        await self.status_service.report_shutdown_start(
+            channel,
+            initiated_by=user_id,
+            reason="Manual /restart command",
+        )
 
     async def _shutdown_bot(self) -> None:
         shutdown_grace_seconds = int(getattr(self.bot, "shutdown_grace_seconds", 15))
