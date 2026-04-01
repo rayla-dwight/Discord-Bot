@@ -30,7 +30,7 @@ def test_command_scope_guild_object() -> None:
 
 
 def test_create_bot_maps_settings() -> None:
-    settings = Settings("token", 1, 2, {3}, {4}, "INFO", 15)
+    settings = Settings("token", 1, 2, {3}, {4}, "INFO", 15, "relationships.sqlite3", 55)
     restart_service = RestartService(allowed_users=set(), allowed_roles=set())
     status_service = StatusService()
     relationship_service = RelationshipService(db_path=":memory:")
@@ -43,6 +43,7 @@ def test_create_bot_maps_settings() -> None:
     )
     assert bot.status_channel_id == 1
     assert bot.command_guild_id == 2
+    assert bot.relationship_requests_channel_id == 55
 
 
 @pytest.mark.parametrize("command_guild_id", [None, 77])
@@ -54,6 +55,7 @@ def test_setup_hook_loads_extensions_and_syncs_once(command_guild_id: int | None
         command_guild_id=command_guild_id,
         shutdown_grace_seconds=15,
         relationship_service=RelationshipService(db_path=":memory:"),
+        relationship_requests_channel_id=None,
     )
     bot.load_extension = AsyncMock()
     bot.tree.clear_commands = Mock()
@@ -75,6 +77,7 @@ def test_on_ready_reports_online_when_channel_present() -> None:
         command_guild_id=None,
         shutdown_grace_seconds=15,
         relationship_service=RelationshipService(db_path=":memory:"),
+        relationship_requests_channel_id=None,
     )
     channel = object()
     bot.get_channel = lambda _id: channel
@@ -93,6 +96,7 @@ def test_on_ready_skips_when_no_status_channel() -> None:
         command_guild_id=None,
         shutdown_grace_seconds=15,
         relationship_service=RelationshipService(db_path=":memory:"),
+        relationship_requests_channel_id=None,
     )
 
     asyncio.run(bot.on_ready())
@@ -108,6 +112,7 @@ def test_on_app_command_error_uses_interaction_response_when_not_done() -> None:
         command_guild_id=None,
         shutdown_grace_seconds=15,
         relationship_service=RelationshipService(db_path=":memory:"),
+        relationship_requests_channel_id=None,
     )
     response = SimpleNamespace(is_done=lambda: False, send_message=AsyncMock())
     interaction = SimpleNamespace(
@@ -133,6 +138,7 @@ def test_on_app_command_error_uses_followup_when_response_done() -> None:
         command_guild_id=None,
         shutdown_grace_seconds=15,
         relationship_service=RelationshipService(db_path=":memory:"),
+        relationship_requests_channel_id=None,
     )
     response = SimpleNamespace(is_done=lambda: True, send_message=AsyncMock())
     interaction = SimpleNamespace(
@@ -159,6 +165,7 @@ def test_close_reports_shutdown_complete_when_status_channel_present(monkeypatch
         command_guild_id=None,
         shutdown_grace_seconds=15,
         relationship_service=RelationshipService(db_path=":memory:"),
+        relationship_requests_channel_id=None,
     )
     channel = object()
     bot.get_channel = lambda _id: channel
