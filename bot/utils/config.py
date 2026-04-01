@@ -17,6 +17,7 @@ OVERRIDEABLE_ENV_VARS = {
     "LOG_LEVEL",
     "SHUTDOWN_GRACE_SECONDS",
     "RELATIONSHIPS_DB_PATH",
+    "RELATIONSHIP_REQUESTS_CHANNEL_ID",
 }
 
 
@@ -34,6 +35,7 @@ class Settings:
     log_level: str = "INFO"
     shutdown_grace_seconds: int = 15
     relationships_db_path: str = "relationships.sqlite3"
+    relationship_requests_channel_id: int | None = None
 
 
 class ConfigError(ValueError):
@@ -112,7 +114,12 @@ def validate_override_value(key: str, raw_value: str) -> None:
             raise ConfigError("DISCORD_BOT_TOKEN cannot be empty", reason_code="EMPTY_TOKEN")
         return
 
-    if key in {"STATUS_CHANNEL_ID", "COMMAND_GUILD_ID", "SHUTDOWN_GRACE_SECONDS"}:
+    if key in {
+        "STATUS_CHANNEL_ID",
+        "COMMAND_GUILD_ID",
+        "SHUTDOWN_GRACE_SECONDS",
+        "RELATIONSHIP_REQUESTS_CHANNEL_ID",
+    }:
         try:
             int(raw_value)
         except ValueError as exc:
@@ -139,6 +146,11 @@ def settings_to_overrides(settings: Settings) -> dict[str, str]:
         "LOG_LEVEL": settings.log_level,
         "SHUTDOWN_GRACE_SECONDS": str(settings.shutdown_grace_seconds),
         "RELATIONSHIPS_DB_PATH": settings.relationships_db_path,
+        "RELATIONSHIP_REQUESTS_CHANNEL_ID": (
+            ""
+            if settings.relationship_requests_channel_id is None
+            else str(settings.relationship_requests_channel_id)
+        ),
     }
 
 
@@ -185,15 +197,34 @@ def load_settings() -> Settings:
     log_level = config_values.get("LOG_LEVEL") or "INFO"
     shutdown_grace_seconds_raw = config_values.get("SHUTDOWN_GRACE_SECONDS") or "15"
     relationships_db_path = config_values.get("RELATIONSHIPS_DB_PATH") or "relationships.sqlite3"
+    relationship_requests_channel_id_raw = config_values.get("RELATIONSHIP_REQUESTS_CHANNEL_ID")
     logger.info("LOG_LEVEL raw value: %s", log_level)
     logger.info("SHUTDOWN_GRACE_SECONDS raw value: %s", shutdown_grace_seconds_raw)
     logger.info("RELATIONSHIPS_DB_PATH raw value: %s", relationships_db_path)
+    logger.info(
+        "RELATIONSHIP_REQUESTS_CHANNEL_ID raw value: %s",
+        relationship_requests_channel_id_raw if relationship_requests_channel_id_raw else "<unset>",
+    )
 
     try:
         shutdown_grace_seconds = int(shutdown_grace_seconds_raw)
     except ValueError as exc:
         logger.error("SHUTDOWN_GRACE_SECONDS must be an integer, got: %s", shutdown_grace_seconds_raw)
         raise ConfigError(f"Invalid SHUTDOWN_GRACE_SECONDS: {shutdown_grace_seconds_raw}") from exc
+
+    if relationship_requests_channel_id_raw:
+        try:
+            relationship_requests_channel_id = int(relationship_requests_channel_id_raw)
+        except ValueError as exc:
+            logger.error(
+                "RELATIONSHIP_REQUESTS_CHANNEL_ID must be an integer, got: %s",
+                relationship_requests_channel_id_raw,
+            )
+            raise ConfigError(
+                f"Invalid RELATIONSHIP_REQUESTS_CHANNEL_ID: {relationship_requests_channel_id_raw}"
+            ) from exc
+    else:
+        relationship_requests_channel_id = None
 
     return Settings(
         discord_bot_token=token,
@@ -204,4 +235,5 @@ def load_settings() -> Settings:
         log_level=log_level,
         shutdown_grace_seconds=shutdown_grace_seconds,
         relationships_db_path=relationships_db_path,
+        relationship_requests_channel_id=relationship_requests_channel_id,
     )
