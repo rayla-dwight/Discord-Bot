@@ -26,28 +26,40 @@ class RelationshipActionSelect(discord.ui.Select):
     def __init__(self) -> None:
         options = [
             discord.SelectOption(
-                label="Send a request",
+                label="Create",
                 value="create",
                 description="Start a new relationship request with another user.",
                 emoji="💌",
             ),
             discord.SelectOption(
-                label="Respond to a request",
-                value="respond",
-                description="Accept or reject a request someone sent you.",
+                label="End",
+                value="end",
+                description="End one of your active relationships.",
+                emoji="💔",
+            ),
+            discord.SelectOption(
+                label="View",
+                value="view",
+                description="See your current relationships.",
+                emoji="📖",
+            ),
+            discord.SelectOption(
+                label="Accept",
+                value="accept",
+                description="Accept one of your pending requests.",
                 emoji="✅",
             ),
             discord.SelectOption(
-                label="Stop a request or relationship",
-                value="stop",
-                description="Cancel a pending request or end an active relationship.",
-                emoji="🛑",
+                label="Reject",
+                value="reject",
+                description="Reject one of your pending requests.",
+                emoji="❌",
             ),
             discord.SelectOption(
-                label="View relationships",
-                value="view",
-                description="See your relationship list with optional filters.",
-                emoji="📖",
+                label="Cancel Request",
+                value="cancel_request",
+                description="Cancel one of your outgoing pending requests.",
+                emoji="🛑",
             ),
         ]
         super().__init__(
@@ -61,28 +73,46 @@ class RelationshipActionSelect(discord.ui.Select):
         selected = self.values[0]
         guidance = {
             "create": (
-                "### Send a request\n"
-                "Only 2 fields are needed:\n"
-                "- `user`\n"
-                "- `relationship_type`\n\n"
-                "Use: `/relationship action:create user:@member relationship_type:owns_pet`"
+                "### Create\n"
+                "Pick who you want to request:\n"
+                "- `/relationship action:create user:@member`"
             ),
-            "respond": (
-                "### Respond to a request\n"
-                "Use one of these actions and only provide `user`:\n"
-                "- `/relationship action:accept user:@member`\n"
-                "- `/relationship action:reject user:@member`"
-            ),
-            "stop": (
-                "### Stop a request or relationship\n"
-                "- Cancel pending request: `/relationship action:cancel user:@member`\n"
-                "- End active relationship: `/relationship action:end user:@member`"
+            "end": (
+                "### End\n"
+                "If you already know the user:\n"
+                "- `/relationship action:end user:@member`\n\n"
+                "If not, run:\n"
+                "- `/relationship action:end`\n"
+                "to see active relationships you can end."
             ),
             "view": (
-                "### View relationships\n"
-                "Start simple, then add filters only if needed:\n"
-                "- `/relationship action:view`\n"
-                "- Optional filters: `user`, `status`, `direction`, `relationship_type`"
+                "### View\n"
+                "Show your relationships:\n"
+                "- `/relationship action:view`"
+            ),
+            "accept": (
+                "### Accept\n"
+                "If you already know the user:\n"
+                "- `/relationship action:accept user:@member`\n\n"
+                "If not, run:\n"
+                "- `/relationship action:accept`\n"
+                "to see pending requests you can accept."
+            ),
+            "reject": (
+                "### Reject\n"
+                "If you already know the user:\n"
+                "- `/relationship action:reject user:@member`\n\n"
+                "If not, run:\n"
+                "- `/relationship action:reject`\n"
+                "to see pending requests you can reject."
+            ),
+            "cancel_request": (
+                "### Cancel Request\n"
+                "If you already know the user:\n"
+                "- `/relationship action:cancel_request user:@member`\n\n"
+                "If not, run:\n"
+                "- `/relationship action:cancel_request`\n"
+                "to see your outgoing requests you can cancel."
             ),
         }
         await interaction.response.edit_message(content=guidance[selected], view=None)
@@ -136,18 +166,34 @@ class RelationshipDashboardView(discord.ui.View):
         )
         self.add_item(
             discord.ui.Button(
-                label="Respond to Request",
-                style=discord.ButtonStyle.primary,
-                emoji="📨",
-                custom_id="relhub:respond",
+                label="View Relationships",
+                style=discord.ButtonStyle.secondary,
+                emoji="📖",
+                custom_id="relhub:view",
             )
         )
         self.add_item(
             discord.ui.Button(
-                label="View My Relationships",
+                label="Accept Request",
+                style=discord.ButtonStyle.primary,
+                emoji="✅",
+                custom_id="relhub:accept",
+            )
+        )
+        self.add_item(
+            discord.ui.Button(
+                label="Reject Request",
+                style=discord.ButtonStyle.primary,
+                emoji="❌",
+                custom_id="relhub:reject",
+            )
+        )
+        self.add_item(
+            discord.ui.Button(
+                label="Cancel Request",
                 style=discord.ButtonStyle.secondary,
-                emoji="📖",
-                custom_id="relhub:view",
+                emoji="🛑",
+                custom_id="relhub:cancel_request",
             )
         )
 
@@ -267,6 +313,26 @@ class RelationshipCog(commands.Cog):
             view=RelationshipDashboardView(),
         )
 
+    def _default_creatable_relationship_type(self) -> str:
+        for relationship_type, _rel in self.relationship_service.list_relationship_types(creatable_only=True):
+            return relationship_type
+        return "owns_pet"
+
+    def _format_user_prompt_lines(self, *, title: str, rows: list[object], partner_attr: str) -> list[str]:
+        lines = [title]
+        if not rows:
+            lines.append("No matching relationships found.")
+            return lines
+        for row in rows[:20]:
+            partner_id = getattr(row, partner_attr, None)
+            relationship_type = getattr(row, "relationship_type", "unknown")
+            display_name = self.relationship_service.get_relationship_display_name(relationship_type)
+            lines.append(
+                f"- <@{partner_id}> · `{getattr(row, 'status', 'unknown')}` · `{display_name}` "
+                f"(request_id={getattr(row, 'metadata', {}).get('request_id', 'n/a')})"
+            )
+        return lines
+
     @app_commands.command(name="relationship_dashboard", description="Post a persistent relationship dashboard.")
     async def relationship_dashboard(self, interaction: discord.Interaction) -> None:
         if interaction.guild is None:
@@ -305,28 +371,15 @@ class RelationshipCog(commands.Cog):
     @app_commands.describe(
         action="Choose an action, or omit for an interactive menu",
         user="Target user for the selected action",
-        relationship_type="Relationship type (required for create)",
-        status="Filter by row status for view",
-        direction="Filter by direction for view",
     )
     @app_commands.choices(
         action=[
             app_commands.Choice(name="create", value="create"),
-            app_commands.Choice(name="accept", value="accept"),
-            app_commands.Choice(name="reject", value="reject"),
-            app_commands.Choice(name="cancel", value="cancel"),
             app_commands.Choice(name="end", value="end"),
             app_commands.Choice(name="view", value="view"),
-        ],
-        status=[
-            app_commands.Choice(name="pending", value="pending"),
-            app_commands.Choice(name="accepted", value="accepted"),
-            app_commands.Choice(name="rejected", value="rejected"),
-        ],
-        direction=[
-            app_commands.Choice(name="all", value="all"),
-            app_commands.Choice(name="incoming", value="incoming"),
-            app_commands.Choice(name="outgoing", value="outgoing"),
+            app_commands.Choice(name="accept", value="accept"),
+            app_commands.Choice(name="reject", value="reject"),
+            app_commands.Choice(name="cancel_request", value="cancel_request"),
         ],
     )
     async def relationship(
@@ -334,9 +387,6 @@ class RelationshipCog(commands.Cog):
         interaction: discord.Interaction,
         action: str | None = None,
         user: discord.User | None = None,
-        relationship_type: str | None = None,
-        status: str | None = None,
-        direction: str = "all",
     ) -> None:
         if interaction.guild is None:
             await interaction.response.send_message("This command is only available in servers.", ephemeral=True)
@@ -345,6 +395,7 @@ class RelationshipCog(commands.Cog):
         if action is None:
             await interaction.response.send_message(
                 "### Relationship hub\n"
+                "Flow: `create` → `end` → `view` → `accept` → `reject` → `cancel_request`.\n"
                 "Choose a goal below and I'll show only the relevant command options.",
                 ephemeral=True,
                 view=RelationshipGuidedFlowView(),
@@ -352,12 +403,13 @@ class RelationshipCog(commands.Cog):
             return
 
         if action == "create":
-            if user is None or not relationship_type:
+            if user is None:
                 await interaction.response.send_message(
-                    "Create requires `user` and `relationship_type`.",
+                    "Create requires `user`.",
                     ephemeral=True,
                 )
                 return
+            relationship_type = self._default_creatable_relationship_type()
 
             decision = self.relationship_service.create_request(
                 subject_id=interaction.user.id,
@@ -384,7 +436,20 @@ class RelationshipCog(commands.Cog):
 
         if action == "accept":
             if user is None:
-                await interaction.response.send_message("Accept requires `user`.", ephemeral=True)
+                rows = self.relationship_service.list_relationships(
+                    user_id=interaction.user.id,
+                    status="pending",
+                    relationship_type=None,
+                    direction="incoming",
+                )
+                await self._send_ephemeral_chunked(
+                    interaction,
+                    self._format_user_prompt_lines(
+                        title="### Pending requests you can accept\nRun `/relationship action:accept user:@member`",
+                        rows=rows,
+                        partner_attr="subject_id",
+                    ),
+                )
                 return
             decision = self.relationship_service.accept_request_for_users(
                 initiator_id=user.id,
@@ -402,7 +467,20 @@ class RelationshipCog(commands.Cog):
 
         if action == "reject":
             if user is None:
-                await interaction.response.send_message("Reject requires `user`.", ephemeral=True)
+                rows = self.relationship_service.list_relationships(
+                    user_id=interaction.user.id,
+                    status="pending",
+                    relationship_type=None,
+                    direction="incoming",
+                )
+                await self._send_ephemeral_chunked(
+                    interaction,
+                    self._format_user_prompt_lines(
+                        title="### Pending requests you can reject\nRun `/relationship action:reject user:@member`",
+                        rows=rows,
+                        partner_attr="subject_id",
+                    ),
+                )
                 return
             decision = self.relationship_service.reject_request_for_users(
                 initiator_id=user.id,
@@ -411,9 +489,22 @@ class RelationshipCog(commands.Cog):
             await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
             return
 
-        if action == "cancel":
+        if action == "cancel_request":
             if user is None:
-                await interaction.response.send_message("Cancel requires `user`.", ephemeral=True)
+                rows = self.relationship_service.list_relationships(
+                    user_id=interaction.user.id,
+                    status="pending",
+                    relationship_type=None,
+                    direction="outgoing",
+                )
+                await self._send_ephemeral_chunked(
+                    interaction,
+                    self._format_user_prompt_lines(
+                        title="### Outgoing requests you can cancel\nRun `/relationship action:cancel_request user:@member`",
+                        rows=rows,
+                        partner_attr="object_id",
+                    ),
+                )
                 return
             decision = self.relationship_service.cancel_request_for_users(
                 initiator_id=interaction.user.id,
@@ -424,12 +515,25 @@ class RelationshipCog(commands.Cog):
 
         if action == "end":
             if user is None:
-                await interaction.response.send_message("End requires `user`.", ephemeral=True)
+                rows = self.relationship_service.list_relationships(
+                    user_id=interaction.user.id,
+                    status="accepted",
+                    relationship_type=None,
+                    direction="outgoing",
+                )
+                await self._send_ephemeral_chunked(
+                    interaction,
+                    self._format_user_prompt_lines(
+                        title="### Active relationships you can end\nRun `/relationship action:end user:@member`",
+                        rows=rows,
+                        partner_attr="object_id",
+                    ),
+                )
                 return
             decision = self.relationship_service.end_relationship_for_users(
                 user_id=interaction.user.id,
                 partner_id=user.id,
-                relationship_type=relationship_type,
+                relationship_type=None,
             )
             await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
             if bool(getattr(decision, "allowed", False)):
@@ -445,9 +549,9 @@ class RelationshipCog(commands.Cog):
             target_id = (user or interaction.user).id
             rows = self.relationship_service.list_relationships(
                 user_id=target_id,
-                status=status if status in {"pending", "accepted", "rejected"} else None,
-                relationship_type=relationship_type,
-                direction=direction if direction in {"outgoing", "incoming", "all"} else "all",
+                status=None,
+                relationship_type=None,
+                direction="all",
             )
             if not rows:
                 await interaction.response.send_message("No relationships found for that filter.", ephemeral=True)
@@ -456,11 +560,7 @@ class RelationshipCog(commands.Cog):
             preview_rows = rows[:20]
             lines = [self._format_relationship_summary_line(row) for row in preview_rows]
             title = f"### Relationship view ({len(preview_rows)} of {len(rows)})"
-            filters = (
-                f"filters: user={target_id}, status={status or 'any'}, "
-                f"direction={direction}, relationship_type={relationship_type or 'any'}"
-            )
-            await self._send_ephemeral_chunked(interaction, [title, filters, *lines])
+            await self._send_ephemeral_chunked(interaction, [title, f"user={target_id}", *lines])
             return
 
         await interaction.response.send_message("Unsupported action selected.", ephemeral=True)
@@ -500,24 +600,6 @@ class RelationshipCog(commands.Cog):
             view=RelationshipRequestActionView(request_id=request_id, target_id=target.id),
         )
 
-    @relationship.autocomplete("relationship_type")
-    async def relationship_type_autocomplete(
-        self,
-        _interaction: discord.Interaction,
-        current: str,
-    ) -> list[app_commands.Choice[str]]:
-        current_lower = current.lower().strip()
-        matches: list[app_commands.Choice[str]] = []
-        for relationship_type, rel in self.relationship_service.list_relationship_types(creatable_only=True):
-            display = rel.display_name or relationship_type
-            haystack = f"{display} {relationship_type}".lower()
-            if current_lower and current_lower not in haystack:
-                continue
-            matches.append(app_commands.Choice(name=f"{display} ({relationship_type})", value=relationship_type))
-            if len(matches) >= 25:
-                break
-        return matches
-
     @commands.Cog.listener()
     async def on_interaction(self, interaction: discord.Interaction) -> None:
         if interaction.type != discord.InteractionType.component or not interaction.data:
@@ -531,7 +613,7 @@ class RelationshipCog(commands.Cog):
             if action == "create":
                 await self._send_ephemeral_response(
                     interaction,
-                    "Use `/relationship action:create user:@member relationship_type:<type>` to start a request.",
+                    "Use `/relationship action:create user:@member` to start a request.",
                 )
                 return
 
@@ -542,10 +624,24 @@ class RelationshipCog(commands.Cog):
                 )
                 return
 
-            if action == "respond":
+            if action == "accept":
                 await self._send_ephemeral_response(
                     interaction,
-                    "Use `/relationship action:accept user:@member` or `/relationship action:reject user:@member`.",
+                    "Use `/relationship action:accept` to list pending requests or add `user:@member` to accept now.",
+                )
+                return
+
+            if action == "reject":
+                await self._send_ephemeral_response(
+                    interaction,
+                    "Use `/relationship action:reject` to list pending requests or add `user:@member` to reject now.",
+                )
+                return
+
+            if action == "cancel_request":
+                await self._send_ephemeral_response(
+                    interaction,
+                    "Use `/relationship action:cancel_request` to list outgoing requests or add `user:@member` to cancel now.",
                 )
                 return
 
