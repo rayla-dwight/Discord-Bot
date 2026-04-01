@@ -8,8 +8,9 @@ from discord.ext import commands
 
 from bot.services.restart_service import RestartRequest, RestartService
 from bot.utils.config import (
+    ADMIN_SETUP_VISIBLE_ENV_VARS,
     ConfigError,
-    OVERRIDEABLE_ENV_VARS,
+    SENSITIVE_ENV_VARS,
     get_effective_config_values,
     load_runtime_overrides,
     save_runtime_overrides,
@@ -70,7 +71,7 @@ class VariableSelect(discord.ui.Select):
         self.cog = cog
         options = [
             discord.SelectOption(label=key, value=key, description="Update runtime override")
-            for key in sorted(OVERRIDEABLE_ENV_VARS)
+            for key in sorted(ADMIN_SETUP_VISIBLE_ENV_VARS)
         ]
         super().__init__(placeholder="Select a variable to modify", min_values=1, max_values=1, options=options)
 
@@ -109,6 +110,8 @@ class AdminSetupCog(commands.Cog):
         return load_runtime_overrides()
 
     def get_current_value(self, key: str) -> str:
+        if key in SENSITIVE_ENV_VARS:
+            return "<hidden>"
         raw = get_effective_config_values().get(key)
         return "" if raw is None else raw
 
