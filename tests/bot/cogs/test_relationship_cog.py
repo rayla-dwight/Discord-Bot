@@ -65,6 +65,18 @@ def test_relationship_view_handles_empty_result() -> None:
     assert "No relationships found" in interaction.response.send_message.await_args.args[0]
 
 
+def test_relationship_without_action_shows_guided_flow() -> None:
+    service = SimpleNamespace()
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+
+    asyncio.run(cog.relationship.callback(cog, interaction, None, None, None, None, "all"))
+    kwargs = interaction.response.send_message.await_args.kwargs
+    assert kwargs["ephemeral"] is True
+    assert kwargs["view"] is not None
+    assert "Choose a goal below" in interaction.response.send_message.await_args.args[0]
+
+
 def test_admin_debug_relationship_denied_when_not_admin() -> None:
     restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=False, reason="no"))
     service = SimpleNamespace(debug_relationships=lambda **_kwargs: [])
