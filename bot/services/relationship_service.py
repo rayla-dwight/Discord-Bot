@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -97,6 +96,18 @@ class RelationshipService:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_relationships_status ON relationships(status)"
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS relationship_request_ids (
+                    sequence_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    relationship_id TEXT UNIQUE,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_relationship_request_ids_relationship_id ON relationship_request_ids(relationship_id)"
+            )
 
     def create_request(
         self,
@@ -122,13 +133,12 @@ class RelationshipService:
                 return RelationshipDecision(False, "This relationship type is exclusive.", "EXCLUSIVE_CONFLICT")
 
             now = _utc_now_iso()
-            request_id = str(uuid.uuid4())
+            request_id = self._generate_relationship_id(conn)
             base_metadata = dict(metadata or {})
             base_metadata["request_id"] = request_id
             base_metadata["initiator_id"] = subject_id
             serialized = json.dumps(base_metadata, sort_keys=True)
 
-            conn.execute("BEGIN")
             conn.execute(
                 """
                 INSERT INTO relationships
@@ -168,7 +178,7 @@ class RelationshipService:
             if len(pairs) > 1:
                 return RelationshipDecision(
                     False,
-                    "Multiple pending requests found for that user. Use request ID to disambiguate.",
+                    "Multiple pending requests found for that user. Use relationship ID to disambiguate.",
                     "MULTIPLE_PENDING_REQUESTS",
                 )
 
@@ -180,6 +190,21 @@ class RelationshipService:
             )
             conn.commit()
             return RelationshipDecision(True, "Relationship request cancelled.", "REQUEST_CANCELLED", request_id=request_id)
+
+    def get_pending_request_id_for_users(self, *, initiator_id: int, target_id: int) -> RelationshipDecision:
+        with self._connect() as conn:
+            pairs = self._find_pending_pairs_for_users(conn, initiator_id=initiator_id, target_id=target_id)
+            if not pairs:
+                return RelationshipDecision(False, "No pending request found for that user.", "PENDING_REQUEST_NOT_FOUND")
+            if len(pairs) > 1:
+                return RelationshipDecision(
+                    False,
+                    "Multiple pending requests found for that user. Use relationship ID to disambiguate.",
+                    "MULTIPLE_PENDING_REQUESTS",
+                )
+
+            request_id, _rows = pairs[0]
+            return RelationshipDecision(True, "Pending relationship request found.", "REQUEST_FOUND", request_id=request_id)
 
     def admin_update_request(
         self,
@@ -328,7 +353,7 @@ class RelationshipService:
             if len(pairs) > 1:
                 return RelationshipDecision(
                     False,
-                    "Multiple pending requests found for that user. Use request ID to disambiguate.",
+                    "Multiple pending requests found for that user. Use relationship ID to disambiguate.",
                     "MULTIPLE_PENDING_REQUESTS",
                 )
 
@@ -446,6 +471,18 @@ class RelationshipService:
             "SELECT * FROM relationships WHERE metadata LIKE ? ORDER BY id ASC",
             (f'%"request_id": "{request_id}"%',),
         ).fetchall()
+
+    def _generate_relationship_id(self, conn: sqlite3.Connection) -> str:
+        row_id = conn.execute(
+            "INSERT INTO relationship_request_ids (relationship_id, created_at) VALUES (NULL, ?)",
+            (_utc_now_iso(),),
+        ).lastrowid
+        relationship_id = f"REL-{int(row_id):06d}"
+        conn.execute(
+            "UPDATE relationship_request_ids SET relationship_id = ? WHERE sequence_id = ?",
+            (relationship_id, row_id),
+        )
+        return relationship_id
 
     def _find_pending_pairs_for_users(
         self,

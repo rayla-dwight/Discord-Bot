@@ -36,6 +36,7 @@ Modular Discord bot foundation using **latest discord.py** conventions, targeted
 - Unit test suite with coverage gate (currently passing at 80%+ requirement).
 - Graph/triple relationship system (Phase 3) with directional edges, reverse-edge pairing, and pending/accepted/rejected lifecycle.
 - Relationship commands: `/relationship_create`, `/relationship_accept`, `/relationship_reject`, `/relationship_view`, and `/admin_debug_relationship`.
+- Relationship requests now use short IDs (`REL-000001` style) and admin editing can resolve pending requests by initiator+target users instead of requiring an ID.
 
 ## Slash command registration mode
 

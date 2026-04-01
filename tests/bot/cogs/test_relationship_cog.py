@@ -111,7 +111,9 @@ def test_admin_relationship_edit_rejects_invalid_metadata_json() -> None:
         cog.admin_relationship_edit.callback(
             cog,
             interaction,
-            "req-1",
+            "REL-000001",
+            None,
+            None,
             None,
             None,
             None,
@@ -137,7 +139,9 @@ def test_admin_relationship_edit_calls_service() -> None:
         cog.admin_relationship_edit.callback(
             cog,
             interaction,
-            "req-1",
+            "REL-000001",
+            None,
+            None,
             SimpleNamespace(id=10),
             "owns_pet",
             SimpleNamespace(id=20),
@@ -145,6 +149,40 @@ def test_admin_relationship_edit_calls_service() -> None:
             "2026-01-01T00:00:00+00:00",
             "set_now",
             '{"note":"ok"}',
+        )
+    )
+    assert "REQUEST_UPDATED" in interaction.response.send_message.await_args.args[0]
+
+
+def test_admin_relationship_edit_can_resolve_relationship_by_users() -> None:
+    service = SimpleNamespace(
+        get_pending_request_id_for_users=lambda **_kwargs: SimpleNamespace(
+            allowed=True,
+            reason="Pending relationship request found.",
+            reason_code="REQUEST_FOUND",
+            request_id="REL-000002",
+        ),
+        admin_update_request=lambda **_kwargs: SimpleNamespace(reason="Relationship request updated.", reason_code="REQUEST_UPDATED"),
+    )
+    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True))
+    interaction = DummyInteraction(guild=object(), user=user)
+
+    asyncio.run(
+        cog.admin_relationship_edit.callback(
+            cog,
+            interaction,
+            None,
+            SimpleNamespace(id=10),
+            SimpleNamespace(id=20),
+            None,
+            None,
+            None,
+            None,
+            None,
+            "keep",
+            None,
         )
     )
     assert "REQUEST_UPDATED" in interaction.response.send_message.await_args.args[0]

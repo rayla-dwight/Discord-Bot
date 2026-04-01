@@ -88,7 +88,7 @@ class RelationshipCog(commands.Cog):
             )
 
         await interaction.response.send_message(
-            f"{decision.reason} (code: {decision.reason_code}, request_id: {decision.request_id})",
+            f"{decision.reason} (code: {decision.reason_code}, relationship_id: {decision.request_id})",
             ephemeral=True,
         )
 
@@ -118,7 +118,7 @@ class RelationshipCog(commands.Cog):
             ),
             color=discord.Color.blurple(),
         )
-        embed.add_field(name="Request ID", value=request_id, inline=False)
+        embed.add_field(name="Relationship ID", value=request_id, inline=False)
 
         await channel.send(
             content=f"{target.mention} you have a pending relationship request.",
@@ -280,7 +280,10 @@ class RelationshipCog(commands.Cog):
             raw = raw[:1800] + "\n...truncated"
         await interaction.response.send_message(f"```json\n{raw}\n```", ephemeral=True)
 
-    @app_commands.command(name="admin_relationship_edit", description="Admin-only relationship editor for any request field.")
+    @app_commands.command(
+        name="admin_relationship_edit",
+        description="Admin-only relationship editor for any request field.",
+    )
     @app_commands.choices(
         relationship_type=[
             app_commands.Choice(name="owns_pet", value="owns_pet"),
@@ -300,7 +303,9 @@ class RelationshipCog(commands.Cog):
     async def admin_relationship_edit(
         self,
         interaction: discord.Interaction,
-        request_id: str,
+        relationship_id: str | None = None,
+        initiator: discord.User | None = None,
+        target: discord.User | None = None,
         subject: discord.User | None = None,
         relationship_type: str | None = None,
         object_user: discord.User | None = None,
@@ -311,6 +316,40 @@ class RelationshipCog(commands.Cog):
     ) -> None:
         if not self._is_admin_user(interaction):
             await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
+            return
+
+        resolved_relationship_id = relationship_id
+        if resolved_relationship_id is None and initiator is not None and target is not None:
+            pair_decision = self.relationship_service.get_pending_request_id_for_users(
+                initiator_id=initiator.id,
+                target_id=target.id,
+            )
+            if pair_decision.reason_code == "PENDING_REQUEST_NOT_FOUND":
+                await interaction.response.send_message(
+                    "No pending relationship request was found for that initiator/target pair.",
+                    ephemeral=True,
+                )
+                return
+            if pair_decision.reason_code == "MULTIPLE_PENDING_REQUESTS":
+                await interaction.response.send_message(
+                    "Multiple pending relationship requests were found for that initiator/target pair. "
+                    "Please provide relationship_id.",
+                    ephemeral=True,
+                )
+                return
+            if pair_decision.request_id is None:
+                await interaction.response.send_message(
+                    "Could not resolve a relationship ID for that initiator/target pair.",
+                    ephemeral=True,
+                )
+                return
+            resolved_relationship_id = pair_decision.request_id
+
+        if resolved_relationship_id is None:
+            await interaction.response.send_message(
+                "Provide relationship_id, or provide both initiator and target to select by user.",
+                ephemeral=True,
+            )
             return
 
         metadata: dict[str, object] | None = None
@@ -332,7 +371,7 @@ class RelationshipCog(commands.Cog):
             confirmed_at = ""
 
         decision = self.relationship_service.admin_update_request(
-            request_id=request_id,
+            request_id=resolved_relationship_id,
             subject_id=subject.id if subject is not None else None,
             relationship_type=relationship_type,
             object_id=object_user.id if object_user is not None else None,

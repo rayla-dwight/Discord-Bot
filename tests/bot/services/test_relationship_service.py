@@ -7,6 +7,8 @@ def test_create_request_creates_forward_and_reverse_rows(tmp_path) -> None:
     decision = service.create_request(subject_id=10, relationship_type="owns_pet", object_id=20)
 
     assert decision.allowed is True
+    assert decision.request_id is not None
+    assert decision.request_id.startswith("REL-")
     rows = service.debug_relationships(request_id=decision.request_id)
     assert len(rows) == 2
     assert {row.relationship_type for row in rows} == {"owns_pet", "owned_by"}
@@ -103,6 +105,18 @@ def test_cancel_request_for_users_marks_pending_as_rejected(tmp_path) -> None:
     assert cancelled.reason_code == "REQUEST_CANCELLED"
     rows = service.debug_relationships(request_id=create.request_id)
     assert {row.status for row in rows} == {"rejected"}
+
+
+def test_get_pending_request_id_for_users_returns_request_id(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    create = service.create_request(subject_id=100, relationship_type="owns_pet", object_id=200)
+    assert create.allowed is True
+
+    result = service.get_pending_request_id_for_users(initiator_id=100, target_id=200)
+
+    assert result.allowed is True
+    assert result.reason_code == "REQUEST_FOUND"
+    assert result.request_id == create.request_id
 
 
 def test_admin_update_request_updates_core_fields_for_pair(tmp_path) -> None:
