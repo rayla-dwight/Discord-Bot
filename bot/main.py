@@ -25,6 +25,7 @@ class AdoptionBot(commands.Bot):
         command_guild_id: int | None,
         shutdown_grace_seconds: int,
         relationship_service: RelationshipService,
+        relationship_requests_channel_id: int | None,
     ) -> None:
         intents = discord.Intents.default()
         super().__init__(command_prefix="!", intents=intents)
@@ -34,6 +35,7 @@ class AdoptionBot(commands.Bot):
         self.command_guild_id = command_guild_id
         self.shutdown_grace_seconds = shutdown_grace_seconds
         self.relationship_service = relationship_service
+        self.relationship_requests_channel_id = relationship_requests_channel_id
         self._commands_synced = False
         self._shutdown_status_reported = False
         self.tree.on_error = self.on_app_command_error
@@ -136,6 +138,7 @@ def run() -> None:
         restart_service=restart_service,
         status_service=StatusService(),
         relationship_service=relationship_service,
+        relationship_requests_channel_id=settings.relationship_requests_channel_id,
     )
     if is_test_mode():
         logger.info("CODEX=TRUE detected; running in simulation mode. Discord API connection is disabled.")
@@ -164,6 +167,7 @@ def create_bot(
         command_guild_id=settings.command_guild_id,
         shutdown_grace_seconds=settings.shutdown_grace_seconds,
         relationship_service=relationship_service,
+        relationship_requests_channel_id=settings.relationship_requests_channel_id,
     )
 
 
