@@ -1,6 +1,6 @@
 # adoption_bot
 
-Modular Discord bot foundation using **latest discord.py** conventions.
+Modular Discord bot foundation using **latest discord.py** conventions, targeted for an 18+ NSFW pet play community.
 
 ## Run locally
 
@@ -15,24 +15,51 @@ Modular Discord bot foundation using **latest discord.py** conventions.
 4. Start bot:
    - `python -m bot.main`
 
-## Current implemented slice
+## Current implemented features (Phase 1 complete)
 
-- `/ping` slash command
-- `/restart` command boundary + restart authorization service with graceful shutdown trigger
-- `/admin_setup` admin command with dropdown + modal to edit runtime configuration overrides
-- Online status post on startup (when `STATUS_CHANNEL_ID` is configured)
-- Typed config loader, permission helpers, shutdown utility, and unit tests for restart flow/auth logic
+- `/ping` slash command for bot health/latency checks.
+- `/restart` admin-only command with:
+  - deny-by-default authorization via user ID and/or role ID allowlists,
+  - restart in-progress guard,
+  - graceful bot close,
+  - supervised restart signal via process exit code `85`.
+- `/admin_setup` admin-only runtime override flow using Discord UI:
+  - variable picker dropdown,
+  - modal input for value update/removal,
+  - persisted overrides in JSON.
+- Startup online status posting (when `STATUS_CHANNEL_ID` is configured).
+- Persistent status-message update behavior (edits existing status message when possible, creates replacement when needed).
+- Typed config loader + runtime override validation.
+- Structured logging to stream + local file.
+- Unit test suite with coverage gate (currently passing at 80%+ requirement).
 
-### Slash command registration mode
+## Slash command registration mode
 
 - If `COMMAND_GUILD_ID` is set, the bot syncs slash commands directly to that guild for faster updates.
 - If `COMMAND_GUILD_ID` is unset, the bot falls back to global slash command sync.
 
-Example for your server:
+Example:
 
 ```bash
 export COMMAND_GUILD_ID=1435764651072688293
 ```
+
+## Runtime config overrides
+
+- `/admin_setup` lets authorized admins choose a config key from a dropdown and set/remove an override value via modal input.
+- Overrides are persisted in `runtime_overrides.local.json` (ignored by git).
+- You can customize this file path with `BOT_RUNTIME_OVERRIDES_FILE=/path/to/file.json`.
+- Overrides take precedence over process environment values.
+
+Overrideable keys:
+
+- `DISCORD_BOT_TOKEN`
+- `STATUS_CHANNEL_ID`
+- `COMMAND_GUILD_ID`
+- `RESTART_ADMIN_USER_IDS`
+- `RESTART_ADMIN_ROLE_IDS`
+- `LOG_LEVEL`
+- `SHUTDOWN_GRACE_SECONDS`
 
 ## systemd deployment notes for `/restart`
 
@@ -57,18 +84,11 @@ sudo systemctl restart adoption-bot
 sudo systemctl status adoption-bot
 ```
 
-## Logging behavior
+## Next phase prep (Phase 2 priorities)
 
-- The bot logs to both stdout/stderr (journalctl) and a local file at `<repo>/logs/adoption_bot.log` by default (resolved from code location, not current working directory).
-- You can override the file location with `LOG_FILE=/some/path/bot.log`. If the file path cannot be created/opened, the bot warns and continues with stream logging only.
-- Startup config logging includes:
-  - where config is being loaded from (`os.environ`, current working directory, environment-file hint)
-  - whether required vars are present (without printing secret token values)
-  - raw values for non-secret config entries to make debugging easier
-
-## Runtime config overrides
-
-- `/admin_setup` lets authorized admins choose a config key from a dropdown and set/remove an override value via modal input.
-- Overrides are persisted in `runtime_overrides.local.json` (ignored by git).
-- You can customize this file path with `BOT_RUNTIME_OVERRIDES_FILE=/path/to/file.json`.
-- Overrides take precedence over process environment values.
+1. Add centralized app-command error handling and consistent user-safe error responses.
+2. Expand audit logging for all sensitive/admin commands (who, where, action, outcome, reason code).
+3. Add lifecycle status coverage for shutdown-complete and crash-recovery semantics.
+4. Add bounded retry/backoff for status channel send/edit operations.
+5. Add operator-facing docs for production runbooks (restart troubleshooting, override rollback, incident flow).
+6. Begin moderation/domain modules for server workflows while keeping cog/service boundaries clean.
