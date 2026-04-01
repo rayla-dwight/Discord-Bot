@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -8,6 +9,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 RelationshipStatus = Literal["pending", "accepted", "rejected"]
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -599,8 +602,12 @@ class RelationshipService:
         scanned_rows = 0
         imported_pairs = 0
         skipped_rows = 0
+        skipped_ended = 0
+        skipped_inactive_status = 0
+        skipped_duplicate = 0
         type_def = self.relationship_types["owns_pet"]
 
+        logger.info("Starting legacy adoption import from %s into %s", legacy_db_path, self.db_path)
         with sqlite3.connect(legacy_db_path) as legacy_conn, self._connect() as conn:
             legacy_conn.row_factory = sqlite3.Row
             legacy_rows = legacy_conn.execute(
@@ -610,13 +617,34 @@ class RelationshipService:
                 ORDER BY id ASC
                 """
             ).fetchall()
+            logger.info("Loaded %s legacy adoption rows for import processing", len(legacy_rows))
 
             for row in legacy_rows:
                 scanned_rows += 1
+                legacy_id = int(row["id"])
                 legacy_status = str(row["status"] or "").strip().lower()
-                is_active = row["end_time"] is None and legacy_status not in {"ended", "deleted", "rejected"}
-                if not is_active:
+                if row["end_time"] is not None:
                     skipped_rows += 1
+                    skipped_ended += 1
+                    logger.info(
+                        "Skipping legacy row id=%s owner_id=%s pet_id=%s reason=end_time_set end_time=%s",
+                        legacy_id,
+                        row["owner_id"],
+                        row["pet_id"],
+                        row["end_time"],
+                    )
+                    continue
+
+                if legacy_status in {"ended", "deleted", "rejected"}:
+                    skipped_rows += 1
+                    skipped_inactive_status += 1
+                    logger.info(
+                        "Skipping legacy row id=%s owner_id=%s pet_id=%s reason=inactive_status status=%s",
+                        legacy_id,
+                        row["owner_id"],
+                        row["pet_id"],
+                        legacy_status,
+                    )
                     continue
 
                 owner_id = int(row["owner_id"])
@@ -624,6 +652,13 @@ class RelationshipService:
 
                 if self._has_duplicate(conn, owner_id, "owns_pet", pet_id, type_def.reverse_type):
                     skipped_rows += 1
+                    skipped_duplicate += 1
+                    logger.info(
+                        "Skipping legacy row id=%s owner_id=%s pet_id=%s reason=duplicate",
+                        legacy_id,
+                        owner_id,
+                        pet_id,
+                    )
                     continue
 
                 request_id = self._generate_relationship_id(conn)
@@ -633,7 +668,7 @@ class RelationshipService:
                         "request_id": request_id,
                         "initiator_id": owner_id,
                         "import_source": "legacy_adoption_relationships",
-                        "legacy_relationship_id": int(row["id"]),
+                        "legacy_relationship_id": legacy_id,
                         "attributes": {"temporary": False, "active": True},
                     },
                     sort_keys=True,
@@ -656,8 +691,25 @@ class RelationshipService:
                     (pet_id, type_def.reverse_type, owner_id, created_at, created_at, metadata),
                 )
                 imported_pairs += 1
+                logger.info(
+                    "Imported legacy row id=%s owner_id=%s pet_id=%s request_id=%s",
+                    legacy_id,
+                    owner_id,
+                    pet_id,
+                    request_id,
+                )
 
             conn.commit()
+
+        logger.info(
+            "Legacy adoption import complete: scanned_rows=%s imported_pairs=%s skipped_rows=%s skipped_end_time=%s skipped_inactive_status=%s skipped_duplicate=%s",
+            scanned_rows,
+            imported_pairs,
+            skipped_rows,
+            skipped_ended,
+            skipped_inactive_status,
+            skipped_duplicate,
+        )
         return LegacyImportResult(scanned_rows=scanned_rows, imported_pairs=imported_pairs, skipped_rows=skipped_rows)
 
     def _has_duplicate(
