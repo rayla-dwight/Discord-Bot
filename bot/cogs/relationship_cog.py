@@ -52,39 +52,155 @@ class RelationshipCog(commands.Cog):
         self.restart_service = restart_service
         self.relationship_requests_channel_id = getattr(bot, "relationship_requests_channel_id", None)
 
-    @app_commands.command(name="relationship_create", description="Create a directed relationship request.")
-    @app_commands.describe(target="The target user", relationship_type="Relationship type")
-    async def relationship_create(
+    @app_commands.command(name="relationship", description="Relationship hub with guided actions.")
+    @app_commands.describe(
+        action="Choose an action, or omit for an interactive menu",
+        user="Target user for the selected action",
+        relationship_type="Relationship type (required for create)",
+        status="Filter by row status for view",
+        direction="Filter by direction for view",
+    )
+    @app_commands.choices(
+        action=[
+            app_commands.Choice(name="create", value="create"),
+            app_commands.Choice(name="accept", value="accept"),
+            app_commands.Choice(name="reject", value="reject"),
+            app_commands.Choice(name="cancel", value="cancel"),
+            app_commands.Choice(name="end", value="end"),
+            app_commands.Choice(name="view", value="view"),
+        ],
+        status=[
+            app_commands.Choice(name="pending", value="pending"),
+            app_commands.Choice(name="accepted", value="accepted"),
+            app_commands.Choice(name="rejected", value="rejected"),
+        ],
+        direction=[
+            app_commands.Choice(name="all", value="all"),
+            app_commands.Choice(name="incoming", value="incoming"),
+            app_commands.Choice(name="outgoing", value="outgoing"),
+        ],
+    )
+    async def relationship(
         self,
         interaction: discord.Interaction,
-        target: discord.User,
-        relationship_type: str,
+        action: str | None = None,
+        user: discord.User | None = None,
+        relationship_type: str | None = None,
+        status: str | None = None,
+        direction: str = "all",
     ) -> None:
         if interaction.guild is None:
             await interaction.response.send_message("This command is only available in servers.", ephemeral=True)
             return
 
-        decision = self.relationship_service.create_request(
-            subject_id=interaction.user.id,
-            relationship_type=relationship_type,
-            object_id=target.id,
-            metadata={
-                "guild_id": getattr(interaction.guild, "id", None),
-                "channel_id": getattr(interaction.channel, "id", None),
-            },
-        )
-        if decision.allowed and decision.request_id and self.relationship_requests_channel_id is not None:
-            await self._post_relationship_request_message(
-                interaction=interaction,
-                target=target,
-                relationship_type=relationship_type,
-                request_id=decision.request_id,
+        if action is None:
+            await interaction.response.send_message(
+                "### Relationship hub\n"
+                "Use this command with an action, for example:\n"
+                "- `/relationship action:create user:@member relationship_type:owns_pet`\n"
+                "- `/relationship action:view`\n"
+                "- `/relationship action:end user:@member`\n"
+                "This keeps slash commands clean while still supporting all relationship workflows.",
+                ephemeral=True,
             )
+            return
 
-        await interaction.response.send_message(
-            f"{decision.reason} (code: {decision.reason_code}, relationship_id: {decision.request_id})",
-            ephemeral=True,
-        )
+        if action == "create":
+            if user is None or not relationship_type:
+                await interaction.response.send_message(
+                    "Create requires `user` and `relationship_type`.",
+                    ephemeral=True,
+                )
+                return
+
+            decision = self.relationship_service.create_request(
+                subject_id=interaction.user.id,
+                relationship_type=relationship_type,
+                object_id=user.id,
+                metadata={
+                    "guild_id": getattr(interaction.guild, "id", None),
+                    "channel_id": getattr(interaction.channel, "id", None),
+                },
+            )
+            if decision.allowed and decision.request_id and self.relationship_requests_channel_id is not None:
+                await self._post_relationship_request_message(
+                    interaction=interaction,
+                    target=user,
+                    relationship_type=relationship_type,
+                    request_id=decision.request_id,
+                )
+
+            await interaction.response.send_message(
+                f"{decision.reason} (code: {decision.reason_code}, relationship_id: {decision.request_id})",
+                ephemeral=True,
+            )
+            return
+
+        if action == "accept":
+            if user is None:
+                await interaction.response.send_message("Accept requires `user`.", ephemeral=True)
+                return
+            decision = self.relationship_service.accept_request_for_users(
+                initiator_id=user.id,
+                target_id=interaction.user.id,
+            )
+            await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
+            return
+
+        if action == "reject":
+            if user is None:
+                await interaction.response.send_message("Reject requires `user`.", ephemeral=True)
+                return
+            decision = self.relationship_service.reject_request_for_users(
+                initiator_id=user.id,
+                target_id=interaction.user.id,
+            )
+            await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
+            return
+
+        if action == "cancel":
+            if user is None:
+                await interaction.response.send_message("Cancel requires `user`.", ephemeral=True)
+                return
+            decision = self.relationship_service.cancel_request_for_users(
+                initiator_id=interaction.user.id,
+                target_id=user.id,
+            )
+            await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
+            return
+
+        if action == "end":
+            if user is None:
+                await interaction.response.send_message("End requires `user`.", ephemeral=True)
+                return
+            decision = self.relationship_service.end_relationship_for_users(
+                user_id=interaction.user.id,
+                partner_id=user.id,
+                relationship_type=relationship_type,
+            )
+            await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
+            return
+
+        if action == "view":
+            target_id = (user or interaction.user).id
+            rows = self.relationship_service.list_relationships(
+                user_id=target_id,
+                status=status if status in {"pending", "accepted", "rejected"} else None,
+                relationship_type=relationship_type,
+                direction=direction if direction in {"outgoing", "incoming", "all"} else "all",
+            )
+            if not rows:
+                await interaction.response.send_message("No relationships found for that filter.", ephemeral=True)
+                return
+
+            lines = [
+                f"#{row.id} ({row.status}) {row.subject_id} --{row.relationship_type}--> {row.object_id}"
+                for row in rows[:20]
+            ]
+            await interaction.response.send_message("\n".join(lines), ephemeral=True)
+            return
+
+        await interaction.response.send_message("Unsupported action selected.", ephemeral=True)
 
     async def _post_relationship_request_message(
         self,
@@ -121,7 +237,7 @@ class RelationshipCog(commands.Cog):
             view=RelationshipRequestActionView(request_id=request_id, target_id=target.id),
         )
 
-    @relationship_create.autocomplete("relationship_type")
+    @relationship.autocomplete("relationship_type")
     async def relationship_type_autocomplete(
         self,
         _interaction: discord.Interaction,
@@ -180,85 +296,6 @@ class RelationshipCog(commands.Cog):
             )
             return
 
-    @app_commands.command(name="relationship_accept", description="Accept a pending relationship request from a user.")
-    @app_commands.describe(user="The user who initiated the relationship request")
-    async def relationship_accept(self, interaction: discord.Interaction, user: discord.User) -> None:
-        decision = self.relationship_service.accept_request_for_users(
-            initiator_id=user.id,
-            target_id=interaction.user.id,
-        )
-        await interaction.response.send_message(
-            f"{decision.reason} (code: {decision.reason_code})",
-            ephemeral=True,
-        )
-
-    @app_commands.command(name="relationship_reject", description="Reject a pending relationship request from a user.")
-    @app_commands.describe(user="The user who initiated the relationship request")
-    async def relationship_reject(self, interaction: discord.Interaction, user: discord.User) -> None:
-        decision = self.relationship_service.reject_request_for_users(
-            initiator_id=user.id,
-            target_id=interaction.user.id,
-        )
-        await interaction.response.send_message(
-            f"{decision.reason} (code: {decision.reason_code})",
-            ephemeral=True,
-        )
-
-    @app_commands.command(name="relationship_cancel", description="Cancel your outgoing pending relationship request to a user.")
-    @app_commands.describe(user="The user you sent the relationship request to")
-    async def relationship_cancel(self, interaction: discord.Interaction, user: discord.User) -> None:
-        decision = self.relationship_service.cancel_request_for_users(
-            initiator_id=interaction.user.id,
-            target_id=user.id,
-        )
-        await interaction.response.send_message(
-            f"{decision.reason} (code: {decision.reason_code})",
-            ephemeral=True,
-        )
-
-    @app_commands.command(name="relationship_end", description="End an active relationship with a user.")
-    @app_commands.describe(user="The user you are currently in a relationship with", relationship_type="Optional type to disambiguate")
-    async def relationship_end(
-        self,
-        interaction: discord.Interaction,
-        user: discord.User,
-        relationship_type: str | None = None,
-    ) -> None:
-        decision = self.relationship_service.end_relationship_for_users(
-            user_id=interaction.user.id,
-            partner_id=user.id,
-            relationship_type=relationship_type,
-        )
-        await interaction.response.send_message(
-            f"{decision.reason} (code: {decision.reason_code})",
-            ephemeral=True,
-        )
-
-    @app_commands.command(name="relationship_view", description="View relationship rows for a user.")
-    async def relationship_view(
-        self,
-        interaction: discord.Interaction,
-        user: discord.User | None = None,
-        status: str | None = None,
-        relationship_type: str | None = None,
-        direction: str = "all",
-    ) -> None:
-        target_id = (user or interaction.user).id
-        rows = self.relationship_service.list_relationships(
-            user_id=target_id,
-            status=status if status in {"pending", "accepted", "rejected"} else None,
-            relationship_type=relationship_type,
-            direction=direction if direction in {"outgoing", "incoming", "all"} else "all",
-        )
-        if not rows:
-            await interaction.response.send_message("No relationships found for that filter.", ephemeral=True)
-            return
-
-        lines = [
-            f"#{row.id} ({row.status}) {row.subject_id} --{row.relationship_type}--> {row.object_id}"
-            for row in rows[:20]
-        ]
-        await interaction.response.send_message("\n".join(lines), ephemeral=True)
 
     def _is_admin_user(self, interaction: discord.Interaction) -> bool:
         if interaction.guild is None:
@@ -274,17 +311,9 @@ class RelationshipCog(commands.Cog):
         )
         return decision.allowed
 
-    @app_commands.command(name="admin_debug_relationship", description="Admin-only raw relationship data debug.")
-    async def admin_debug_relationship(
-        self,
-        interaction: discord.Interaction,
-        user: discord.User | None = None,
-        request_id: str | None = None,
+    async def _admin_debug_relationship(
+        self, interaction: discord.Interaction, user: discord.User | None, request_id: str | None
     ) -> None:
-        if not self._is_admin_user(interaction):
-            await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
-            return
-
         rows = self.relationship_service.debug_relationships(
             user_id=user.id if user is not None else None,
             request_id=request_id,
@@ -311,27 +340,7 @@ class RelationshipCog(commands.Cog):
             raw = raw[:1800] + "\n...truncated"
         await interaction.response.send_message(f"```json\n{raw}\n```", ephemeral=True)
 
-    @app_commands.command(
-        name="admin_relationship_edit",
-        description="Admin-only relationship editor for any request field.",
-    )
-    @app_commands.choices(
-        relationship_type=[
-            app_commands.Choice(name="owns_pet", value="owns_pet"),
-            app_commands.Choice(name="significant_other", value="significant_other"),
-        ],
-        status=[
-            app_commands.Choice(name="pending", value="pending"),
-            app_commands.Choice(name="accepted", value="accepted"),
-            app_commands.Choice(name="rejected", value="rejected"),
-        ],
-        confirmed_at_mode=[
-            app_commands.Choice(name="keep", value="keep"),
-            app_commands.Choice(name="set_now", value="set_now"),
-            app_commands.Choice(name="clear", value="clear"),
-        ],
-    )
-    async def admin_relationship_edit(
+    async def _admin_relationship_edit(
         self,
         interaction: discord.Interaction,
         relationship_id: str | None = None,
@@ -416,35 +425,21 @@ class RelationshipCog(commands.Cog):
             ephemeral=True,
         )
 
-    @app_commands.command(
-        name="admin_relationship_reset_user",
-        description="Admin-only hard reset of all relationship history for a selected user.",
-    )
-    @app_commands.describe(user="The user whose relationship rows should be deleted")
-    async def admin_relationship_reset_user(
-        self,
-        interaction: discord.Interaction,
-        user: discord.User,
-    ) -> None:
-        if not self._is_admin_user(interaction):
-            await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
+    async def _admin_relationship_reset_user(self, interaction: discord.Interaction, user: discord.User | None) -> None:
+        if user is None:
+            await interaction.response.send_message("Reset requires `user`.", ephemeral=True)
             return
-
         decision = self.relationship_service.admin_reset_relationship_history_for_user(user_id=user.id)
         await interaction.response.send_message(
             f"{decision.reason} (code: {decision.reason_code})",
             ephemeral=True,
         )
 
-    @app_commands.command(
-        name="admin_relationship_type_upsert",
-        description="Admin-only add/update a relationship type for user-facing selection and notifications.",
-    )
-    async def admin_relationship_type_upsert(
+    async def _admin_relationship_type_upsert(
         self,
         interaction: discord.Interaction,
-        relationship_type: str,
-        reverse_type: str,
+        relationship_type: str | None,
+        reverse_type: str | None,
         display_name: str | None = None,
         creatable: bool = True,
         exclusive: bool = False,
@@ -452,8 +447,11 @@ class RelationshipCog(commands.Cog):
         temporary: bool = False,
         active: bool = True,
     ) -> None:
-        if not self._is_admin_user(interaction):
-            await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
+        if not relationship_type or not reverse_type:
+            await interaction.response.send_message(
+                "type_upsert requires `relationship_type` and `reverse_type`.",
+                ephemeral=True,
+            )
             return
         decision = self.relationship_service.admin_upsert_relationship_type(
             relationship_type=relationship_type.strip(),
@@ -469,13 +467,11 @@ class RelationshipCog(commands.Cog):
             ephemeral=True,
         )
 
-    @app_commands.command(
-        name="admin_relationship_type_remove",
-        description="Admin-only remove a relationship type.",
-    )
-    async def admin_relationship_type_remove(self, interaction: discord.Interaction, relationship_type: str) -> None:
-        if not self._is_admin_user(interaction):
-            await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
+    async def _admin_relationship_type_remove(
+        self, interaction: discord.Interaction, relationship_type: str | None
+    ) -> None:
+        if not relationship_type:
+            await interaction.response.send_message("type_remove requires `relationship_type`.", ephemeral=True)
             return
         decision = self.relationship_service.admin_remove_relationship_type(
             relationship_type=relationship_type.strip(),
@@ -485,14 +481,7 @@ class RelationshipCog(commands.Cog):
             ephemeral=True,
         )
 
-    @app_commands.command(
-        name="admin_relationship_type_list",
-        description="Admin-only list relationship types and user-facing labels.",
-    )
-    async def admin_relationship_type_list(self, interaction: discord.Interaction) -> None:
-        if not self._is_admin_user(interaction):
-            await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
-            return
+    async def _admin_relationship_type_list(self, interaction: discord.Interaction) -> None:
         lines = [
             f"`{relationship_type}` -> reverse=`{rel.reverse_type}`, creatable={rel.creatable}, display={rel.display_name or relationship_type}, attributes={rel.attributes or {}}"
             for relationship_type, rel in self.relationship_service.list_relationship_types()
@@ -501,6 +490,112 @@ class RelationshipCog(commands.Cog):
             "\n".join(lines) if lines else "No relationship types configured.",
             ephemeral=True,
         )
+
+    @app_commands.command(name="admin_relationship", description="Admin relationship hub.")
+    @app_commands.describe(
+        action="Admin action, or omit for usage help",
+        user="User target for debug/reset/edit workflows",
+        request_id="Relationship request ID for debug/edit",
+        relationship_id="Relationship request ID for edit",
+    )
+    @app_commands.choices(
+        action=[
+            app_commands.Choice(name="debug", value="debug"),
+            app_commands.Choice(name="edit", value="edit"),
+            app_commands.Choice(name="reset_user", value="reset_user"),
+            app_commands.Choice(name="type_upsert", value="type_upsert"),
+            app_commands.Choice(name="type_remove", value="type_remove"),
+            app_commands.Choice(name="type_list", value="type_list"),
+        ],
+        status=[
+            app_commands.Choice(name="pending", value="pending"),
+            app_commands.Choice(name="accepted", value="accepted"),
+            app_commands.Choice(name="rejected", value="rejected"),
+        ],
+        confirmed_at_mode=[
+            app_commands.Choice(name="keep", value="keep"),
+            app_commands.Choice(name="set_now", value="set_now"),
+            app_commands.Choice(name="clear", value="clear"),
+        ],
+    )
+    async def admin_relationship(
+        self,
+        interaction: discord.Interaction,
+        action: str | None = None,
+        user: discord.User | None = None,
+        request_id: str | None = None,
+        relationship_id: str | None = None,
+        initiator: discord.User | None = None,
+        target: discord.User | None = None,
+        subject: discord.User | None = None,
+        relationship_type: str | None = None,
+        reverse_type: str | None = None,
+        object_user: discord.User | None = None,
+        status: str | None = None,
+        created_at: str | None = None,
+        confirmed_at_mode: str = "keep",
+        metadata_json: str | None = None,
+        display_name: str | None = None,
+        creatable: bool = True,
+        exclusive: bool = False,
+        allow_self: bool = False,
+        temporary: bool = False,
+        active: bool = True,
+    ) -> None:
+        if not self._is_admin_user(interaction):
+            await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
+            return
+
+        if action is None:
+            await interaction.response.send_message(
+                "### Admin relationship hub\n"
+                "Use `action` to run tools: `debug`, `edit`, `reset_user`, `type_upsert`, `type_remove`, `type_list`.",
+                ephemeral=True,
+            )
+            return
+
+        if action == "debug":
+            await self._admin_debug_relationship(interaction, user, request_id)
+            return
+        if action == "edit":
+            await self._admin_relationship_edit(
+                interaction=interaction,
+                relationship_id=relationship_id,
+                initiator=initiator,
+                target=target,
+                subject=subject,
+                relationship_type=relationship_type,
+                object_user=object_user,
+                status=status,
+                created_at=created_at,
+                confirmed_at_mode=confirmed_at_mode,
+                metadata_json=metadata_json,
+            )
+            return
+        if action == "reset_user":
+            await self._admin_relationship_reset_user(interaction, user)
+            return
+        if action == "type_upsert":
+            await self._admin_relationship_type_upsert(
+                interaction,
+                relationship_type,
+                reverse_type,
+                display_name=display_name,
+                creatable=creatable,
+                exclusive=exclusive,
+                allow_self=allow_self,
+                temporary=temporary,
+                active=active,
+            )
+            return
+        if action == "type_remove":
+            await self._admin_relationship_type_remove(interaction, relationship_type)
+            return
+        if action == "type_list":
+            await self._admin_relationship_type_list(interaction)
+            return
+
+        await interaction.response.send_message("Unsupported admin action selected.", ephemeral=True)
 
 
 async def setup(bot: commands.Bot) -> None:

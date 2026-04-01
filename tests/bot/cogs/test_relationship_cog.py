@@ -21,7 +21,11 @@ def test_relationship_create_rejects_dm() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=None, user=SimpleNamespace(id=1), channel=SimpleNamespace(id=10))
 
-    asyncio.run(cog.relationship_create.callback(cog, interaction, SimpleNamespace(id=2), "owns_pet"))
+    asyncio.run(
+        cog.relationship.callback(
+            cog, interaction, "create", SimpleNamespace(id=2), "owns_pet", None, "all"
+        )
+    )
     assert "only available in servers" in interaction.response.send_message.await_args.args[0]
 
 
@@ -42,7 +46,11 @@ def test_relationship_create_posts_request_message_when_channel_configured() -> 
     cog = RelationshipCog(bot=bot, relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=guild, user=SimpleNamespace(id=1, mention="<@1>"), channel=SimpleNamespace(id=10))
 
-    asyncio.run(cog.relationship_create.callback(cog, interaction, SimpleNamespace(id=2, mention="<@2>"), "owns_pet"))
+    asyncio.run(
+        cog.relationship.callback(
+            cog, interaction, "create", SimpleNamespace(id=2, mention="<@2>"), "owns_pet", None, "all"
+        )
+    )
 
     assert send.await_count == 1
     assert "pending relationship request" in send.await_args.kwargs["content"]
@@ -53,7 +61,7 @@ def test_relationship_view_handles_empty_result() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
-    asyncio.run(cog.relationship_view.callback(cog, interaction, None, None, None, "all"))
+    asyncio.run(cog.relationship.callback(cog, interaction, "view", None, None, None, "all"))
     assert "No relationships found" in interaction.response.send_message.await_args.args[0]
 
 
@@ -64,7 +72,7 @@ def test_admin_debug_relationship_denied_when_not_admin() -> None:
     user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=False))
     interaction = DummyInteraction(guild=object(), user=user)
 
-    asyncio.run(cog.admin_debug_relationship.callback(cog, interaction, None, None))
+    asyncio.run(cog.admin_relationship.callback(cog, interaction, "debug", None, None))
     assert "not authorized" in interaction.response.send_message.await_args.args[0]
 
 
@@ -75,7 +83,7 @@ def test_relationship_accept_by_user_calls_service() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
-    asyncio.run(cog.relationship_accept.callback(cog, interaction, SimpleNamespace(id=2)))
+    asyncio.run(cog.relationship.callback(cog, interaction, "accept", SimpleNamespace(id=2), None, None, "all"))
     assert "REQUEST_FINALIZED" in interaction.response.send_message.await_args.args[0]
 
 
@@ -86,7 +94,7 @@ def test_relationship_reject_by_user_calls_service() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
-    asyncio.run(cog.relationship_reject.callback(cog, interaction, SimpleNamespace(id=2)))
+    asyncio.run(cog.relationship.callback(cog, interaction, "reject", SimpleNamespace(id=2), None, None, "all"))
     assert "REQUEST_FINALIZED" in interaction.response.send_message.await_args.args[0]
 
 
@@ -97,7 +105,7 @@ def test_relationship_cancel_calls_service() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
-    asyncio.run(cog.relationship_cancel.callback(cog, interaction, SimpleNamespace(id=2)))
+    asyncio.run(cog.relationship.callback(cog, interaction, "cancel", SimpleNamespace(id=2), None, None, "all"))
     assert "REQUEST_CANCELLED" in interaction.response.send_message.await_args.args[0]
 
 
@@ -108,7 +116,7 @@ def test_relationship_end_calls_service() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
-    asyncio.run(cog.relationship_end.callback(cog, interaction, SimpleNamespace(id=2), None))
+    asyncio.run(cog.relationship.callback(cog, interaction, "end", SimpleNamespace(id=2), None, None, "all"))
     assert "RELATIONSHIP_ENDED" in interaction.response.send_message.await_args.args[0]
 
 
@@ -120,10 +128,14 @@ def test_admin_relationship_edit_rejects_invalid_metadata_json() -> None:
     interaction = DummyInteraction(guild=object(), user=user)
 
     asyncio.run(
-        cog.admin_relationship_edit.callback(
+        cog.admin_relationship.callback(
             cog,
             interaction,
+            "edit",
+            None,
+            None,
             "REL-000001",
+            None,
             None,
             None,
             None,
@@ -148,14 +160,18 @@ def test_admin_relationship_edit_calls_service() -> None:
     interaction = DummyInteraction(guild=object(), user=user)
 
     asyncio.run(
-        cog.admin_relationship_edit.callback(
+        cog.admin_relationship.callback(
             cog,
             interaction,
+            "edit",
+            None,
+            None,
             "REL-000001",
             None,
             None,
             SimpleNamespace(id=10),
             "owns_pet",
+            None,
             SimpleNamespace(id=20),
             "accepted",
             "2026-01-01T00:00:00+00:00",
@@ -182,9 +198,12 @@ def test_admin_relationship_edit_can_resolve_relationship_by_users() -> None:
     interaction = DummyInteraction(guild=object(), user=user)
 
     asyncio.run(
-        cog.admin_relationship_edit.callback(
+        cog.admin_relationship.callback(
             cog,
             interaction,
+            "edit",
+            None,
+            None,
             None,
             SimpleNamespace(id=10),
             SimpleNamespace(id=20),
@@ -207,7 +226,7 @@ def test_admin_relationship_reset_user_denied_when_not_admin() -> None:
     user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=False))
     interaction = DummyInteraction(guild=object(), user=user)
 
-    asyncio.run(cog.admin_relationship_reset_user.callback(cog, interaction, SimpleNamespace(id=2)))
+    asyncio.run(cog.admin_relationship.callback(cog, interaction, "reset_user", SimpleNamespace(id=2)))
     assert "not authorized" in interaction.response.send_message.await_args.args[0]
 
 
@@ -223,5 +242,5 @@ def test_admin_relationship_reset_user_calls_service() -> None:
     user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True))
     interaction = DummyInteraction(guild=object(), user=user)
 
-    asyncio.run(cog.admin_relationship_reset_user.callback(cog, interaction, SimpleNamespace(id=2)))
+    asyncio.run(cog.admin_relationship.callback(cog, interaction, "reset_user", SimpleNamespace(id=2)))
     assert "HISTORY_RESET" in interaction.response.send_message.await_args.args[0]
