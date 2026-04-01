@@ -13,6 +13,7 @@ class DummyInteraction:
         self.guild = guild
         self.user = user
         self.response = SimpleNamespace(send_message=AsyncMock())
+        self.followup = SimpleNamespace(send=AsyncMock())
 
 
 def test_restart_rejects_dm() -> None:
@@ -35,13 +36,13 @@ def test_restart_rejects_unauthorized() -> None:
     asyncio.run(cog.restart.callback(cog, interaction))
 
     restart_service.execute_restart.assert_not_called()
-    assert interaction.response.send_message.await_args.args[0] == "denied"
+    assert "denied" in interaction.response.send_message.await_args.args[0]
 
 
 def test_restart_executes_when_authorized() -> None:
     restart_service = SimpleNamespace(
         validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"),
-        execute_restart=AsyncMock(),
+        execute_restart=AsyncMock(return_value=RestartDecision(allowed=True, reason="done", reason_code="RESTART_INITIATED")),
     )
     cog = RestartCog(bot=SimpleNamespace(), restart_service=restart_service, status_service=SimpleNamespace())
     user = SimpleNamespace(id=1, roles=[])
@@ -50,6 +51,21 @@ def test_restart_executes_when_authorized() -> None:
     asyncio.run(cog.restart.callback(cog, interaction))
 
     restart_service.execute_restart.assert_awaited_once()
+    interaction.followup.send.assert_not_called()
+
+
+def test_restart_sends_followup_when_execution_fails() -> None:
+    restart_service = SimpleNamespace(
+        validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"),
+        execute_restart=AsyncMock(return_value=RestartDecision(allowed=False, reason="boom", reason_code="SHUTDOWN_FAILED")),
+    )
+    cog = RestartCog(bot=SimpleNamespace(), restart_service=restart_service, status_service=SimpleNamespace())
+    user = SimpleNamespace(id=1, roles=[])
+    interaction = DummyInteraction(guild=object(), user=user)
+
+    asyncio.run(cog.restart.callback(cog, interaction))
+
+    interaction.followup.send.assert_awaited_once()
 
 
 def test_announce_restart_and_shutdown_paths() -> None:

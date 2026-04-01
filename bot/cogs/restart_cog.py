@@ -31,16 +31,42 @@ class RestartCog(commands.Cog):
         )
 
         if not decision.allowed:
-            await interaction.response.send_message(decision.reason, ephemeral=True)
+            logger.info(
+                "audit.command.restart.denied user_id=%s guild_id=%s reason_code=%s",
+                interaction.user.id,
+                getattr(interaction.guild, "id", None),
+                decision.reason_code,
+            )
+            await interaction.response.send_message(
+                f"{decision.reason} (code: {decision.reason_code})",
+                ephemeral=True,
+            )
             return
 
+        logger.info(
+            "audit.command.restart.approved user_id=%s guild_id=%s reason_code=%s",
+            interaction.user.id,
+            getattr(interaction.guild, "id", None),
+            decision.reason_code,
+        )
         await interaction.response.send_message("Restart authorized. Starting graceful shutdown.", ephemeral=True)
-        await self.restart_service.execute_restart(
+        execution = await self.restart_service.execute_restart(
             request=RestartRequest(user_id=interaction.user.id, role_ids=role_ids),
             announce_restart=self._announce_restart,
             shutdown=self._shutdown_bot,
         )
-        logger.info("Restart sequence started by user_id=%s", interaction.user.id)
+        logger.info(
+            "audit.command.restart.execution user_id=%s guild_id=%s allowed=%s reason_code=%s",
+            interaction.user.id,
+            getattr(interaction.guild, "id", None),
+            execution.allowed,
+            execution.reason_code,
+        )
+        if not execution.allowed:
+            await interaction.followup.send(
+                f"Restart failed: {execution.reason} (code: {execution.reason_code})",
+                ephemeral=True,
+            )
 
     async def _announce_restart(self, user_id: int) -> None:
         status_channel_id = getattr(self.bot, "status_channel_id", None)

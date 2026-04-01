@@ -40,7 +40,16 @@ class OverrideValueModal(discord.ui.Modal, title="Update configuration value"):
             try:
                 validate_override_value(self.key, raw_value)
             except ConfigError as exc:
-                await interaction.response.send_message(f"Invalid value: {exc}", ephemeral=True)
+                logger.info(
+                    "audit.command.admin_setup.override_validation_failed user_id=%s key=%s reason_code=%s",
+                    interaction.user.id,
+                    self.key,
+                    exc.reason_code,
+                )
+                await interaction.response.send_message(
+                    f"Invalid value: {exc} (code: {exc.reason_code})",
+                    ephemeral=True,
+                )
                 return
 
         overrides = self.cog.get_overrides()
@@ -110,9 +119,20 @@ class AdminSetupCog(commands.Cog):
             return
 
         if not self._is_admin_user(interaction):
+            logger.info(
+                "audit.command.admin_setup.denied user_id=%s guild_id=%s reason_code=%s",
+                interaction.user.id,
+                getattr(interaction.guild, "id", None),
+                "NOT_AUTHORIZED",
+            )
             await interaction.response.send_message("You are not authorized to use /admin_setup.", ephemeral=True)
             return
 
+        logger.info(
+            "audit.command.admin_setup.opened user_id=%s guild_id=%s",
+            interaction.user.id,
+            getattr(interaction.guild, "id", None),
+        )
         await interaction.response.send_message(
             "Select a variable to override. Submit an empty value to remove an override.",
             view=VariableSelectView(cog=self),

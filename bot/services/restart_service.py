@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+import logging
 
 from bot.utils.permissions import is_restart_admin
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(slots=True)
@@ -16,6 +19,7 @@ class RestartRequest:
 class RestartDecision:
     allowed: bool
     reason: str
+    reason_code: str = "UNSPECIFIED"
 
 
 class RestartService:
@@ -27,7 +31,7 @@ class RestartService:
 
     def validate_restart_request(self, request: RestartRequest) -> RestartDecision:
         if self._in_progress:
-            return RestartDecision(allowed=False, reason="Restart already in progress.")
+            return RestartDecision(allowed=False, reason="Restart already in progress.", reason_code="RESTART_IN_PROGRESS")
 
         allowed = is_restart_admin(
             user_id=request.user_id,
@@ -37,9 +41,13 @@ class RestartService:
         )
 
         if not allowed:
-            return RestartDecision(allowed=False, reason="You are not authorized to restart the bot.")
+            return RestartDecision(
+                allowed=False,
+                reason="You are not authorized to restart the bot.",
+                reason_code="NOT_AUTHORIZED",
+            )
 
-        return RestartDecision(allowed=True, reason="Authorized")
+        return RestartDecision(allowed=True, reason="Authorized", reason_code="AUTHORIZED")
 
     @property
     def restart_requested(self) -> bool:
@@ -48,6 +56,10 @@ class RestartService:
     def begin_restart(self) -> None:
         self._in_progress = True
         self._restart_requested = True
+
+    def _mark_restart_failed(self) -> None:
+        self._in_progress = False
+        self._restart_requested = False
 
     async def execute_restart(
         self,
@@ -61,6 +73,18 @@ class RestartService:
             return decision
 
         self.begin_restart()
-        await announce_restart(request.user_id)
-        await shutdown()
-        return RestartDecision(allowed=True, reason="Restart initiated.")
+        try:
+            await announce_restart(request.user_id)
+        except Exception:
+            logger.exception("Restart announce step failed for user_id=%s", request.user_id)
+            self._mark_restart_failed()
+            return RestartDecision(allowed=False, reason="Failed to announce restart.", reason_code="ANNOUNCE_FAILED")
+
+        try:
+            await shutdown()
+        except Exception:
+            logger.exception("Restart shutdown step failed for user_id=%s", request.user_id)
+            self._mark_restart_failed()
+            return RestartDecision(allowed=False, reason="Failed to perform graceful shutdown.", reason_code="SHUTDOWN_FAILED")
+
+        return RestartDecision(allowed=True, reason="Restart initiated.", reason_code="RESTART_INITIATED")

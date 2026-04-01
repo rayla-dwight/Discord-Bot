@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, Mock
 
 import discord
 import pytest
+from discord.ext import commands
 
 from bot import main
 from bot.services.restart_service import RestartService
@@ -87,6 +88,74 @@ def test_on_ready_skips_when_no_status_channel() -> None:
     asyncio.run(bot.on_ready())
 
     status_service.report_online.assert_not_called()
+
+
+def test_on_app_command_error_uses_interaction_response_when_not_done() -> None:
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=StatusService(),
+        status_channel_id=None,
+        command_guild_id=None,
+        shutdown_grace_seconds=15,
+    )
+    response = SimpleNamespace(is_done=lambda: False, send_message=AsyncMock())
+    interaction = SimpleNamespace(
+        id=777,
+        command=SimpleNamespace(qualified_name="ping"),
+        user=SimpleNamespace(id=1),
+        guild=SimpleNamespace(id=2),
+        response=response,
+        followup=SimpleNamespace(send=AsyncMock()),
+    )
+
+    asyncio.run(bot.on_app_command_error(interaction, RuntimeError("boom")))
+
+    response.send_message.assert_awaited_once()
+    interaction.followup.send.assert_not_called()
+
+
+def test_on_app_command_error_uses_followup_when_response_done() -> None:
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=StatusService(),
+        status_channel_id=None,
+        command_guild_id=None,
+        shutdown_grace_seconds=15,
+    )
+    response = SimpleNamespace(is_done=lambda: True, send_message=AsyncMock())
+    interaction = SimpleNamespace(
+        id=888,
+        command=SimpleNamespace(qualified_name="restart"),
+        user=SimpleNamespace(id=1),
+        guild=SimpleNamespace(id=2),
+        response=response,
+        followup=SimpleNamespace(send=AsyncMock()),
+    )
+
+    asyncio.run(bot.on_app_command_error(interaction, RuntimeError("boom")))
+
+    interaction.followup.send.assert_awaited_once()
+    response.send_message.assert_not_called()
+
+
+def test_close_reports_shutdown_complete_when_status_channel_present(monkeypatch: pytest.MonkeyPatch) -> None:
+    status_service = SimpleNamespace(report_shutdown_complete=AsyncMock())
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=status_service,
+        status_channel_id=99,
+        command_guild_id=None,
+        shutdown_grace_seconds=15,
+    )
+    channel = object()
+    bot.get_channel = lambda _id: channel
+    close_mock = AsyncMock()
+    monkeypatch.setattr(commands.Bot, "close", close_mock)
+
+    asyncio.run(bot.close())
+
+    status_service.report_shutdown_complete.assert_awaited_once_with(channel)
+    close_mock.assert_awaited_once()
 
 
 def test_run_skips_discord_connection_in_codex_mode(monkeypatch: pytest.MonkeyPatch) -> None:
