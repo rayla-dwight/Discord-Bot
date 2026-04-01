@@ -32,6 +32,8 @@ class AdoptionBot(commands.Bot):
         self.command_guild_id = command_guild_id
         self.shutdown_grace_seconds = shutdown_grace_seconds
         self._commands_synced = False
+        self._shutdown_status_reported = False
+        self.tree.on_error = self.on_app_command_error
 
     def _command_scope_guild(self) -> discord.Object | None:
         if self.command_guild_id is None:
@@ -71,6 +73,44 @@ class AdoptionBot(commands.Bot):
             logger.warning("STATUS_CHANNEL_ID=%s not found in cache.", self.status_channel_id)
             return
         await self.status_service.report_online(channel)
+
+    async def on_app_command_error(
+        self,
+        interaction: discord.Interaction,
+        error: discord.app_commands.AppCommandError,
+    ) -> None:
+        correlation_id = getattr(interaction, "id", None)
+        command_name = getattr(getattr(interaction, "command", None), "qualified_name", "<unknown>")
+
+        logger.exception(
+            "Unhandled app command error. correlation_id=%s command=%s user_id=%s guild_id=%s",
+            correlation_id,
+            command_name,
+            getattr(interaction.user, "id", None),
+            getattr(interaction.guild, "id", None),
+            exc_info=error,
+        )
+
+        message = (
+            "Something went wrong while processing that command. "
+            f"If this keeps happening, contact staff with correlation ID `{correlation_id}`."
+        )
+
+        if interaction.response.is_done():
+            await interaction.followup.send(message, ephemeral=True)
+            return
+        await interaction.response.send_message(message, ephemeral=True)
+
+    async def close(self) -> None:
+        if not self._shutdown_status_reported and self.status_channel_id is not None:
+            channel = self.get_channel(self.status_channel_id)
+            if channel is not None:
+                try:
+                    await self.status_service.report_shutdown_complete(channel)
+                    self._shutdown_status_reported = True
+                except Exception:
+                    logger.warning("Failed to report shutdown completion status.", exc_info=True)
+        await super().close()
 
 
 def run() -> None:

@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from bot.utils.config import ConfigError, load_settings, save_runtime_overrides
+from bot.utils.config import ConfigError, load_settings, save_runtime_overrides, validate_override_value
 
 
 def test_load_settings_requires_token(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -66,3 +66,9 @@ def test_load_settings_rejects_invalid_override_file(monkeypatch: pytest.MonkeyP
 
     with pytest.raises(ConfigError):
         load_settings()
+
+
+def test_validate_override_value_exposes_reason_code_for_invalid_int() -> None:
+    with pytest.raises(ConfigError) as exc:
+        validate_override_value("STATUS_CHANNEL_ID", "abc")
+    assert exc.value.reason_code == "INVALID_INT_VALUE"

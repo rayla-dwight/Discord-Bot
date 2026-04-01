@@ -37,6 +37,10 @@ class Settings:
 class ConfigError(ValueError):
     """Raised when required configuration is invalid."""
 
+    def __init__(self, message: str, *, reason_code: str = "CONFIG_INVALID") -> None:
+        super().__init__(message)
+        self.reason_code = reason_code
+
 
 def _parse_csv_int_set(raw: str | None) -> set[int]:
     if not raw:
@@ -50,7 +54,7 @@ def _parse_csv_int_set(raw: str | None) -> set[int]:
         try:
             values.add(int(piece))
         except ValueError as exc:
-            raise ConfigError(f"Invalid integer value: {piece}") from exc
+            raise ConfigError(f"Invalid integer value: {piece}", reason_code="INVALID_INT_SET") from exc
     return values
 
 
@@ -99,18 +103,18 @@ def get_effective_config_values() -> dict[str, str | None]:
 
 def validate_override_value(key: str, raw_value: str) -> None:
     if key not in OVERRIDEABLE_ENV_VARS:
-        raise ConfigError(f"Unknown override key: {key}")
+        raise ConfigError(f"Unknown override key: {key}", reason_code="UNKNOWN_OVERRIDE_KEY")
 
     if key == "DISCORD_BOT_TOKEN":
         if not raw_value.strip():
-            raise ConfigError("DISCORD_BOT_TOKEN cannot be empty")
+            raise ConfigError("DISCORD_BOT_TOKEN cannot be empty", reason_code="EMPTY_TOKEN")
         return
 
     if key in {"STATUS_CHANNEL_ID", "COMMAND_GUILD_ID", "SHUTDOWN_GRACE_SECONDS"}:
         try:
             int(raw_value)
         except ValueError as exc:
-            raise ConfigError(f"{key} must be an integer") from exc
+            raise ConfigError(f"{key} must be an integer", reason_code="INVALID_INT_VALUE") from exc
         return
 
     if key in {"RESTART_ADMIN_USER_IDS", "RESTART_ADMIN_ROLE_IDS"}:

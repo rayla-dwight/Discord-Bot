@@ -20,6 +20,10 @@ def make_forbidden(message: str = "forbidden") -> discord.Forbidden:
     return discord.Forbidden(response=DummyResponse(403), message=message)
 
 
+def make_http_error(status: int = 500, message: str = "http error") -> discord.HTTPException:
+    return discord.HTTPException(response=DummyResponse(status), message=message)
+
+
 class FakeMessage:
     def __init__(self, message_id: int, content: str = "") -> None:
         self.id = message_id
@@ -38,6 +42,7 @@ class FakeChannel:
         self.next_id = 100
         self.sent_contents: list[str] = []
         self.raise_on_send: Exception | None = None
+        self.send_failures: list[Exception] = []
 
     async def fetch_message(self, message_id: int) -> FakeMessage:
         message = self.messages.get(message_id)
@@ -46,6 +51,8 @@ class FakeChannel:
         return message
 
     async def send(self, content: str, **_: object) -> FakeMessage:
+        if self.send_failures:
+            raise self.send_failures.pop(0)
         if self.raise_on_send is not None:
             raise self.raise_on_send
         message = FakeMessage(self.next_id, content=content)
@@ -113,3 +120,32 @@ def test_update_status_handles_invalid_stored_id(tmp_path) -> None:
     assert result is not None
     assert result.id == 100
     assert message_id_file.read_text(encoding="utf-8").strip() == "100"
+
+
+def test_update_status_retries_transient_http_errors_on_send(tmp_path) -> None:
+    message_id_file = tmp_path / "status_message_id.txt"
+    channel = FakeChannel()
+    channel.send_failures = [make_http_error(), make_http_error()]
+    service = StatusService(status_message_id_file=str(message_id_file), max_retries=2, retry_backoff_seconds=0)
+
+    result = asyncio.run(service.update_status(channel, "✅ Bot is online"))
+
+    assert result is not None
+    assert result.id == 100
+    assert channel.sent_contents == ["✅ Bot is online"]
+
+
+def test_update_status_returns_none_when_replacement_send_exhausts_retries(tmp_path) -> None:
+    message_id_file = tmp_path / "status_message_id.txt"
+    message_id_file.write_text("555\n", encoding="utf-8")
+
+    channel = FakeChannel()
+    existing = FakeMessage(555)
+    existing.raise_on_edit = make_not_found()
+    channel.messages[555] = existing
+    channel.raise_on_send = make_http_error()
+    service = StatusService(status_message_id_file=str(message_id_file), max_retries=1, retry_backoff_seconds=0)
+
+    result = asyncio.run(service.update_status(channel, "🔄 Bot is restarting…"))
+
+    assert result is None

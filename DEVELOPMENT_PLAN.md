@@ -4,7 +4,7 @@
 
 ## Current phase snapshot (as of 2026-04-01)
 
-- **Overall status:** Phase 1 foundation is functionally complete and tested.
+- **Overall status:** Phase 2 reliability/ops/governance/docs scope is complete.
 - **Commands live:** `/ping`, `/restart`, `/admin_setup`.
 - **Architecture state:** Cog/service/utils separation is in place and covered by tests.
 - **Operational state:** Restart flow supports supervisor-friendly exit and runtime config overrides.
@@ -54,19 +54,17 @@ Use statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 ### B. Command System
 
 1. **[DONE] `/ping` command boundary**
-2. **[TODO] Shared interaction/app-command error handler**
-3. **[IN_PROGRESS] Command audit logging pattern**
-   - Restart logs exist; standardization across all sensitive commands remains.
+2. **[DONE] Shared interaction/app-command error handler**
+3. **[DONE] Command audit logging pattern**
+   - Standardized audit events now cover `/restart` and `/admin_setup`.
 
 ### C. Status System
 
 1. **[DONE] Status schema/templates baseline**
    - Online / restarting / offline messaging primitives exist.
 2. **[DONE] `status_service.py` implemented**
-3. **[IN_PROGRESS] Lifecycle hooks wired**
-   - Startup online hook is complete.
-   - Explicit shutdown-complete reporting still needs integration.
-4. **[TODO] Retry/backoff for status channel failures**
+3. **[DONE] Lifecycle hooks wired**
+4. **[DONE] Retry/backoff for status channel failures**
 
 ### D. Restart System
 
@@ -76,10 +74,10 @@ Use statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 4. **[DONE] Graceful shutdown helper**
 5. **[DONE] `/restart` cog thin-controller behavior**
 6. **[DONE] Restart in-progress guard**
-7. **[IN_PROGRESS] Restart audit trail hardening**
+7. **[DONE] Restart audit trail hardening**
 8. **[DONE] Supervisor interaction via dedicated restart exit code (`85`)**
-9. **[IN_PROGRESS] Restart failure-mode tests expansion**
-10. **[TODO] Operator runbook docs**
+9. **[DONE] Restart failure-mode tests expansion**
+10. **[DONE] Operator runbook docs**
 
 ---
 
@@ -87,24 +85,24 @@ Use statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 
 ### Priority 1 — Reliability + Ops
 
-1. Implement shared app-command error boundary with correlation-friendly logging.
-2. Add bounded retries for status send/edit operations with timeout budget.
-3. Integrate shutdown-complete status report in graceful lifecycle path.
-4. Expand restart failure-mode tests (status failures, close timeout, duplicate attempts under race).
+1. ✅ Implement shared app-command error boundary with correlation-friendly logging.
+2. ✅ Add bounded retries for status send/edit operations with timeout budget.
+3. ✅ Integrate shutdown-complete status report in graceful lifecycle path.
+4. ✅ Expand restart failure-mode tests (status failures, close timeout, duplicate attempts under race).
 
 ### Priority 2 — Governance + Audit
 
-5. Standardize structured audit events for all admin commands (`/restart`, `/admin_setup`).
-6. Add explicit reason codes for authorization failures and config override validation failures.
+5. ✅ Standardize structured audit events for all admin commands (`/restart`, `/admin_setup`).
+6. ✅ Add explicit reason codes for authorization failures and config override validation failures.
 
 ### Priority 3 — Documentation + Runbooks
 
-7. Create `docs/operations.md` with production checklist:
+7. ✅ Create `docs/operations.md` with production checklist:
    - deploy,
    - restart verification,
    - rollback runtime overrides,
    - incident diagnostics.
-8. Create `docs/security.md` with threat model and permission policy notes.
+8. ✅ Create `docs/security.md` with threat model and permission policy notes.
 
 ### Priority 4 — Domain Features
 
