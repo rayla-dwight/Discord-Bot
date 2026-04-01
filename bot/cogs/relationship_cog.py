@@ -220,6 +220,125 @@ class RelationshipActionUserSelectView(discord.ui.View):
         self.add_item(RelationshipActionUserSelect(cog=cog, action=action))
 
 
+class AdminRelationshipGuidedFlowView(discord.ui.View):
+    def __init__(self) -> None:
+        super().__init__(timeout=240)
+        self.add_item(AdminRelationshipActionSelect())
+
+
+class AdminRelationshipActionSelect(discord.ui.Select):
+    def __init__(self) -> None:
+        options = [
+            discord.SelectOption(
+                label="Debug",
+                value="debug",
+                description="Inspect relationship rows for one user or request ID.",
+                emoji="🔎",
+            ),
+            discord.SelectOption(
+                label="Edit",
+                value="edit",
+                description="Update one relationship by ID (or initiator+target pair).",
+                emoji="🛠️",
+            ),
+            discord.SelectOption(
+                label="Reset User",
+                value="reset_user",
+                description="Delete all relationship history for a specific user.",
+                emoji="🧹",
+            ),
+            discord.SelectOption(
+                label="Type Upsert",
+                value="type_upsert",
+                description="Create or update a relationship type definition.",
+                emoji="🧩",
+            ),
+            discord.SelectOption(
+                label="Type Remove",
+                value="type_remove",
+                description="Delete a relationship type definition by key.",
+                emoji="🗑️",
+            ),
+            discord.SelectOption(
+                label="Type List",
+                value="type_list",
+                description="List all relationship type definitions.",
+                emoji="📚",
+            ),
+            discord.SelectOption(
+                label="Set Updates Channel",
+                value="set_updates_channel",
+                description="Pick where relationship update announcements are posted.",
+                emoji="📣",
+            ),
+            discord.SelectOption(
+                label="Set Dashboard Channel",
+                value="set_dashboard_channel",
+                description="Pick where the static relationship dashboard lives.",
+                emoji="📌",
+            ),
+        ]
+        super().__init__(
+            placeholder="Pick an admin workflow...",
+            min_values=1,
+            max_values=1,
+            options=options,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        selected = self.values[0]
+        guidance = {
+            "debug": (
+                "### Admin: debug\n"
+                "Use one of these patterns:\n"
+                "- `/admin_relationship action:debug user:@member`\n"
+                "- `/admin_relationship action:debug request_id:REL-000123`"
+            ),
+            "edit": (
+                "### Admin: edit\n"
+                "Target selection (required):\n"
+                "- `relationship_id`, OR\n"
+                "- both `initiator` + `target`.\n\n"
+                "Then include only fields you want to change:\n"
+                "- `subject`, `relationship_type`, `object_user`, `status`,\n"
+                "- `created_at`, `confirmed_at_mode`, `metadata_json`."
+            ),
+            "reset_user": (
+                "### Admin: reset_user\n"
+                "Required:\n"
+                "- `/admin_relationship action:reset_user user:@member`"
+            ),
+            "type_upsert": (
+                "### Admin: type_upsert\n"
+                "Required:\n"
+                "- `relationship_type`, `reverse_type`\n\n"
+                "Optional:\n"
+                "- `display_name`, `creatable`, `exclusive`, `allow_self`, `temporary`, `active`"
+            ),
+            "type_remove": (
+                "### Admin: type_remove\n"
+                "Required:\n"
+                "- `/admin_relationship action:type_remove relationship_type:<key>`"
+            ),
+            "type_list": (
+                "### Admin: type_list\n"
+                "No additional options needed:\n"
+                "- `/admin_relationship action:type_list`"
+            ),
+            "set_updates_channel": (
+                "### Admin: set_updates_channel\n"
+                "Required:\n"
+                "- `/admin_relationship action:set_updates_channel announcement_channel:#channel`"
+            ),
+            "set_dashboard_channel": (
+                "### Admin: set_dashboard_channel\n"
+                "Required:\n"
+                "- `/admin_relationship action:set_dashboard_channel announcement_channel:#channel`"
+            ),
+        }
+        await interaction.response.edit_message(content=guidance[selected], view=None)
+
+
 class RelationshipCog(commands.Cog):
     def __init__(
         self,
@@ -1084,9 +1203,9 @@ class RelationshipCog(commands.Cog):
         if action is None:
             await interaction.response.send_message(
                 "### Admin relationship hub\n"
-                "Use `action` to run tools: `debug`, `edit`, `reset_user`, `type_upsert`, "
-                "`type_remove`, `type_list`, `set_updates_channel`, `set_dashboard_channel`.",
+                "Choose a workflow below and I'll show only the parameters relevant to that action.",
                 ephemeral=True,
+                view=AdminRelationshipGuidedFlowView(),
             )
             return
 
