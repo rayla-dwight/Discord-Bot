@@ -114,6 +114,44 @@ class RelationshipRequestActionView(discord.ui.View):
         self.add_item(report_button)
 
 
+class RelationshipDashboardView(discord.ui.View):
+    def __init__(self) -> None:
+        super().__init__(timeout=None)
+
+        self.add_item(
+            discord.ui.Button(
+                label="Create / Start",
+                style=discord.ButtonStyle.success,
+                emoji="💞",
+                custom_id="relhub:create",
+            )
+        )
+        self.add_item(
+            discord.ui.Button(
+                label="End Relationship",
+                style=discord.ButtonStyle.danger,
+                emoji="💔",
+                custom_id="relhub:end",
+            )
+        )
+        self.add_item(
+            discord.ui.Button(
+                label="Respond to Request",
+                style=discord.ButtonStyle.primary,
+                emoji="📨",
+                custom_id="relhub:respond",
+            )
+        )
+        self.add_item(
+            discord.ui.Button(
+                label="View My Relationships",
+                style=discord.ButtonStyle.secondary,
+                emoji="📖",
+                custom_id="relhub:view",
+            )
+        )
+
+
 class RelationshipCog(commands.Cog):
     def __init__(
         self,
@@ -126,6 +164,10 @@ class RelationshipCog(commands.Cog):
         self.restart_service = restart_service
         self.relationship_requests_channel_id = getattr(bot, "relationship_requests_channel_id", None)
         self.relationship_updates_channel_id = getattr(bot, "relationship_updates_channel_id", None)
+        self.relationship_dashboard_channel_id = getattr(bot, "relationship_dashboard_channel_id", None)
+
+    async def cog_load(self) -> None:
+        self.bot.add_view(RelationshipDashboardView())
 
     @staticmethod
     def _format_timestamp(raw_timestamp: str | None) -> str:
@@ -205,6 +247,59 @@ class RelationshipCog(commands.Cog):
             return
         embed = discord.Embed(title=title, description=description, color=color)
         await channel.send(embed=embed)
+
+    async def _send_ephemeral_response(self, interaction: discord.Interaction, content: str) -> None:
+        if interaction.response.is_done():
+            await interaction.followup.send(content, ephemeral=True)
+            return
+        await interaction.response.send_message(content, ephemeral=True)
+
+    async def _send_dashboard_view(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_message(
+            embed=discord.Embed(
+                title="Relationship Dashboard",
+                description=(
+                    "Use the buttons below for quick relationship actions.\n"
+                    "The dashboard message is public, but every button reply is private (ephemeral)."
+                ),
+                color=discord.Color.blurple(),
+            ),
+            view=RelationshipDashboardView(),
+        )
+
+    @app_commands.command(name="relationship_dashboard", description="Post a persistent relationship dashboard.")
+    async def relationship_dashboard(self, interaction: discord.Interaction) -> None:
+        if interaction.guild is None:
+            await interaction.response.send_message("This command is only available in servers.", ephemeral=True)
+            return
+
+        if self.relationship_dashboard_channel_id is not None:
+            channel = interaction.guild.get_channel(self.relationship_dashboard_channel_id)
+            if channel is None:
+                await interaction.response.send_message(
+                    "Configured relationship dashboard channel was not found.",
+                    ephemeral=True,
+                )
+                return
+
+            await channel.send(
+                embed=discord.Embed(
+                    title="Relationship Dashboard",
+                    description=(
+                        "Use the buttons below for quick relationship actions.\n"
+                        "The dashboard message is public, but every button reply is private (ephemeral)."
+                    ),
+                    color=discord.Color.blurple(),
+                ),
+                view=RelationshipDashboardView(),
+            )
+            await interaction.response.send_message(
+                f"Relationship dashboard posted in {channel.mention}.",
+                ephemeral=True,
+            )
+            return
+
+        await self._send_dashboard_view(interaction)
 
     @app_commands.command(name="relationship", description="Relationship hub with guided actions.")
     @app_commands.describe(
@@ -429,6 +524,53 @@ class RelationshipCog(commands.Cog):
             return
 
         custom_id = str(interaction.data.get("custom_id", ""))
+
+        if custom_id.startswith("relhub:"):
+            action = custom_id.split(":", maxsplit=1)[1]
+
+            if action == "create":
+                await self._send_ephemeral_response(
+                    interaction,
+                    "Use `/relationship action:create user:@member relationship_type:<type>` to start a request.",
+                )
+                return
+
+            if action == "end":
+                await self._send_ephemeral_response(
+                    interaction,
+                    "Use `/relationship action:end user:@member` to end a relationship.",
+                )
+                return
+
+            if action == "respond":
+                await self._send_ephemeral_response(
+                    interaction,
+                    "Use `/relationship action:accept user:@member` or `/relationship action:reject user:@member`.",
+                )
+                return
+
+            if action == "view":
+                rows = self.relationship_service.list_relationships(
+                    user_id=interaction.user.id,
+                    status=None,
+                    relationship_type=None,
+                    direction="all",
+                )
+                if not rows:
+                    await self._send_ephemeral_response(interaction, "No relationships found.")
+                    return
+
+                preview_rows = rows[:20]
+                lines = [self._format_relationship_summary_line(row) for row in preview_rows]
+                await self._send_ephemeral_chunked(
+                    interaction,
+                    [f"### My relationships ({len(preview_rows)} of {len(rows)})", *lines],
+                )
+                return
+
+            await self._send_ephemeral_response(interaction, "Unsupported dashboard action.")
+            return
+
         parts = custom_id.split(":", maxsplit=3)
         if len(parts) != 4 or parts[0] != "relreq":
             return

@@ -27,6 +27,7 @@ class AdoptionBot(commands.Bot):
         relationship_service: RelationshipService,
         relationship_requests_channel_id: int | None,
         relationship_updates_channel_id: int | None = None,
+        relationship_dashboard_channel_id: int | None = None,
     ) -> None:
         intents = discord.Intents.default()
         super().__init__(command_prefix="!", intents=intents)
@@ -38,6 +39,7 @@ class AdoptionBot(commands.Bot):
         self.relationship_service = relationship_service
         self.relationship_requests_channel_id = relationship_requests_channel_id
         self.relationship_updates_channel_id = relationship_updates_channel_id
+        self.relationship_dashboard_channel_id = relationship_dashboard_channel_id
         self._commands_synced = False
         self._shutdown_status_reported = False
         self.tree.on_error = self.on_app_command_error
@@ -176,6 +178,7 @@ def create_bot(
         relationship_service=relationship_service,
         relationship_requests_channel_id=settings.relationship_requests_channel_id,
         relationship_updates_channel_id=settings.relationship_updates_channel_id,
+        relationship_dashboard_channel_id=settings.relationship_dashboard_channel_id,
     )
 
 

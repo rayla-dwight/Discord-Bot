@@ -14,6 +14,7 @@ Modular Discord bot foundation using **latest discord.py** conventions, targeted
    - Optional: `COMMAND_GUILD_ID` (for instant per-guild slash command registration in development)
    - Optional: `RELATIONSHIPS_DB_PATH` (SQLite path for relationship triple storage; default `relationships.sqlite3`)
    - Optional: `RELATIONSHIP_REQUESTS_CHANNEL_ID` (channel where interactive relationship request messages are posted)
+   - Optional: `RELATIONSHIP_DASHBOARD_CHANNEL_ID` (channel where `/relationship_dashboard` posts the static dashboard)
 4. Start bot:
    - `python -m bot.main`
 
@@ -68,6 +69,8 @@ Overrideable keys:
 - `SHUTDOWN_GRACE_SECONDS`
 - `RELATIONSHIPS_DB_PATH`
 - `RELATIONSHIP_REQUESTS_CHANNEL_ID`
+- `RELATIONSHIP_UPDATES_CHANNEL_ID`
+- `RELATIONSHIP_DASHBOARD_CHANNEL_ID`
 
 ## Legacy DB import prep (old schema -> new relationship graph)
 

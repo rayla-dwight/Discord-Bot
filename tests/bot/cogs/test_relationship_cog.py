@@ -4,6 +4,8 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import discord
+
 from bot.cogs.relationship_cog import RelationshipCog
 from bot.services.restart_service import RestartDecision
 
@@ -128,6 +130,54 @@ def test_relationship_without_action_shows_guided_flow() -> None:
     assert kwargs["ephemeral"] is True
     assert kwargs["view"] is not None
     assert "Choose a goal below" in interaction.response.send_message.await_args.args[0]
+
+
+def test_relationship_dashboard_posts_public_view() -> None:
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=SimpleNamespace(), restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+
+    asyncio.run(cog.relationship_dashboard.callback(cog, interaction))
+    kwargs = interaction.response.send_message.await_args.kwargs
+    assert kwargs["view"] is not None
+    assert kwargs["embed"].title == "Relationship Dashboard"
+
+
+def test_relationship_dashboard_posts_in_configured_channel() -> None:
+    send = AsyncMock()
+    dashboard_channel = SimpleNamespace(send=send, mention="#relationships")
+    guild = SimpleNamespace(get_channel=lambda _id: dashboard_channel)
+    bot = SimpleNamespace(relationship_dashboard_channel_id=999)
+    cog = RelationshipCog(bot=bot, relationship_service=SimpleNamespace(), restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=guild, user=SimpleNamespace(id=1))
+
+    asyncio.run(cog.relationship_dashboard.callback(cog, interaction))
+    assert send.await_count == 1
+    assert "posted in #relationships" in interaction.response.send_message.await_args.args[0]
+
+
+def test_dashboard_view_button_returns_ephemeral_summary() -> None:
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=100))
+    interaction.type = discord.InteractionType.component
+    interaction.data = {"custom_id": "relhub:view"}
+
+    rows = [
+        SimpleNamespace(
+            id=7,
+            subject_id=100,
+            object_id=200,
+            relationship_type="owns_pet",
+            status="accepted",
+            created_at="2026-02-01T00:00:00+00:00",
+            metadata={},
+        )
+    ]
+    service = SimpleNamespace(list_relationships=lambda **_kwargs: rows)
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
+
+    asyncio.run(cog.on_interaction(interaction))
+    message = interaction.response.send_message.await_args.args[0]
+    assert "My relationships" in message
+    assert "**#7**" in message
 
 
 def test_admin_debug_relationship_denied_when_not_admin() -> None:
