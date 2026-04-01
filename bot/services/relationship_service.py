@@ -269,6 +269,27 @@ class RelationshipService:
             conn.commit()
             return RelationshipDecision(True, "Relationship request updated.", "REQUEST_UPDATED", request_id=request_id)
 
+    def admin_reset_relationship_history_for_user(self, *, user_id: int) -> RelationshipDecision:
+        with self._connect() as conn:
+            rows_deleted = conn.execute(
+                "DELETE FROM relationships WHERE subject_id = ? OR object_id = ?",
+                (user_id, user_id),
+            ).rowcount
+            conn.commit()
+
+        if rows_deleted <= 0:
+            return RelationshipDecision(
+                True,
+                "No relationship history was found for that user.",
+                "NO_HISTORY_FOUND",
+            )
+
+        return RelationshipDecision(
+            True,
+            f"Deleted {rows_deleted} relationship rows for the selected user.",
+            "HISTORY_RESET",
+        )
+
     def _finalize_request(self, *, request_id: str, confirmer_id: int, decision: RelationshipStatus) -> RelationshipDecision:
         with self._connect() as conn:
             rows = self._find_by_request_id(conn, request_id)
