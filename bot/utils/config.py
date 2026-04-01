@@ -16,6 +16,7 @@ OVERRIDEABLE_ENV_VARS = {
     "RESTART_ADMIN_ROLE_IDS",
     "LOG_LEVEL",
     "SHUTDOWN_GRACE_SECONDS",
+    "RELATIONSHIPS_DB_PATH",
 }
 
 
@@ -32,6 +33,7 @@ class Settings:
     restart_admin_role_ids: set[int]
     log_level: str = "INFO"
     shutdown_grace_seconds: int = 15
+    relationships_db_path: str = "relationships.sqlite3"
 
 
 class ConfigError(ValueError):
@@ -121,6 +123,11 @@ def validate_override_value(key: str, raw_value: str) -> None:
         _parse_csv_int_set(raw_value)
         return
 
+    if key == "RELATIONSHIPS_DB_PATH":
+        if not raw_value.strip():
+            raise ConfigError("RELATIONSHIPS_DB_PATH cannot be empty", reason_code="EMPTY_DB_PATH")
+        return
+
 
 def settings_to_overrides(settings: Settings) -> dict[str, str]:
     return {
@@ -131,6 +138,7 @@ def settings_to_overrides(settings: Settings) -> dict[str, str]:
         "RESTART_ADMIN_ROLE_IDS": ",".join(str(v) for v in sorted(settings.restart_admin_role_ids)),
         "LOG_LEVEL": settings.log_level,
         "SHUTDOWN_GRACE_SECONDS": str(settings.shutdown_grace_seconds),
+        "RELATIONSHIPS_DB_PATH": settings.relationships_db_path,
     }
 
 
@@ -176,8 +184,10 @@ def load_settings() -> Settings:
 
     log_level = config_values.get("LOG_LEVEL") or "INFO"
     shutdown_grace_seconds_raw = config_values.get("SHUTDOWN_GRACE_SECONDS") or "15"
+    relationships_db_path = config_values.get("RELATIONSHIPS_DB_PATH") or "relationships.sqlite3"
     logger.info("LOG_LEVEL raw value: %s", log_level)
     logger.info("SHUTDOWN_GRACE_SECONDS raw value: %s", shutdown_grace_seconds_raw)
+    logger.info("RELATIONSHIPS_DB_PATH raw value: %s", relationships_db_path)
 
     try:
         shutdown_grace_seconds = int(shutdown_grace_seconds_raw)
@@ -193,4 +203,5 @@ def load_settings() -> Settings:
         restart_admin_role_ids=_parse_csv_int_set(restart_admin_role_ids_raw),
         log_level=log_level,
         shutdown_grace_seconds=shutdown_grace_seconds,
+        relationships_db_path=relationships_db_path,
     )

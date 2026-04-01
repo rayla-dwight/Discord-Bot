@@ -6,6 +6,7 @@ import discord
 from discord.ext import commands
 
 from bot.services.status_service import StatusService
+from bot.services.relationship_service import RelationshipService
 from bot.services.restart_service import RestartService
 from bot.utils.config import ConfigError, Settings, is_test_mode, load_settings
 from bot.utils.logger import configure_logging
@@ -23,6 +24,7 @@ class AdoptionBot(commands.Bot):
         status_channel_id: int | None,
         command_guild_id: int | None,
         shutdown_grace_seconds: int,
+        relationship_service: RelationshipService,
     ) -> None:
         intents = discord.Intents.default()
         super().__init__(command_prefix="!", intents=intents)
@@ -31,6 +33,7 @@ class AdoptionBot(commands.Bot):
         self.status_channel_id = status_channel_id
         self.command_guild_id = command_guild_id
         self.shutdown_grace_seconds = shutdown_grace_seconds
+        self.relationship_service = relationship_service
         self._commands_synced = False
         self._shutdown_status_reported = False
         self.tree.on_error = self.on_app_command_error
@@ -48,6 +51,7 @@ class AdoptionBot(commands.Bot):
         await self.load_extension("bot.cogs.ping_cog")
         await self.load_extension("bot.cogs.restart_cog")
         await self.load_extension("bot.cogs.admin_setup_cog")
+        await self.load_extension("bot.cogs.relationship_cog")
 
         if self._commands_synced:
             logger.info("Slash commands already synced; skipping duplicate sync.")
@@ -125,7 +129,13 @@ def run() -> None:
         allowed_users=settings.restart_admin_user_ids,
         allowed_roles=settings.restart_admin_role_ids,
     )
-    bot = create_bot(settings=settings, restart_service=restart_service, status_service=StatusService())
+    relationship_service = RelationshipService(db_path=settings.relationships_db_path)
+    bot = create_bot(
+        settings=settings,
+        restart_service=restart_service,
+        status_service=StatusService(),
+        relationship_service=relationship_service,
+    )
     if is_test_mode():
         logger.info("CODEX=TRUE detected; running in simulation mode. Discord API connection is disabled.")
         return
@@ -144,6 +154,7 @@ def create_bot(
     settings: Settings,
     restart_service: RestartService,
     status_service: StatusService,
+    relationship_service: RelationshipService,
 ) -> AdoptionBot:
     return AdoptionBot(
         restart_service=restart_service,
@@ -151,6 +162,7 @@ def create_bot(
         status_channel_id=settings.status_channel_id,
         command_guild_id=settings.command_guild_id,
         shutdown_grace_seconds=settings.shutdown_grace_seconds,
+        relationship_service=relationship_service,
     )
 
 

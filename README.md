@@ -12,6 +12,7 @@ Modular Discord bot foundation using **latest discord.py** conventions, targeted
    - `RESTART_ADMIN_USER_IDS`
    - `RESTART_ADMIN_ROLE_IDS`
    - Optional: `COMMAND_GUILD_ID` (for instant per-guild slash command registration in development)
+- Optional: `RELATIONSHIPS_DB_PATH` (SQLite path for relationship triple storage; default `relationships.sqlite3`)
 4. Start bot:
    - `python -m bot.main`
 
@@ -32,6 +33,8 @@ Modular Discord bot foundation using **latest discord.py** conventions, targeted
 - Typed config loader + runtime override validation.
 - Structured logging to stream + local file.
 - Unit test suite with coverage gate (currently passing at 80%+ requirement).
+- Graph/triple relationship system (Phase 3) with directional edges, reverse-edge pairing, and pending/accepted/rejected lifecycle.
+- Relationship commands: `/relationship_create`, `/relationship_accept`, `/relationship_reject`, `/relationship_view`, and `/admin_debug_relationship`.
 
 ## Slash command registration mode
 

@@ -4,9 +4,10 @@ from unittest.mock import AsyncMock
 
 import discord
 
-from bot.cogs import admin_setup_cog, ping_cog, restart_cog
+from bot.cogs import admin_setup_cog, ping_cog, relationship_cog, restart_cog
 from bot.services.restart_service import RestartService
 from bot.services.status_service import StatusService
+from bot.services.relationship_service import RelationshipService
 
 
 def test_cog_setup_registers_to_specific_guild_when_command_guild_id_is_set() -> None:
@@ -15,13 +16,15 @@ def test_cog_setup_registers_to_specific_guild_when_command_guild_id_is_set() ->
         add_cog=AsyncMock(),
         restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
         status_service=StatusService(),
+        relationship_service=RelationshipService(db_path=":memory:"),
     )
 
     asyncio.run(ping_cog.setup(bot))
     asyncio.run(restart_cog.setup(bot))
     asyncio.run(admin_setup_cog.setup(bot))
+    asyncio.run(relationship_cog.setup(bot))
 
-    assert bot.add_cog.await_count == 3
+    assert bot.add_cog.await_count == 4
     for call in bot.add_cog.await_args_list:
         guild = call.kwargs.get("guild")
         assert isinstance(guild, discord.Object)
@@ -34,12 +37,14 @@ def test_cog_setup_registers_globally_when_command_guild_id_not_set() -> None:
         add_cog=AsyncMock(),
         restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
         status_service=StatusService(),
+        relationship_service=RelationshipService(db_path=":memory:"),
     )
 
     asyncio.run(ping_cog.setup(bot))
     asyncio.run(restart_cog.setup(bot))
     asyncio.run(admin_setup_cog.setup(bot))
+    asyncio.run(relationship_cog.setup(bot))
 
-    assert bot.add_cog.await_count == 3
+    assert bot.add_cog.await_count == 4
     for call in bot.add_cog.await_args_list:
         assert "guild" not in call.kwargs

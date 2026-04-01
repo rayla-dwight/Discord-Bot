@@ -72,3 +72,9 @@ def test_validate_override_value_exposes_reason_code_for_invalid_int() -> None:
     with pytest.raises(ConfigError) as exc:
         validate_override_value("STATUS_CHANNEL_ID", "abc")
     assert exc.value.reason_code == "INVALID_INT_VALUE"
+
+
+def test_validate_override_value_rejects_empty_relationship_db_path() -> None:
+    with pytest.raises(ConfigError) as exc:
+        validate_override_value("RELATIONSHIPS_DB_PATH", "")
+    assert exc.value.reason_code == "EMPTY_DB_PATH"
