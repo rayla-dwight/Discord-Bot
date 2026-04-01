@@ -154,6 +154,121 @@ class RelationshipService:
     def reject_request(self, *, request_id: str, confirmer_id: int) -> RelationshipDecision:
         return self._finalize_request(request_id=request_id, confirmer_id=confirmer_id, decision="rejected")
 
+    def accept_request_for_users(self, *, initiator_id: int, target_id: int) -> RelationshipDecision:
+        return self._finalize_request_for_users(initiator_id=initiator_id, target_id=target_id, decision="accepted")
+
+    def reject_request_for_users(self, *, initiator_id: int, target_id: int) -> RelationshipDecision:
+        return self._finalize_request_for_users(initiator_id=initiator_id, target_id=target_id, decision="rejected")
+
+    def cancel_request_for_users(self, *, initiator_id: int, target_id: int) -> RelationshipDecision:
+        with self._connect() as conn:
+            pairs = self._find_pending_pairs_for_users(conn, initiator_id=initiator_id, target_id=target_id)
+            if not pairs:
+                return RelationshipDecision(False, "No pending outgoing request found for that user.", "PENDING_REQUEST_NOT_FOUND")
+            if len(pairs) > 1:
+                return RelationshipDecision(
+                    False,
+                    "Multiple pending requests found for that user. Use request ID to disambiguate.",
+                    "MULTIPLE_PENDING_REQUESTS",
+                )
+
+            request_id, rows = pairs[0]
+            conn.execute("BEGIN")
+            conn.execute(
+                "UPDATE relationships SET status='rejected', confirmed_at=NULL WHERE id IN (?, ?)",
+                (rows[0]["id"], rows[1]["id"]),
+            )
+            conn.commit()
+            return RelationshipDecision(True, "Relationship request cancelled.", "REQUEST_CANCELLED", request_id=request_id)
+
+    def admin_update_request(
+        self,
+        *,
+        request_id: str,
+        subject_id: int | None = None,
+        relationship_type: str | None = None,
+        object_id: int | None = None,
+        status: RelationshipStatus | None = None,
+        created_at: str | None = None,
+        confirmed_at: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> RelationshipDecision:
+        with self._connect() as conn:
+            rows = self._find_by_request_id(conn, request_id)
+            if len(rows) != 2:
+                return RelationshipDecision(False, "Relationship pair could not be found.", "PAIR_NOT_FOUND")
+
+            initiator_id = self._metadata_from_row(rows[0]).get("initiator_id")
+            ordered_rows = sorted(rows, key=lambda row: 0 if row["subject_id"] == initiator_id else 1)
+            forward_row = ordered_rows[0]
+            reverse_row = ordered_rows[1]
+
+            new_subject_id = int(subject_id if subject_id is not None else forward_row["subject_id"])
+            new_object_id = int(object_id if object_id is not None else forward_row["object_id"])
+            new_relationship_type = str(relationship_type or forward_row["relationship_type"])
+            rel_def = RELATIONSHIP_TYPES.get(new_relationship_type)
+            if rel_def is None:
+                return RelationshipDecision(False, "Unknown relationship type.", "UNKNOWN_RELATIONSHIP_TYPE")
+            if not rel_def.creatable:
+                return RelationshipDecision(False, "This relationship direction is not creatable.", "INVALID_DIRECTION")
+
+            new_status = status or forward_row["status"]
+            if new_status not in {"pending", "accepted", "rejected"}:
+                return RelationshipDecision(False, "Unknown status.", "UNKNOWN_STATUS")
+
+            new_created_at = created_at if created_at is not None else str(forward_row["created_at"])
+            if confirmed_at is not None:
+                new_confirmed_at = confirmed_at or None
+            elif new_status == "accepted":
+                new_confirmed_at = str(forward_row["confirmed_at"] or _utc_now_iso())
+            else:
+                new_confirmed_at = None
+
+            base_metadata = self._metadata_from_row(forward_row)
+            if metadata is not None:
+                base_metadata = metadata
+            base_metadata["request_id"] = request_id
+            base_metadata["initiator_id"] = new_subject_id
+            serialized_metadata = json.dumps(base_metadata, sort_keys=True)
+
+            conn.execute("BEGIN")
+            conn.execute(
+                """
+                UPDATE relationships
+                SET subject_id=?, relationship_type=?, object_id=?, status=?, created_at=?, confirmed_at=?, metadata=?
+                WHERE id=?
+                """,
+                (
+                    new_subject_id,
+                    new_relationship_type,
+                    new_object_id,
+                    new_status,
+                    new_created_at,
+                    new_confirmed_at,
+                    serialized_metadata,
+                    forward_row["id"],
+                ),
+            )
+            conn.execute(
+                """
+                UPDATE relationships
+                SET subject_id=?, relationship_type=?, object_id=?, status=?, created_at=?, confirmed_at=?, metadata=?
+                WHERE id=?
+                """,
+                (
+                    new_object_id,
+                    rel_def.reverse_type,
+                    new_subject_id,
+                    new_status,
+                    new_created_at,
+                    new_confirmed_at,
+                    serialized_metadata,
+                    reverse_row["id"],
+                ),
+            )
+            conn.commit()
+            return RelationshipDecision(True, "Relationship request updated.", "REQUEST_UPDATED", request_id=request_id)
+
     def _finalize_request(self, *, request_id: str, confirmer_id: int, decision: RelationshipStatus) -> RelationshipDecision:
         with self._connect() as conn:
             rows = self._find_by_request_id(conn, request_id)
@@ -177,6 +292,27 @@ class RelationshipService:
             )
             conn.commit()
             return RelationshipDecision(True, f"Relationship {decision}.", "REQUEST_FINALIZED", request_id=request_id)
+
+    def _finalize_request_for_users(
+        self,
+        *,
+        initiator_id: int,
+        target_id: int,
+        decision: RelationshipStatus,
+    ) -> RelationshipDecision:
+        with self._connect() as conn:
+            pairs = self._find_pending_pairs_for_users(conn, initiator_id=initiator_id, target_id=target_id)
+            if not pairs:
+                return RelationshipDecision(False, "No pending request found for that user.", "PENDING_REQUEST_NOT_FOUND")
+            if len(pairs) > 1:
+                return RelationshipDecision(
+                    False,
+                    "Multiple pending requests found for that user. Use request ID to disambiguate.",
+                    "MULTIPLE_PENDING_REQUESTS",
+                )
+
+            request_id, _rows = pairs[0]
+            return self._finalize_request(request_id=request_id, confirmer_id=target_id, decision=decision)
 
     def list_relationships(
         self,
@@ -289,6 +425,44 @@ class RelationshipService:
             "SELECT * FROM relationships WHERE metadata LIKE ? ORDER BY id ASC",
             (f'%"request_id": "{request_id}"%',),
         ).fetchall()
+
+    def _find_pending_pairs_for_users(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        initiator_id: int,
+        target_id: int,
+    ) -> list[tuple[str, list[sqlite3.Row]]]:
+        rows = conn.execute(
+            """
+            SELECT * FROM relationships
+            WHERE status = 'pending'
+              AND (
+                (subject_id = ? AND object_id = ?)
+                OR
+                (subject_id = ? AND object_id = ?)
+              )
+            ORDER BY created_at DESC, id DESC
+            """,
+            (initiator_id, target_id, target_id, initiator_id),
+        ).fetchall()
+
+        by_request_id: dict[str, list[sqlite3.Row]] = {}
+        for row in rows:
+            request_id = self._metadata_from_row(row).get("request_id")
+            if not isinstance(request_id, str) or not request_id:
+                continue
+            by_request_id.setdefault(request_id, []).append(row)
+
+        valid_pairs: list[tuple[str, list[sqlite3.Row]]] = []
+        for request_id, pair_rows in by_request_id.items():
+            if len(pair_rows) != 2:
+                continue
+            initiator = self._metadata_from_row(pair_rows[0]).get("initiator_id")
+            if initiator != initiator_id:
+                continue
+            valid_pairs.append((request_id, pair_rows))
+        return valid_pairs
 
     def _metadata_from_row(self, row: sqlite3.Row) -> dict[str, Any]:
         raw = row["metadata"]
