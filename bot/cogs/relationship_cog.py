@@ -79,7 +79,7 @@ class RelationshipCog(commands.Cog):
                 "channel_id": getattr(interaction.channel, "id", None),
             },
         )
-        if decision.ok and decision.request_id and self.relationship_requests_channel_id is not None:
+        if decision.allowed and decision.request_id and self.relationship_requests_channel_id is not None:
             await self._post_relationship_request_message(
                 interaction=interaction,
                 target=target,
@@ -149,14 +149,14 @@ class RelationshipCog(commands.Cog):
         if action == "accept":
             decision = self.relationship_service.accept_request(request_id=request_id, confirmer_id=interaction.user.id)
             await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
-            if decision.ok and interaction.message is not None:
+            if decision.allowed and interaction.message is not None:
                 await interaction.message.edit(view=None)
             return
 
         if action == "reject":
             decision = self.relationship_service.reject_request(request_id=request_id, confirmer_id=interaction.user.id)
             await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
-            if decision.ok and interaction.message is not None:
+            if decision.allowed and interaction.message is not None:
                 await interaction.message.edit(view=None)
             return
 

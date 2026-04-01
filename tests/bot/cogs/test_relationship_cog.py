@@ -31,7 +31,7 @@ def test_relationship_create_posts_request_message_when_channel_configured() -> 
     guild = SimpleNamespace(id=777, get_channel=lambda _id: request_channel)
     service = SimpleNamespace(
         create_request=lambda **_kwargs: SimpleNamespace(
-            ok=True,
+            allowed=True,
             reason="Relationship request created.",
             reason_code="REQUEST_CREATED",
             request_id="req-1",
