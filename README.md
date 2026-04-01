@@ -69,6 +69,39 @@ Overrideable keys:
 - `RELATIONSHIPS_DB_PATH`
 - `RELATIONSHIP_REQUESTS_CHANNEL_ID`
 
+## Legacy DB import prep (old schema -> new relationship graph)
+
+When importing from an old SQLite database, this bot only needs the legacy `adoption_relationships` table to reconstruct active owner/pet links.
+
+- Imported rows: active relationships (`end_time IS NULL` and status not in `ended/deleted/rejected`).
+- Skipped rows: ended/deleted/rejected history and duplicates already present in the new DB.
+- Output shape: each imported legacy row becomes a paired `owns_pet` + `owned_by` relationship in the new `relationships` table, both in `accepted` status with import metadata.
+
+### Field-level mapping (what we keep vs drop)
+
+From legacy `adoption_relationships`:
+
+| Legacy field | Keep? | New location / behavior |
+| --- | --- | --- |
+| `id` | ✅ keep (as metadata) | Stored as `metadata.legacy_relationship_id` on both new rows. |
+| `owner_id` | ✅ keep | Becomes `subject_id` on `owns_pet` row and `object_id` on reverse row. |
+| `pet_id` | ✅ keep | Becomes `object_id` on `owns_pet` row and `subject_id` on reverse row. |
+| `start_time` | ✅ keep | Converted from epoch to UTC ISO and used for `created_at`/`confirmed_at`. |
+| `end_time` | ✅ keep (filter only) | Used only to decide active vs historical; not written to new schema. |
+| `status` | ✅ keep (filter only) | Used only to skip `ended/deleted/rejected`; not written directly. |
+| `reminder_sent` | ❌ drop | Not used by the new relationship graph model. |
+
+From all other legacy tables in the old DB dump (`pending_history_edits`, `user_profiles`, `playroom_activity`, `gagged`, `binds`, `playroom_message_stats`, `certification_results`, `paw_points`, `paw_points_history`, `deleted_relationships`, `message_counts`, `invite_joins`, `kink_quiz_results`, `relationship_pairs`, `word_restrictions`, `word_restriction_settings`, `word_restriction_excluded_channels`):
+
+- ❌ **Dropped for this migration path** (not required by the new relationship graph import).
+- If any of this data is needed later, it should be migrated through dedicated feature-specific importers, not the relationship importer.
+
+Run the importer:
+
+```bash
+python -m bot.tools.import_legacy_relationships /path/to/legacy.sqlite3 --target-db /path/to/relationships.sqlite3
+```
+
 ## systemd deployment notes for `/restart`
 
 When `/restart` is used by an authorized admin, the bot performs a graceful shutdown and then exits with a dedicated non-zero code (`85`). This lets systemd relaunch the process even if your service uses `Restart=on-failure`.
