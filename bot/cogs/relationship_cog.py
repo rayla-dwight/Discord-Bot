@@ -287,6 +287,67 @@ class RelationshipCog(commands.Cog):
             f"  created: {created_at} · metadata: {metadata_fragment}"
         )
 
+    def _relationship_display_name(self, relationship_type: str) -> str:
+        formatter = getattr(self.relationship_service, "get_relationship_display_name", None)
+        if callable(formatter):
+            return str(formatter(relationship_type))
+        return relationship_type
+
+    def _reverse_relationship_display_name(self, relationship_type: str) -> str:
+        relationship_types = getattr(self.relationship_service, "relationship_types", {})
+        relation_type = relationship_types.get(relationship_type) if isinstance(relationship_types, dict) else None
+        reverse_type = getattr(relation_type, "reverse_type", None)
+        if reverse_type is None:
+            return relationship_type
+        return self._relationship_display_name(reverse_type)
+
+    def _format_relationship_card_line(self, *, row: object, perspective_user_id: int) -> str:
+        if row.subject_id == perspective_user_id:
+            partner_id = row.object_id
+            relationship_label = self._relationship_display_name(str(row.relationship_type))
+            direction_emoji = "➡️"
+        else:
+            partner_id = row.subject_id
+            relationship_label = self._reverse_relationship_display_name(str(row.relationship_type))
+            direction_emoji = "⬅️"
+
+        created_at = self._format_timestamp(getattr(row, "created_at", None))
+        return (
+            f"{direction_emoji} <@{partner_id}> · **{relationship_label}** · "
+            f"`{row.status}` · {created_at}"
+        )
+
+    def _build_relationship_view_lines(
+        self, *, rows: list[object], perspective_user_id: int, title: str, max_rows: int = 20
+    ) -> list[str]:
+        preview_rows = rows[:max_rows]
+        lines = [f"### {title}", f"Showing {len(preview_rows)} of {len(rows)} relationship records."]
+        grouped_rows = {
+            "accepted": [row for row in preview_rows if getattr(row, "status", None) == "accepted"],
+            "pending": [row for row in preview_rows if getattr(row, "status", None) == "pending"],
+            "other": [row for row in preview_rows if getattr(row, "status", None) not in {"accepted", "pending"}],
+        }
+
+        if grouped_rows["accepted"]:
+            lines.append("\n**Active relationships**")
+            lines.extend(
+                self._format_relationship_card_line(row=row, perspective_user_id=perspective_user_id)
+                for row in grouped_rows["accepted"]
+            )
+        if grouped_rows["pending"]:
+            lines.append("\n**Pending relationships**")
+            lines.extend(
+                self._format_relationship_card_line(row=row, perspective_user_id=perspective_user_id)
+                for row in grouped_rows["pending"]
+            )
+        if grouped_rows["other"]:
+            lines.append("\n**History**")
+            lines.extend(
+                self._format_relationship_card_line(row=row, perspective_user_id=perspective_user_id)
+                for row in grouped_rows["other"]
+            )
+        return lines
+
     async def _send_ephemeral_chunked(self, interaction: discord.Interaction, lines: list[str]) -> None:
         chunks = self._chunk_message_lines(lines)
         if not chunks:
@@ -545,7 +606,8 @@ class RelationshipCog(commands.Cog):
             return
 
         if action == "view":
-            target_id = (user or interaction.user).id
+            target_user = user or interaction.user
+            target_id = target_user.id
             rows = self.relationship_service.list_relationships(
                 user_id=target_id,
                 status=None,
@@ -556,10 +618,13 @@ class RelationshipCog(commands.Cog):
                 await interaction.response.send_message("No relationships found for that filter.", ephemeral=True)
                 return
 
-            preview_rows = rows[:20]
-            lines = [self._format_relationship_summary_line(row) for row in preview_rows]
-            title = f"### Relationship view ({len(preview_rows)} of {len(rows)})"
-            await self._send_ephemeral_chunked(interaction, [title, f"user={target_id}", *lines])
+            title = (
+                f"{target_user.display_name}'s relationships"
+                if hasattr(target_user, "display_name")
+                else f"Relationship view for <@{target_id}>"
+            )
+            lines = self._build_relationship_view_lines(rows=rows, perspective_user_id=target_id, title=title)
+            await self._send_ephemeral_chunked(interaction, lines)
             return
 
         await interaction.response.send_message("Unsupported action selected.", ephemeral=True)
