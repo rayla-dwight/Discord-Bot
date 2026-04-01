@@ -89,12 +89,13 @@ def test_relationship_view_includes_readable_details() -> None:
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=100))
 
     asyncio.run(cog.relationship.callback(cog, interaction, "view", None))
-    content = interaction.response.send_message.await_args.args[0]
-    assert "Relationship view for <@100>" in content
-    assert "Showing 1 of 1 relationship records." in content
-    assert "Active relationships" in content
-    assert "<@200>" in content
-    assert "owns_pet" in content
+    kwargs = interaction.response.send_message.await_args.kwargs
+    embed = kwargs["embed"]
+    assert "Relationship view for <@100> · Active relationships" == embed.title
+    assert "Showing active relationships 1–1 of 1." in embed.description
+    assert "<@200>" in embed.description
+    assert "owns_pet" in embed.description
+    assert kwargs["view"] is not None
 
 
 def test_admin_relationship_type_list_uses_readable_multiline_format() -> None:
@@ -180,10 +181,34 @@ def test_dashboard_view_button_returns_ephemeral_summary() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
 
     asyncio.run(cog.on_interaction(interaction))
-    message = interaction.response.send_message.await_args.args[0]
-    assert "Relationship view for <@100>" in message
-    assert "Active relationships" in message
-    assert "<@200>" in message
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert "Relationship view for <@100> · Active relationships" == embed.title
+    assert "<@200>" in embed.description
+    assert "Page 1/1" == embed.footer.text
+
+
+def test_relationship_view_uses_pagination_for_large_active_list() -> None:
+    rows = [
+        SimpleNamespace(
+            id=i,
+            subject_id=100,
+            relationship_type="owns_pet",
+            object_id=200 + i,
+            status="accepted",
+            created_at="2026-01-01T00:00:00+00:00",
+            metadata={},
+        )
+        for i in range(1, 10)
+    ]
+    service = SimpleNamespace(list_relationships=lambda **_kwargs: rows)
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=100))
+
+    asyncio.run(cog.relationship.callback(cog, interaction, "view", None))
+    kwargs = interaction.response.send_message.await_args.kwargs
+    embed = kwargs["embed"]
+    assert "Showing active relationships 1–8 of 9." in embed.description
+    assert "Page 1/2" == embed.footer.text
 
 
 def test_admin_debug_relationship_denied_when_not_admin() -> None:

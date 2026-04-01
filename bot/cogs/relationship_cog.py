@@ -15,6 +15,7 @@ from bot.utils.config import load_runtime_overrides, save_runtime_overrides
 
 logger = logging.getLogger(__name__)
 DASHBOARD_MARKER_TEXT = "relationship-dashboard-static-v1"
+RELATIONSHIP_VIEW_PAGE_SIZE = 8
 
 
 class RelationshipGuidedFlowView(discord.ui.View):
@@ -197,6 +198,81 @@ class RelationshipDashboardView(discord.ui.View):
                 custom_id="relhub:cancel_request",
             )
         )
+
+
+class RelationshipViewPagination(discord.ui.View):
+    def __init__(
+        self,
+        *,
+        cog: "RelationshipCog",
+        viewer_id: int,
+        rows: list[object],
+        perspective_user_id: int,
+        title: str,
+    ) -> None:
+        super().__init__(timeout=180)
+        self.cog = cog
+        self.viewer_id = viewer_id
+        self.rows = rows
+        self.perspective_user_id = perspective_user_id
+        self.title = title
+        self.page_index = 0
+        self.page_size = RELATIONSHIP_VIEW_PAGE_SIZE
+        self._sync_button_states()
+
+    @property
+    def total_pages(self) -> int:
+        return max(1, (len(self.rows) + self.page_size - 1) // self.page_size)
+
+    def _sync_button_states(self) -> None:
+        self.prev_page.disabled = self.page_index <= 0
+        self.next_page.disabled = self.page_index >= self.total_pages - 1
+
+    def build_embed_for_page(self) -> discord.Embed:
+        page_rows = self.cog._slice_relationship_page(rows=self.rows, page_index=self.page_index, page_size=self.page_size)
+        table_lines = self.cog._build_relationship_table_lines(
+            rows=page_rows,
+            perspective_user_id=self.perspective_user_id,
+            start_index=(self.page_index * self.page_size) + 1,
+        )
+
+        embed = discord.Embed(
+            title=self.title,
+            description="\n".join(
+                [
+                    f"Showing active relationships {((self.page_index * self.page_size) + 1)}–"
+                    f"{min((self.page_index + 1) * self.page_size, len(self.rows))} of {len(self.rows)}.",
+                    "```",
+                    *table_lines,
+                    "```",
+                ]
+            ),
+            color=discord.Color.blurple(),
+        )
+        embed.set_footer(text=f"Page {self.page_index + 1}/{self.total_pages}")
+        return embed
+
+    async def _ensure_owner(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id == self.viewer_id:
+            return True
+        await interaction.response.send_message("Only the command invoker can use these pagination buttons.", ephemeral=True)
+        return False
+
+    @discord.ui.button(label="Previous", style=discord.ButtonStyle.secondary)
+    async def prev_page(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        if not await self._ensure_owner(interaction):
+            return
+        self.page_index = max(0, self.page_index - 1)
+        self._sync_button_states()
+        await interaction.response.edit_message(embed=self.build_embed_for_page(), view=self)
+
+    @discord.ui.button(label="Next", style=discord.ButtonStyle.secondary)
+    async def next_page(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        if not await self._ensure_owner(interaction):
+            return
+        self.page_index = min(self.total_pages - 1, self.page_index + 1)
+        self._sync_button_states()
+        await interaction.response.edit_message(embed=self.build_embed_for_page(), view=self)
 
 
 class RelationshipActionUserSelect(discord.ui.UserSelect):
@@ -435,6 +511,37 @@ class RelationshipCog(commands.Cog):
             f"{direction_emoji} <@{partner_id}> · **{relationship_label}** · "
             f"`{row.status}` · {created_at}"
         )
+
+    @staticmethod
+    def _slice_relationship_page(*, rows: list[object], page_index: int, page_size: int) -> list[object]:
+        start = page_index * page_size
+        end = start + page_size
+        return rows[start:end]
+
+    def _build_relationship_table_lines(
+        self,
+        *,
+        rows: list[object],
+        perspective_user_id: int,
+        start_index: int,
+    ) -> list[str]:
+        header = f"{'#':<3} {'Partner':<18} {'Type':<16} {'Since':<10}"
+        separator = f"{'-' * 3} {'-' * 18} {'-' * 16} {'-' * 10}"
+        lines = [header, separator]
+
+        for index, row in enumerate(rows, start=start_index):
+            partner_id = row.object_id if row.subject_id == perspective_user_id else row.subject_id
+            relationship_type = (
+                self._relationship_display_name(str(row.relationship_type))
+                if row.subject_id == perspective_user_id
+                else self._reverse_relationship_display_name(str(row.relationship_type))
+            )
+            created_at = getattr(row, "created_at", None) or ""
+            since = str(created_at)[:10]
+            partner = f"<@{partner_id}>"
+            lines.append(f"{index:<3} {partner:<18} {relationship_type[:16]:<16} {since:<10}")
+
+        return lines
 
     def _build_relationship_view_lines(
         self, *, rows: list[object], perspective_user_id: int, title: str, max_rows: int = 20
@@ -737,13 +844,31 @@ class RelationshipCog(commands.Cog):
                 await interaction.response.send_message("No relationships found for that filter.", ephemeral=True)
                 return
 
+            all_active_rows = [row for row in rows if getattr(row, "status", None) == "accepted"]
             title = (
                 f"{target_user.display_name}'s relationships"
                 if hasattr(target_user, "display_name")
                 else f"Relationship view for <@{target_id}>"
             )
-            lines = self._build_relationship_view_lines(rows=rows, perspective_user_id=target_id, title=title)
-            await self._send_ephemeral_chunked(interaction, lines)
+            if not all_active_rows:
+                await interaction.response.send_message(
+                    f"### {title}\nNo active relationships found right now.",
+                    ephemeral=True,
+                )
+                return
+
+            pagination_view = RelationshipViewPagination(
+                cog=self,
+                viewer_id=interaction.user.id,
+                rows=all_active_rows,
+                perspective_user_id=target_id,
+                title=f"{title} · Active relationships",
+            )
+            await interaction.response.send_message(
+                embed=pagination_view.build_embed_for_page(),
+                view=pagination_view,
+                ephemeral=True,
+            )
             return
 
         await interaction.response.send_message("Unsupported action selected.", ephemeral=True)
