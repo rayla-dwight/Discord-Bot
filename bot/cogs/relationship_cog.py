@@ -449,6 +449,8 @@ class RelationshipCog(commands.Cog):
         creatable: bool = True,
         exclusive: bool = False,
         allow_self: bool = False,
+        temporary: bool = False,
+        active: bool = True,
     ) -> None:
         if not self._is_admin_user(interaction):
             await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
@@ -460,6 +462,7 @@ class RelationshipCog(commands.Cog):
             creatable=creatable,
             exclusive=exclusive,
             allow_self=allow_self,
+            attributes={"temporary": temporary, "active": active},
         )
         await interaction.response.send_message(
             f"{decision.reason} (code: {decision.reason_code})",
@@ -491,7 +494,7 @@ class RelationshipCog(commands.Cog):
             await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
             return
         lines = [
-            f"`{relationship_type}` -> reverse=`{rel.reverse_type}`, creatable={rel.creatable}, display={rel.display_name or relationship_type}"
+            f"`{relationship_type}` -> reverse=`{rel.reverse_type}`, creatable={rel.creatable}, display={rel.display_name or relationship_type}, attributes={rel.attributes or {}}"
             for relationship_type, rel in self.relationship_service.list_relationship_types()
         ]
         await interaction.response.send_message(
