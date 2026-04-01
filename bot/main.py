@@ -47,6 +47,9 @@ class AdoptionBot(commands.Bot):
 
     async def setup_hook(self) -> None:
         command_guild = self._command_scope_guild()
+        # Always clear globally-scoped app commands first to avoid stale duplicate entries
+        # when moving between global and guild-scoped command registration.
+        self.tree.clear_commands(guild=None)
         if command_guild is not None:
             self.tree.clear_commands(guild=command_guild)
 
