@@ -90,10 +90,11 @@ def test_relationship_view_includes_readable_details() -> None:
 
     asyncio.run(cog.relationship.callback(cog, interaction, "view", None))
     content = interaction.response.send_message.await_args.args[0]
-    assert "Relationship view (1 of 1)" in content
-    assert "request_id=REL-000042" in content
-    assert "user=100" in content
-    assert "metadata: request_id=REL-000042, source=slash" in content
+    assert "Relationship view for <@100>" in content
+    assert "Showing 1 of 1 relationship records." in content
+    assert "Active relationships" in content
+    assert "<@200>" in content
+    assert "owns_pet" in content
 
 
 def test_admin_relationship_type_list_uses_readable_multiline_format() -> None:
@@ -180,8 +181,9 @@ def test_dashboard_view_button_returns_ephemeral_summary() -> None:
 
     asyncio.run(cog.on_interaction(interaction))
     message = interaction.response.send_message.await_args.args[0]
-    assert "My relationships" in message
-    assert "**#7**" in message
+    assert "Relationship view for <@100>" in message
+    assert "Active relationships" in message
+    assert "<@200>" in message
 
 
 def test_admin_debug_relationship_denied_when_not_admin() -> None:
