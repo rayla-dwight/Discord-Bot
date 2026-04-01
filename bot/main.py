@@ -51,6 +51,9 @@ class AdoptionBot(commands.Bot):
         # when moving between global and guild-scoped command registration.
         self.tree.clear_commands(guild=None)
         if command_guild is not None:
+            # Explicitly sync the now-empty global tree so stale global commands are removed
+            # from Discord when we operate in guild-scoped mode.
+            await self.tree.sync(guild=None)
             self.tree.clear_commands(guild=command_guild)
 
         await self.load_extension("bot.cogs.ping_cog")

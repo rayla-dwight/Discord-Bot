@@ -65,7 +65,8 @@ def test_setup_hook_loads_extensions_and_syncs_once(command_guild_id: int | None
     asyncio.run(bot.setup_hook())
 
     assert bot.load_extension.await_count == 8
-    assert bot.tree.sync.await_count == 1
+    expected_sync_calls = 1 if command_guild_id is None else 3
+    assert bot.tree.sync.await_count == expected_sync_calls
     if command_guild_id is None:
         assert bot.tree.clear_commands.call_count == 2
         for call in bot.tree.clear_commands.call_args_list:
@@ -77,6 +78,14 @@ def test_setup_hook_loads_extensions_and_syncs_once(command_guild_id: int | None
         assert first_call.kwargs == {"guild": None}
         assert isinstance(second_call.kwargs["guild"], discord.Object)
         assert second_call.kwargs["guild"].id == command_guild_id
+
+        first_sync_call = bot.tree.sync.call_args_list[0]
+        second_sync_call = bot.tree.sync.call_args_list[1]
+        third_sync_call = bot.tree.sync.call_args_list[2]
+        assert first_sync_call.kwargs == {"guild": None}
+        assert isinstance(second_sync_call.kwargs["guild"], discord.Object)
+        assert second_sync_call.kwargs["guild"].id == command_guild_id
+        assert third_sync_call.kwargs == {"guild": None}
 
 
 def test_on_ready_reports_online_when_channel_present() -> None:
