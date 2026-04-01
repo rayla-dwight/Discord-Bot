@@ -19,6 +19,7 @@ def test_load_settings_parses_valid_values(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("RESTART_ADMIN_ROLE_IDS", "7,8")
     monkeypatch.setenv("SHUTDOWN_GRACE_SECONDS", "20")
     monkeypatch.setenv("RELATIONSHIP_REQUESTS_CHANNEL_ID", "555")
+    monkeypatch.setenv("RELATIONSHIP_UPDATES_CHANNEL_ID", "777")
 
     settings = load_settings()
 
@@ -28,6 +29,7 @@ def test_load_settings_parses_valid_values(monkeypatch: pytest.MonkeyPatch) -> N
     assert settings.restart_admin_role_ids == {7, 8}
     assert settings.shutdown_grace_seconds == 20
     assert settings.relationship_requests_channel_id == 555
+    assert settings.relationship_updates_channel_id == 777
 
 
 def test_load_settings_rejects_invalid_shutdown(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -85,4 +87,10 @@ def test_validate_override_value_rejects_empty_relationship_db_path() -> None:
 def test_validate_override_value_rejects_invalid_relationship_requests_channel_id() -> None:
     with pytest.raises(ConfigError) as exc:
         validate_override_value("RELATIONSHIP_REQUESTS_CHANNEL_ID", "abc")
+    assert exc.value.reason_code == "INVALID_INT_VALUE"
+
+
+def test_validate_override_value_rejects_invalid_relationship_updates_channel_id() -> None:
+    with pytest.raises(ConfigError) as exc:
+        validate_override_value("RELATIONSHIP_UPDATES_CHANNEL_ID", "abc")
     assert exc.value.reason_code == "INVALID_INT_VALUE"

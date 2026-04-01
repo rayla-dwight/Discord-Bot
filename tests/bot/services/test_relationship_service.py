@@ -163,6 +163,21 @@ def test_end_relationship_for_users_can_disambiguate_by_relationship_type(tmp_pa
     assert ended.request_id == owns_pet.request_id
 
 
+def test_end_all_relationships_for_user_marks_all_active_as_rejected(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    a = service.create_request(subject_id=100, relationship_type="owns_pet", object_id=200)
+    b = service.create_request(subject_id=100, relationship_type="significant_other", object_id=300)
+    assert service.accept_request(request_id=a.request_id or "", confirmer_id=200).allowed is True
+    assert service.accept_request(request_id=b.request_id or "", confirmer_id=300).allowed is True
+
+    result = service.end_all_relationships_for_user(user_id=100)
+    assert result.ended_pairs == 2
+    rows_a = service.debug_relationships(request_id=a.request_id)
+    rows_b = service.debug_relationships(request_id=b.request_id)
+    assert {row.status for row in rows_a} == {"rejected"}
+    assert {row.status for row in rows_b} == {"rejected"}
+
+
 def test_admin_update_request_updates_core_fields_for_pair(tmp_path) -> None:
     service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
     create = service.create_request(subject_id=10, relationship_type="owns_pet", object_id=20)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime
 
 import discord
 from discord import app_commands
@@ -9,6 +10,7 @@ from discord.ext import commands
 
 from bot.services.relationship_service import RelationshipService
 from bot.services.restart_service import RestartRequest, RestartService
+from bot.utils.config import load_runtime_overrides, save_runtime_overrides
 
 
 logger = logging.getLogger(__name__)
@@ -123,6 +125,86 @@ class RelationshipCog(commands.Cog):
         self.relationship_service = relationship_service
         self.restart_service = restart_service
         self.relationship_requests_channel_id = getattr(bot, "relationship_requests_channel_id", None)
+        self.relationship_updates_channel_id = getattr(bot, "relationship_updates_channel_id", None)
+
+    @staticmethod
+    def _format_timestamp(raw_timestamp: str | None) -> str:
+        if raw_timestamp is None:
+            return "—"
+        try:
+            parsed = datetime.fromisoformat(raw_timestamp.replace("Z", "+00:00"))
+        except ValueError:
+            return raw_timestamp
+        return discord.utils.format_dt(parsed, style="f")
+
+    @staticmethod
+    def _format_metadata(metadata: dict[str, object]) -> str:
+        if not metadata:
+            return "none"
+        items = ", ".join(f"{key}={value}" for key, value in sorted(metadata.items()))
+        return items
+
+    @staticmethod
+    def _chunk_message_lines(lines: list[str], *, max_chars: int = 1800) -> list[str]:
+        chunks: list[str] = []
+        current = ""
+        for line in lines:
+            candidate = f"{current}\n{line}" if current else line
+            if len(candidate) <= max_chars:
+                current = candidate
+                continue
+            if current:
+                chunks.append(current)
+            if len(line) > max_chars:
+                chunks.append(line[: max_chars - 15] + "\n...truncated")
+                current = ""
+                continue
+            current = line
+        if current:
+            chunks.append(current)
+        return chunks
+
+    def _format_relationship_summary_line(self, row: object) -> str:
+        metadata = getattr(row, "metadata", {})
+        request_id = metadata.get("request_id") if isinstance(metadata, dict) else None
+        request_fragment = f" · request_id={request_id}" if request_id else ""
+        metadata_fragment = self._format_metadata(metadata) if isinstance(metadata, dict) else "none"
+        created_at = self._format_timestamp(getattr(row, "created_at", None))
+        return (
+            f"• **#{row.id}** `{row.status}` `{row.relationship_type}`\n"
+            f"  {row.subject_id} → {row.object_id}{request_fragment}\n"
+            f"  created: {created_at} · metadata: {metadata_fragment}"
+        )
+
+    async def _send_ephemeral_chunked(self, interaction: discord.Interaction, lines: list[str]) -> None:
+        chunks = self._chunk_message_lines(lines)
+        if not chunks:
+            await interaction.response.send_message("No data to display.", ephemeral=True)
+            return
+        await interaction.response.send_message(chunks[0], ephemeral=True)
+        for chunk in chunks[1:]:
+            await interaction.followup.send(chunk, ephemeral=True)
+
+    async def _post_relationship_update(
+        self,
+        *,
+        guild: discord.Guild | None,
+        title: str,
+        description: str,
+        color: discord.Color,
+    ) -> None:
+        if guild is None or self.relationship_updates_channel_id is None:
+            return
+        channel = guild.get_channel(self.relationship_updates_channel_id)
+        if channel is None:
+            logger.warning(
+                "Relationship updates channel not found. guild_id=%s channel_id=%s",
+                guild.id,
+                self.relationship_updates_channel_id,
+            )
+            return
+        embed = discord.Embed(title=title, description=description, color=color)
+        await channel.send(embed=embed)
 
     @app_commands.command(name="relationship", description="Relationship hub with guided actions.")
     @app_commands.describe(
@@ -214,6 +296,13 @@ class RelationshipCog(commands.Cog):
                 target_id=interaction.user.id,
             )
             await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
+            if bool(getattr(decision, "allowed", False)):
+                await self._post_relationship_update(
+                    guild=interaction.guild,
+                    title="🎉 New relationship started",
+                    description=f"<@{user.id}> and <@{interaction.user.id}> are now connected.",
+                    color=discord.Color.green(),
+                )
             return
 
         if action == "reject":
@@ -248,6 +337,13 @@ class RelationshipCog(commands.Cog):
                 relationship_type=relationship_type,
             )
             await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
+            if bool(getattr(decision, "allowed", False)):
+                await self._post_relationship_update(
+                    guild=interaction.guild,
+                    title="💔 Relationship ended",
+                    description=f"<@{interaction.user.id}> and <@{user.id}> are no longer in that relationship.",
+                    color=discord.Color.red(),
+                )
             return
 
         if action == "view":
@@ -262,11 +358,14 @@ class RelationshipCog(commands.Cog):
                 await interaction.response.send_message("No relationships found for that filter.", ephemeral=True)
                 return
 
-            lines = [
-                f"#{row.id} ({row.status}) {row.subject_id} --{row.relationship_type}--> {row.object_id}"
-                for row in rows[:20]
-            ]
-            await interaction.response.send_message("\n".join(lines), ephemeral=True)
+            preview_rows = rows[:20]
+            lines = [self._format_relationship_summary_line(row) for row in preview_rows]
+            title = f"### Relationship view ({len(preview_rows)} of {len(rows)})"
+            filters = (
+                f"filters: user={target_id}, status={status or 'any'}, "
+                f"direction={direction}, relationship_type={relationship_type or 'any'}"
+            )
+            await self._send_ephemeral_chunked(interaction, [title, filters, *lines])
             return
 
         await interaction.response.send_message("Unsupported action selected.", ephemeral=True)
@@ -349,6 +448,15 @@ class RelationshipCog(commands.Cog):
             await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
             if decision.allowed and interaction.message is not None:
                 await interaction.message.edit(view=None)
+                rows = self.relationship_service.debug_relationships(request_id=request_id)
+                if rows:
+                    row = rows[0]
+                    await self._post_relationship_update(
+                        guild=interaction.guild,
+                        title="🎉 New relationship started",
+                        description=f"<@{row.subject_id}> and <@{row.object_id}> are now connected.",
+                        color=discord.Color.green(),
+                    )
             return
 
         if action == "reject":
@@ -364,6 +472,21 @@ class RelationshipCog(commands.Cog):
                 ephemeral=True,
             )
             return
+
+    @commands.Cog.listener()
+    async def on_member_remove(self, member: discord.Member) -> None:
+        result = self.relationship_service.end_all_relationships_for_user(user_id=member.id)
+        if result.ended_pairs <= 0:
+            return
+        await self._post_relationship_update(
+            guild=member.guild,
+            title="😢 Relationship update",
+            description=(
+                f"{member.mention} left the server, so {result.ended_pairs} active relationship(s) "
+                "were automatically ended."
+            ),
+            color=discord.Color.orange(),
+        )
 
 
     def _is_admin_user(self, interaction: discord.Interaction) -> bool:
@@ -391,23 +514,27 @@ class RelationshipCog(commands.Cog):
             await interaction.response.send_message("No relationship rows found.", ephemeral=True)
             return
 
-        payload = [
-            {
-                "id": row.id,
-                "subject_id": row.subject_id,
-                "relationship_type": row.relationship_type,
-                "object_id": row.object_id,
-                "status": row.status,
-                "created_at": row.created_at,
-                "confirmed_at": row.confirmed_at,
-                "metadata": row.metadata,
-            }
-            for row in rows
-        ]
-        raw = json.dumps(payload, indent=2, sort_keys=True)
-        if len(raw) > 1800:
-            raw = raw[:1800] + "\n...truncated"
-        await interaction.response.send_message(f"```json\n{raw}\n```", ephemeral=True)
+        rows_by_recent = sorted(rows, key=lambda row: row.created_at, reverse=True)
+        lines = ["### Admin relationship details (most recent first)"]
+        for row in rows_by_recent[:12]:
+            lines.append(self._format_relationship_summary_line(row))
+            lines.append(
+                f"  confirmed: {self._format_timestamp(row.confirmed_at)}"
+            )
+
+            relation_type = self.relationship_service.relationship_types.get(row.relationship_type)
+            type_attributes = relation_type.attributes if relation_type else None
+            type_display_name = relation_type.display_name if relation_type else None
+            lines.append(
+                "  type: "
+                f"display={type_display_name or row.relationship_type}, "
+                f"reverse={relation_type.reverse_type if relation_type else 'unknown'}, "
+                f"attributes={self._format_metadata(type_attributes or {})}"
+            )
+
+        if len(rows_by_recent) > 12:
+            lines.append(f"\n...and {len(rows_by_recent) - 12} more rows.")
+        await self._send_ephemeral_chunked(interaction, lines)
 
     async def _admin_relationship_edit(
         self,
@@ -551,12 +678,34 @@ class RelationshipCog(commands.Cog):
         )
 
     async def _admin_relationship_type_list(self, interaction: discord.Interaction) -> None:
-        lines = [
-            f"`{relationship_type}` -> reverse=`{rel.reverse_type}`, creatable={rel.creatable}, display={rel.display_name or relationship_type}, attributes={rel.attributes or {}}"
-            for relationship_type, rel in self.relationship_service.list_relationship_types()
-        ]
+        definitions = self.relationship_service.list_relationship_types()
+        if not definitions:
+            await interaction.response.send_message("No relationship types configured.", ephemeral=True)
+            return
+
+        lines = ["### Relationship types"]
+        for relationship_type, rel in definitions:
+            lines.append(
+                f"• `{relationship_type}` ({rel.display_name or relationship_type})\n"
+                f"  reverse: `{rel.reverse_type}` · creatable={rel.creatable} · "
+                f"exclusive={rel.exclusive} · allow_self={rel.allow_self}\n"
+                f"  attributes: {self._format_metadata(rel.attributes or {})}"
+            )
+        await self._send_ephemeral_chunked(interaction, lines)
+
+    async def _admin_updates_channel_set(
+        self, interaction: discord.Interaction, announcement_channel: discord.TextChannel | None
+    ) -> None:
+        if announcement_channel is None:
+            await interaction.response.send_message("Provide `announcement_channel`.", ephemeral=True)
+            return
+        overrides = load_runtime_overrides()
+        overrides["RELATIONSHIP_UPDATES_CHANNEL_ID"] = str(announcement_channel.id)
+        save_runtime_overrides(overrides)
+        self.relationship_updates_channel_id = announcement_channel.id
+        setattr(self.bot, "relationship_updates_channel_id", announcement_channel.id)
         await interaction.response.send_message(
-            "\n".join(lines) if lines else "No relationship types configured.",
+            f"Relationship updates will now post in {announcement_channel.mention}.",
             ephemeral=True,
         )
 
@@ -575,6 +724,7 @@ class RelationshipCog(commands.Cog):
             app_commands.Choice(name="type_upsert", value="type_upsert"),
             app_commands.Choice(name="type_remove", value="type_remove"),
             app_commands.Choice(name="type_list", value="type_list"),
+            app_commands.Choice(name="set_updates_channel", value="set_updates_channel"),
         ],
         status=[
             app_commands.Choice(name="pending", value="pending"),
@@ -610,6 +760,7 @@ class RelationshipCog(commands.Cog):
         allow_self: bool = False,
         temporary: bool = False,
         active: bool = True,
+        announcement_channel: discord.TextChannel | None = None,
     ) -> None:
         if not self._is_admin_user(interaction):
             await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
@@ -618,7 +769,7 @@ class RelationshipCog(commands.Cog):
         if action is None:
             await interaction.response.send_message(
                 "### Admin relationship hub\n"
-                "Use `action` to run tools: `debug`, `edit`, `reset_user`, `type_upsert`, `type_remove`, `type_list`.",
+                "Use `action` to run tools: `debug`, `edit`, `reset_user`, `type_upsert`, `type_remove`, `type_list`, `set_updates_channel`.",
                 ephemeral=True,
             )
             return
@@ -662,6 +813,9 @@ class RelationshipCog(commands.Cog):
             return
         if action == "type_list":
             await self._admin_relationship_type_list(interaction)
+            return
+        if action == "set_updates_channel":
+            await self._admin_updates_channel_set(interaction, announcement_channel)
             return
 
         await interaction.response.send_message("Unsupported admin action selected.", ephemeral=True)
