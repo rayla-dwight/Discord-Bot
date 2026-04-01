@@ -20,13 +20,16 @@ class DummyInteraction:
 
 
 def test_relationship_create_rejects_dm() -> None:
-    service = SimpleNamespace(create_request=lambda **_kwargs: SimpleNamespace(reason="ok", reason_code="OK", request_id="x"))
+    service = SimpleNamespace(
+        create_request=lambda **_kwargs: SimpleNamespace(reason="ok", reason_code="OK", request_id="x"),
+        list_relationship_types=lambda **_kwargs: [("owns_pet", SimpleNamespace(display_name="Pet/Owner"))],
+    )
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=None, user=SimpleNamespace(id=1), channel=SimpleNamespace(id=10))
 
     asyncio.run(
         cog.relationship.callback(
-            cog, interaction, "create", SimpleNamespace(id=2), "owns_pet", None, "all"
+            cog, interaction, "create", SimpleNamespace(id=2)
         )
     )
     assert "only available in servers" in interaction.response.send_message.await_args.args[0]
@@ -44,6 +47,7 @@ def test_relationship_create_posts_request_message_when_channel_configured() -> 
             request_id="req-1",
         ),
         get_relationship_display_name=lambda _type: "Pet/Owner",
+        list_relationship_types=lambda **_kwargs: [("owns_pet", SimpleNamespace(display_name="Pet/Owner"))],
     )
     bot = SimpleNamespace(relationship_requests_channel_id=123)
     cog = RelationshipCog(bot=bot, relationship_service=service, restart_service=SimpleNamespace())
@@ -51,7 +55,7 @@ def test_relationship_create_posts_request_message_when_channel_configured() -> 
 
     asyncio.run(
         cog.relationship.callback(
-            cog, interaction, "create", SimpleNamespace(id=2, mention="<@2>"), "owns_pet", None, "all"
+            cog, interaction, "create", SimpleNamespace(id=2, mention="<@2>")
         )
     )
 
@@ -64,7 +68,7 @@ def test_relationship_view_handles_empty_result() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
-    asyncio.run(cog.relationship.callback(cog, interaction, "view", None, None, None, "all"))
+    asyncio.run(cog.relationship.callback(cog, interaction, "view", None))
     assert "No relationships found" in interaction.response.send_message.await_args.args[0]
 
 
@@ -84,11 +88,11 @@ def test_relationship_view_includes_readable_details() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=100))
 
-    asyncio.run(cog.relationship.callback(cog, interaction, "view", None, None, None, "all"))
+    asyncio.run(cog.relationship.callback(cog, interaction, "view", None))
     content = interaction.response.send_message.await_args.args[0]
     assert "Relationship view (1 of 1)" in content
     assert "request_id=REL-000042" in content
-    assert "filters: user=100, status=any, direction=all, relationship_type=any" in content
+    assert "user=100" in content
     assert "metadata: request_id=REL-000042, source=slash" in content
 
 
@@ -125,7 +129,7 @@ def test_relationship_without_action_shows_guided_flow() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
-    asyncio.run(cog.relationship.callback(cog, interaction, None, None, None, None, "all"))
+    asyncio.run(cog.relationship.callback(cog, interaction, None, None))
     kwargs = interaction.response.send_message.await_args.kwargs
     assert kwargs["ephemeral"] is True
     assert kwargs["view"] is not None
@@ -263,7 +267,7 @@ def test_relationship_accept_by_user_calls_service() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
-    asyncio.run(cog.relationship.callback(cog, interaction, "accept", SimpleNamespace(id=2), None, None, "all"))
+    asyncio.run(cog.relationship.callback(cog, interaction, "accept", SimpleNamespace(id=2)))
     assert "REQUEST_FINALIZED" in interaction.response.send_message.await_args.args[0]
 
 
@@ -274,7 +278,7 @@ def test_relationship_reject_by_user_calls_service() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
-    asyncio.run(cog.relationship.callback(cog, interaction, "reject", SimpleNamespace(id=2), None, None, "all"))
+    asyncio.run(cog.relationship.callback(cog, interaction, "reject", SimpleNamespace(id=2)))
     assert "REQUEST_FINALIZED" in interaction.response.send_message.await_args.args[0]
 
 
@@ -285,7 +289,7 @@ def test_relationship_cancel_calls_service() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
-    asyncio.run(cog.relationship.callback(cog, interaction, "cancel", SimpleNamespace(id=2), None, None, "all"))
+    asyncio.run(cog.relationship.callback(cog, interaction, "cancel_request", SimpleNamespace(id=2)))
     assert "REQUEST_CANCELLED" in interaction.response.send_message.await_args.args[0]
 
 
@@ -298,7 +302,7 @@ def test_relationship_end_calls_service() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
-    asyncio.run(cog.relationship.callback(cog, interaction, "end", SimpleNamespace(id=2), None, None, "all"))
+    asyncio.run(cog.relationship.callback(cog, interaction, "end", SimpleNamespace(id=2)))
     assert "RELATIONSHIP_ENDED" in interaction.response.send_message.await_args.args[0]
 
 
