@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import discord
+import pytest
 
 from bot.cogs import admin_setup_cog, ping_cog, relationship_cog, restart_cog
 from bot.services.restart_service import RestartService
@@ -10,13 +11,18 @@ from bot.services.status_service import StatusService
 from bot.services.relationship_service import RelationshipService
 
 
-def test_cog_setup_registers_to_specific_guild_when_command_guild_id_is_set() -> None:
+@pytest.fixture
+def relationship_service(tmp_path):
+    return RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+
+def test_cog_setup_registers_to_specific_guild_when_command_guild_id_is_set(relationship_service) -> None:
     bot = SimpleNamespace(
         command_guild_id=123456789,
         add_cog=AsyncMock(),
         restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
         status_service=StatusService(),
-        relationship_service=RelationshipService(db_path=":memory:"),
+        relationship_service=relationship_service,
     )
 
     asyncio.run(ping_cog.setup(bot))
@@ -31,13 +37,13 @@ def test_cog_setup_registers_to_specific_guild_when_command_guild_id_is_set() ->
         assert guild.id == 123456789
 
 
-def test_cog_setup_registers_globally_when_command_guild_id_not_set() -> None:
+def test_cog_setup_registers_globally_when_command_guild_id_not_set(relationship_service) -> None:
     bot = SimpleNamespace(
         command_guild_id=None,
         add_cog=AsyncMock(),
         restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
         status_service=StatusService(),
-        relationship_service=RelationshipService(db_path=":memory:"),
+        relationship_service=relationship_service,
     )
 
     asyncio.run(ping_cog.setup(bot))
