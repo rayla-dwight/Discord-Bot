@@ -12,7 +12,8 @@ Modular Discord bot foundation using **latest discord.py** conventions, targeted
    - `RESTART_ADMIN_USER_IDS`
    - `RESTART_ADMIN_ROLE_IDS`
    - Optional: `COMMAND_GUILD_ID` (for instant per-guild slash command registration in development)
-- Optional: `RELATIONSHIPS_DB_PATH` (SQLite path for relationship triple storage; default `relationships.sqlite3`)
+   - Optional: `RELATIONSHIPS_DB_PATH` (SQLite path for relationship triple storage; default `relationships.sqlite3`)
+   - Optional: `RELATIONSHIP_REQUESTS_CHANNEL_ID` (channel where interactive relationship request messages are posted)
 4. Start bot:
    - `python -m bot.main`
 
@@ -63,6 +64,8 @@ Overrideable keys:
 - `RESTART_ADMIN_ROLE_IDS`
 - `LOG_LEVEL`
 - `SHUTDOWN_GRACE_SECONDS`
+- `RELATIONSHIPS_DB_PATH`
+- `RELATIONSHIP_REQUESTS_CHANNEL_ID`
 
 ## systemd deployment notes for `/restart`
 
