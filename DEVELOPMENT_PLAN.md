@@ -1,110 +1,83 @@
 # Production Development Plan: Modular Discord Bot (Python)
 
-> Framework target: **latest `discord.py` app commands** architecture.
+> Framework target: **latest `discord.py` app-command architecture**.
 
-## Current phase snapshot (as of 2026-04-01)
+## Current snapshot (as of 2026-04-01)
 
-- **Overall status:** Phase 2 reliability/ops/governance/docs scope is complete.
-- **Commands live:** `/ping`, `/restart`, `/admin_setup`.
-- **Architecture state:** Cog/service/utils separation is in place and covered by tests.
-- **Operational state:** Restart flow supports supervisor-friendly exit and runtime config overrides.
-
----
-
-## 1) High-Level Architecture Overview
-
-### Core Components
-
-- **Bot bootstrap (`bot/main.py`)**
-  - Initializes logging, config, and Discord client.
-  - Loads cogs and syncs commands (guild-scoped or global).
-  - Handles startup status report and restart-requested exit behavior.
-
-- **Cogs layer (`bot/cogs/`)**
-  - Discord-facing command boundaries only.
-  - Slash commands implemented:
-    - `ping_cog.py` (`/ping`)
-    - `restart_cog.py` (`/restart`)
-    - `admin_setup_cog.py` (`/admin_setup`)
-
-- **Services layer (`bot/services/`)**
-  - `status_service.py`: persistent status-message get/create/edit semantics.
-  - `restart_service.py`: authorization + restart execution orchestration.
-
-- **Utils layer (`bot/utils/`)**
-  - `config.py`: env + runtime override loading/validation.
-  - `logger.py`: stream + file logging bootstrap.
-  - `permissions.py`: reusable restart-admin allowlist checks.
-  - `shutdown.py`: graceful close helper.
+- **Core commands live:** `/ping`, `/restart`, `/admin_setup`, `/relationship`, `/admin_relationship`.
+- **Architecture state:** Cog/service/util separation is established and covered by tests.
+- **Operational state:** Supervisor-compatible restart flow and runtime override controls are in place.
+- **Domain state:** Relationship workflows include request lifecycle, admin controls, and channel-based interaction support.
 
 ---
 
-## 2) Persistent Backlog (Status)
+## 1) Architecture overview
 
-Use statuses: `TODO`, `IN_PROGRESS`, `DONE`.
+### Bot bootstrap (`bot/main.py`)
 
-### A. Core Setup
+- Loads config and logging.
+- Loads cogs and syncs commands (guild or global).
+- Handles lifecycle events and restart-aware process exit behavior.
 
-1. **[DONE] Package skeleton and module boundaries**
-2. **[DONE] Typed config loader with validation**
-3. **[DONE] Structured logging bootstrap**
-4. **[DONE] Bot entrypoint + cog auto-loader**
-5. **[DONE] Test harness and coverage gate**
+### Cogs layer (`bot/cogs/`)
 
-### B. Command System
+- Discord interaction boundaries only.
+- Keeps user interaction logic separated from persistence/business rules.
 
-1. **[DONE] `/ping` command boundary**
-2. **[DONE] Shared interaction/app-command error handler**
-3. **[DONE] Command audit logging pattern**
-   - Standardized audit events now cover `/restart` and `/admin_setup`.
+### Services layer (`bot/services/`)
 
-### C. Status System
+- `status_service.py`: status message projection and update behavior.
+- `restart_service.py`: authorization and controlled restart execution.
+- `relationship_service.py`: relationship graph lifecycle and request orchestration.
 
-1. **[DONE] Status schema/templates baseline**
-   - Online / restarting / offline messaging primitives exist.
-2. **[DONE] `status_service.py` implemented**
-3. **[DONE] Lifecycle hooks wired**
-4. **[DONE] Retry/backoff for status channel failures**
+### Utilities (`bot/utils/`)
 
-### D. Restart System
-
-1. **[DONE] Restart security policy (deny-by-default allowlist)**
-2. **[DONE] Permission helper (`is_restart_admin`)**
-3. **[DONE] `restart_service.py` contract + result types**
-4. **[DONE] Graceful shutdown helper**
-5. **[DONE] `/restart` cog thin-controller behavior**
-6. **[DONE] Restart in-progress guard**
-7. **[DONE] Restart audit trail hardening**
-8. **[DONE] Supervisor interaction via dedicated restart exit code (`85`)**
-9. **[DONE] Restart failure-mode tests expansion**
-10. **[DONE] Operator runbook docs**
+- Config loading + validation.
+- Permission helpers.
+- Shutdown helpers.
+- Logging setup.
 
 ---
 
-## 3) Phase 2 Execution Plan (Next)
+## 2) Backlog status
 
-### Priority 1 — Reliability + Ops
+Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 
-1. ✅ Implement shared app-command error boundary with correlation-friendly logging.
-2. ✅ Add bounded retries for status send/edit operations with timeout budget.
-3. ✅ Integrate shutdown-complete status report in graceful lifecycle path.
-4. ✅ Expand restart failure-mode tests (status failures, close timeout, duplicate attempts under race).
+### A) Platform foundation
 
-### Priority 2 — Governance + Audit
+1. **[DONE]** Package structure and module boundaries.
+2. **[DONE]** Typed configuration loader.
+3. **[DONE]** Structured logging bootstrap.
+4. **[DONE]** Test harness + coverage gate.
 
-5. ✅ Standardize structured audit events for all admin commands (`/restart`, `/admin_setup`).
-6. ✅ Add explicit reason codes for authorization failures and config override validation failures.
+### B) Command and control plane
 
-### Priority 3 — Documentation + Runbooks
+1. **[DONE]** `/ping` command boundary.
+2. **[DONE]** Shared app-command error boundary.
+3. **[DONE]** Restart governance and audit semantics.
+4. **[DONE]** Runtime override management command (`/admin_setup`).
 
-7. ✅ Create `docs/operations.md` with production checklist:
-   - deploy,
-   - restart verification,
-   - rollback runtime overrides,
-   - incident diagnostics.
-8. ✅ Create `docs/security.md` with threat model and permission policy notes.
+### C) Relationship domain
 
-### Priority 4 — Domain Features
+1. **[DONE]** Relationship persistence schema and type definitions.
+2. **[DONE]** User lifecycle actions (create/accept/reject/cancel/end/view).
+3. **[DONE]** Admin relationship tooling.
+4. **[DONE]** Request channel projection and interaction handling.
+5. **[TODO]** Expanded moderation/report escalation workflow integration.
 
-9. Design first moderation and server workflow cogs/services for the target community.
-10. Keep business logic in services and Discord specifics in cogs to preserve testability.
+### D) Reliability and operations
+
+1. **[DONE]** Restart in-progress guard and dedicated restart exit code (`85`).
+2. **[DONE]** Status message lifecycle behavior.
+3. **[DONE]** Production operations runbook.
+4. **[DONE]** Security notes and threat model.
+5. **[TODO]** Additional chaos-style restart and Discord API failure simulations.
+
+---
+
+## 3) Next priorities
+
+1. Harden relationship report-action workflow with explicit moderation queue integration.
+2. Add richer operator telemetry dashboards for command outcomes and error reason codes.
+3. Expand role and channel policy controls for relationship actions.
+4. Continue improving migration tooling for any additional legacy datasets.

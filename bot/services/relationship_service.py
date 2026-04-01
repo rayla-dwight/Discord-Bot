@@ -12,6 +12,14 @@ RelationshipStatus = Literal["pending", "accepted", "rejected"]
 
 logger = logging.getLogger(__name__)
 
+RELATIONSHIP_INDEX_STATEMENTS: tuple[str, ...] = (
+    "CREATE INDEX IF NOT EXISTS idx_relationships_subject ON relationships(subject_id)",
+    "CREATE INDEX IF NOT EXISTS idx_relationships_object ON relationships(object_id)",
+    "CREATE INDEX IF NOT EXISTS idx_relationships_sub_type_status ON relationships(subject_id, relationship_type, status)",
+    "CREATE INDEX IF NOT EXISTS idx_relationships_obj_type_status ON relationships(object_id, relationship_type, status)",
+    "CREATE INDEX IF NOT EXISTS idx_relationships_status ON relationships(status)",
+)
+
 
 @dataclass(frozen=True, slots=True)
 class RelationshipTypeDef:
@@ -97,63 +105,15 @@ class RelationshipService:
 
     def _initialize(self) -> None:
         with self._connect() as conn:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS relationship_type_defs (
-                    relationship_type TEXT PRIMARY KEY,
-                    reverse_type TEXT NOT NULL,
-                    creatable INTEGER NOT NULL DEFAULT 1,
-                    exclusive INTEGER NOT NULL DEFAULT 0,
-                    allow_self INTEGER NOT NULL DEFAULT 0,
-                    display_name TEXT,
-                    attributes_json TEXT
-                )
-                """
-            )
+            conn.execute(self._relationship_type_defs_ddl())
             columns = {str(row["name"]) for row in conn.execute("PRAGMA table_info(relationship_type_defs)").fetchall()}
             if "attributes_json" not in columns:
                 conn.execute("ALTER TABLE relationship_type_defs ADD COLUMN attributes_json TEXT")
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS relationships (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    subject_id INTEGER NOT NULL,
-                    relationship_type TEXT NOT NULL,
-                    object_id INTEGER NOT NULL,
-                    status TEXT NOT NULL CHECK(status IN ('pending','accepted','rejected')),
-                    created_at TEXT NOT NULL,
-                    confirmed_at TEXT,
-                    metadata TEXT
-                )
-                """
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_relationships_subject ON relationships(subject_id)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_relationships_object ON relationships(object_id)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_relationships_sub_type_status ON relationships(subject_id, relationship_type, status)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_relationships_obj_type_status ON relationships(object_id, relationship_type, status)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_relationships_status ON relationships(status)"
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS relationship_request_ids (
-                    sequence_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    relationship_id TEXT UNIQUE,
-                    created_at TEXT NOT NULL
-                )
-                """
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_relationship_request_ids_relationship_id ON relationship_request_ids(relationship_id)"
-            )
+            conn.execute(self._relationships_ddl())
+            for statement in RELATIONSHIP_INDEX_STATEMENTS:
+                conn.execute(statement)
+            conn.execute(self._relationship_request_ids_ddl())
+            conn.execute(self._relationship_request_ids_index_ddl())
             for relationship_type, rel in DEFAULT_RELATIONSHIP_TYPES.items():
                 conn.execute(
                     """
@@ -173,6 +133,52 @@ class RelationshipService:
                 )
             conn.commit()
         self.relationship_types = self._load_relationship_types()
+
+    @staticmethod
+    def _relationship_type_defs_ddl() -> str:
+        return """
+            CREATE TABLE IF NOT EXISTS relationship_type_defs (
+                relationship_type TEXT PRIMARY KEY,
+                reverse_type TEXT NOT NULL,
+                creatable INTEGER NOT NULL DEFAULT 1,
+                exclusive INTEGER NOT NULL DEFAULT 0,
+                allow_self INTEGER NOT NULL DEFAULT 0,
+                display_name TEXT,
+                attributes_json TEXT
+            )
+            """
+
+    @staticmethod
+    def _relationships_ddl() -> str:
+        return """
+            CREATE TABLE IF NOT EXISTS relationships (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                subject_id INTEGER NOT NULL,
+                relationship_type TEXT NOT NULL,
+                object_id INTEGER NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('pending','accepted','rejected')),
+                created_at TEXT NOT NULL,
+                confirmed_at TEXT,
+                metadata TEXT
+            )
+            """
+
+    @staticmethod
+    def _relationship_request_ids_ddl() -> str:
+        return """
+            CREATE TABLE IF NOT EXISTS relationship_request_ids (
+                sequence_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                relationship_id TEXT UNIQUE,
+                created_at TEXT NOT NULL
+            )
+            """
+
+    @staticmethod
+    def _relationship_request_ids_index_ddl() -> str:
+        return (
+            "CREATE INDEX IF NOT EXISTS idx_relationship_request_ids_relationship_id "
+            "ON relationship_request_ids(relationship_id)"
+        )
 
     def _load_relationship_types(self) -> dict[str, RelationshipTypeDef]:
         with self._connect() as conn:

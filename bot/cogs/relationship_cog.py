@@ -680,6 +680,42 @@ class RelationshipCog(commands.Cog):
 
         await self._run_relationship_action(interaction, action=action, user=user)
 
+    @app_commands.command(
+        name="relationship_dashboard",
+        description="Post the relationship dashboard buttons in this channel or the configured dashboard channel.",
+    )
+    async def relationship_dashboard(self, interaction: discord.Interaction) -> None:
+        embed = self._build_dashboard_embed()
+        view = RelationshipDashboardView()
+
+        if interaction.guild is None:
+            await interaction.response.send_message(
+                "This command is only available in servers.",
+                ephemeral=True,
+            )
+            return
+
+        if self.relationship_dashboard_channel_id is None:
+            await interaction.response.send_message(embed=embed, view=view)
+            return
+
+        channel = interaction.guild.get_channel(self.relationship_dashboard_channel_id)
+        if channel is None or not hasattr(channel, "send"):
+            await interaction.response.send_message(
+                "Configured relationship dashboard channel was not found. "
+                "Posting the dashboard here instead.",
+                embed=embed,
+                view=view,
+                ephemeral=True,
+            )
+            return
+
+        await channel.send(embed=embed, view=view)
+        await interaction.response.send_message(
+            f"Relationship dashboard posted in {getattr(channel, 'mention', '#unknown-channel')}.",
+            ephemeral=True,
+        )
+
     async def _run_relationship_action(
         self,
         interaction: discord.Interaction,
