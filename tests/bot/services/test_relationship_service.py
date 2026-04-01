@@ -1,3 +1,5 @@
+import sqlite3
+
 from bot.services.relationship_service import RelationshipService
 
 
@@ -224,6 +226,50 @@ def test_accept_request_rejects_non_participant(tmp_path) -> None:
 
     assert decision.allowed is False
     assert decision.reason_code == "NOT_PARTICIPANT"
+
+
+def test_import_legacy_adoption_relationships_imports_active_only(tmp_path) -> None:
+    legacy_db = tmp_path / "legacy.sqlite3"
+    with sqlite3.connect(legacy_db) as conn:
+        conn.execute(
+            """
+            CREATE TABLE adoption_relationships (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                owner_id INTEGER NOT NULL,
+                pet_id INTEGER NOT NULL,
+                start_time INTEGER NOT NULL,
+                end_time INTEGER,
+                status TEXT,
+                reminder_sent INTEGER DEFAULT 0
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO adoption_relationships (owner_id, pet_id, start_time, end_time, status)
+            VALUES (10, 20, 1711929600, NULL, 'active')
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO adoption_relationships (owner_id, pet_id, start_time, end_time, status)
+            VALUES (30, 40, 1711929600, 1712016000, 'ended')
+            """
+        )
+        conn.commit()
+
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    result = service.import_legacy_adoption_relationships(legacy_db_path=str(legacy_db))
+
+    assert result.scanned_rows == 2
+    assert result.imported_pairs == 1
+    assert result.skipped_rows == 1
+
+    rows = service.list_relationships(user_id=10, status="accepted", direction="outgoing")
+    assert len(rows) == 1
+    assert rows[0].relationship_type == "owns_pet"
+    assert rows[0].object_id == 20
+    assert rows[0].metadata["import_source"] == "legacy_adoption_relationships"
 
 
 def test_accept_request_rejects_initiator_confirmation(tmp_path) -> None:

@@ -53,6 +53,13 @@ class RelationshipDecision:
 
 
 @dataclass(frozen=True, slots=True)
+class LegacyImportResult:
+    scanned_rows: int
+    imported_pairs: int
+    skipped_rows: int
+
+
+@dataclass(frozen=True, slots=True)
 class RelationshipRow:
     id: int
     subject_id: int
@@ -587,6 +594,71 @@ class RelationshipService:
         with self._connect() as conn:
             rows = conn.execute(f"SELECT * FROM relationships{where_sql} ORDER BY id ASC", params).fetchall()
         return [self._to_row(row) for row in rows]
+
+    def import_legacy_adoption_relationships(self, *, legacy_db_path: str) -> LegacyImportResult:
+        scanned_rows = 0
+        imported_pairs = 0
+        skipped_rows = 0
+        type_def = self.relationship_types["owns_pet"]
+
+        with sqlite3.connect(legacy_db_path) as legacy_conn, self._connect() as conn:
+            legacy_conn.row_factory = sqlite3.Row
+            legacy_rows = legacy_conn.execute(
+                """
+                SELECT id, owner_id, pet_id, start_time, end_time, status
+                FROM adoption_relationships
+                ORDER BY id ASC
+                """
+            ).fetchall()
+
+            for row in legacy_rows:
+                scanned_rows += 1
+                legacy_status = str(row["status"] or "").strip().lower()
+                is_active = row["end_time"] is None and legacy_status not in {"ended", "deleted", "rejected"}
+                if not is_active:
+                    skipped_rows += 1
+                    continue
+
+                owner_id = int(row["owner_id"])
+                pet_id = int(row["pet_id"])
+
+                if self._has_duplicate(conn, owner_id, "owns_pet", pet_id, type_def.reverse_type):
+                    skipped_rows += 1
+                    continue
+
+                request_id = self._generate_relationship_id(conn)
+                created_at = datetime.fromtimestamp(int(row["start_time"]), tz=timezone.utc).isoformat()
+                metadata = json.dumps(
+                    {
+                        "request_id": request_id,
+                        "initiator_id": owner_id,
+                        "import_source": "legacy_adoption_relationships",
+                        "legacy_relationship_id": int(row["id"]),
+                        "attributes": {"temporary": False, "active": True},
+                    },
+                    sort_keys=True,
+                )
+
+                conn.execute(
+                    """
+                    INSERT INTO relationships
+                    (subject_id, relationship_type, object_id, status, created_at, confirmed_at, metadata)
+                    VALUES (?, ?, ?, 'accepted', ?, ?, ?)
+                    """,
+                    (owner_id, "owns_pet", pet_id, created_at, created_at, metadata),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO relationships
+                    (subject_id, relationship_type, object_id, status, created_at, confirmed_at, metadata)
+                    VALUES (?, ?, ?, 'accepted', ?, ?, ?)
+                    """,
+                    (pet_id, type_def.reverse_type, owner_id, created_at, created_at, metadata),
+                )
+                imported_pairs += 1
+
+            conn.commit()
+        return LegacyImportResult(scanned_rows=scanned_rows, imported_pairs=imported_pairs, skipped_rows=skipped_rows)
 
     def _has_duplicate(
         self,
