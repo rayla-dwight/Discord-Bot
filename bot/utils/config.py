@@ -20,6 +20,7 @@ OVERRIDEABLE_ENV_VARS = {
     "RELATIONSHIP_REQUESTS_CHANNEL_ID",
     "RELATIONSHIP_UPDATES_CHANNEL_ID",
     "RELATIONSHIP_DASHBOARD_CHANNEL_ID",
+    "RELATIONSHIP_DASHBOARD_MESSAGE_ID",
 }
 
 SENSITIVE_ENV_VARS = {
@@ -46,6 +47,7 @@ class Settings:
     relationship_requests_channel_id: int | None = None
     relationship_updates_channel_id: int | None = None
     relationship_dashboard_channel_id: int | None = None
+    relationship_dashboard_message_id: int | None = None
 
 
 class ConfigError(ValueError):
@@ -131,6 +133,7 @@ def validate_override_value(key: str, raw_value: str) -> None:
         "RELATIONSHIP_REQUESTS_CHANNEL_ID",
         "RELATIONSHIP_UPDATES_CHANNEL_ID",
         "RELATIONSHIP_DASHBOARD_CHANNEL_ID",
+        "RELATIONSHIP_DASHBOARD_MESSAGE_ID",
     }:
         try:
             int(raw_value)
@@ -172,6 +175,11 @@ def settings_to_overrides(settings: Settings) -> dict[str, str]:
             ""
             if settings.relationship_dashboard_channel_id is None
             else str(settings.relationship_dashboard_channel_id)
+        ),
+        "RELATIONSHIP_DASHBOARD_MESSAGE_ID": (
+            ""
+            if settings.relationship_dashboard_message_id is None
+            else str(settings.relationship_dashboard_message_id)
         ),
     }
 
@@ -222,6 +230,7 @@ def load_settings() -> Settings:
     relationship_requests_channel_id_raw = config_values.get("RELATIONSHIP_REQUESTS_CHANNEL_ID")
     relationship_updates_channel_id_raw = config_values.get("RELATIONSHIP_UPDATES_CHANNEL_ID")
     relationship_dashboard_channel_id_raw = config_values.get("RELATIONSHIP_DASHBOARD_CHANNEL_ID")
+    relationship_dashboard_message_id_raw = config_values.get("RELATIONSHIP_DASHBOARD_MESSAGE_ID")
     logger.info("LOG_LEVEL raw value: %s", log_level)
     logger.info("SHUTDOWN_GRACE_SECONDS raw value: %s", shutdown_grace_seconds_raw)
     logger.info("RELATIONSHIPS_DB_PATH raw value: %s", relationships_db_path)
@@ -236,6 +245,10 @@ def load_settings() -> Settings:
     logger.info(
         "RELATIONSHIP_DASHBOARD_CHANNEL_ID raw value: %s",
         relationship_dashboard_channel_id_raw if relationship_dashboard_channel_id_raw else "<unset>",
+    )
+    logger.info(
+        "RELATIONSHIP_DASHBOARD_MESSAGE_ID raw value: %s",
+        relationship_dashboard_message_id_raw if relationship_dashboard_message_id_raw else "<unset>",
     )
 
     try:
@@ -286,6 +299,20 @@ def load_settings() -> Settings:
     else:
         relationship_dashboard_channel_id = None
 
+    if relationship_dashboard_message_id_raw:
+        try:
+            relationship_dashboard_message_id = int(relationship_dashboard_message_id_raw)
+        except ValueError as exc:
+            logger.error(
+                "RELATIONSHIP_DASHBOARD_MESSAGE_ID must be an integer, got: %s",
+                relationship_dashboard_message_id_raw,
+            )
+            raise ConfigError(
+                f"Invalid RELATIONSHIP_DASHBOARD_MESSAGE_ID: {relationship_dashboard_message_id_raw}"
+            ) from exc
+    else:
+        relationship_dashboard_message_id = None
+
     return Settings(
         discord_bot_token=token,
         status_channel_id=status_channel_id,
@@ -298,4 +325,5 @@ def load_settings() -> Settings:
         relationship_requests_channel_id=relationship_requests_channel_id,
         relationship_updates_channel_id=relationship_updates_channel_id,
         relationship_dashboard_channel_id=relationship_dashboard_channel_id,
+        relationship_dashboard_message_id=relationship_dashboard_message_id,
     )

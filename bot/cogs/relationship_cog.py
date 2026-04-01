@@ -14,6 +14,7 @@ from bot.utils.config import load_runtime_overrides, save_runtime_overrides
 
 
 logger = logging.getLogger(__name__)
+DASHBOARD_MARKER_TEXT = "relationship-dashboard-static-v1"
 
 
 class RelationshipGuidedFlowView(discord.ui.View):
@@ -198,6 +199,27 @@ class RelationshipDashboardView(discord.ui.View):
         )
 
 
+class RelationshipActionUserSelect(discord.ui.UserSelect):
+    def __init__(self, *, cog: "RelationshipCog", action: str) -> None:
+        self.cog = cog
+        self.action = action
+        super().__init__(
+            placeholder="Select a member...",
+            min_values=1,
+            max_values=1,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        selected_user = self.values[0]
+        await self.cog._run_relationship_action(interaction, action=self.action, user=selected_user)
+
+
+class RelationshipActionUserSelectView(discord.ui.View):
+    def __init__(self, *, cog: "RelationshipCog", action: str) -> None:
+        super().__init__(timeout=120)
+        self.add_item(RelationshipActionUserSelect(cog=cog, action=action))
+
+
 class RelationshipCog(commands.Cog):
     def __init__(
         self,
@@ -211,6 +233,7 @@ class RelationshipCog(commands.Cog):
         self.relationship_requests_channel_id = getattr(bot, "relationship_requests_channel_id", None)
         self.relationship_updates_channel_id = getattr(bot, "relationship_updates_channel_id", None)
         self.relationship_dashboard_channel_id = getattr(bot, "relationship_dashboard_channel_id", None)
+        self.relationship_dashboard_message_id = getattr(bot, "relationship_dashboard_message_id", None)
 
     async def cog_load(self) -> None:
         self.bot.add_view(RelationshipDashboardView())
@@ -294,24 +317,24 @@ class RelationshipCog(commands.Cog):
         embed = discord.Embed(title=title, description=description, color=color)
         await channel.send(embed=embed)
 
-    async def _send_ephemeral_response(self, interaction: discord.Interaction, content: str) -> None:
-        if interaction.response.is_done():
-            await interaction.followup.send(content, ephemeral=True)
-            return
-        await interaction.response.send_message(content, ephemeral=True)
-
-    async def _send_dashboard_view(self, interaction: discord.Interaction) -> None:
-        await interaction.response.send_message(
-            embed=discord.Embed(
-                title="Relationship Dashboard",
-                description=(
-                    "Use the buttons below for quick relationship actions.\n"
-                    "The dashboard message is public, but every button reply is private (ephemeral)."
-                ),
-                color=discord.Color.blurple(),
+    def _build_dashboard_embed(self) -> discord.Embed:
+        embed = discord.Embed(
+            title="Relationship Dashboard",
+            description=(
+                "Use the buttons below for quick relationship actions.\n"
+                "The dashboard message is public, but every button reply is private (ephemeral)."
             ),
-            view=RelationshipDashboardView(),
+            color=discord.Color.blurple(),
         )
+        embed.set_footer(text=DASHBOARD_MARKER_TEXT)
+        return embed
+
+    def _persist_dashboard_message_id(self, message_id: int) -> None:
+        overrides = load_runtime_overrides()
+        overrides["RELATIONSHIP_DASHBOARD_MESSAGE_ID"] = str(message_id)
+        save_runtime_overrides(overrides)
+        self.relationship_dashboard_message_id = message_id
+        setattr(self.bot, "relationship_dashboard_message_id", message_id)
 
     def _default_creatable_relationship_type(self) -> str:
         for relationship_type, _rel in self.relationship_service.list_relationship_types(creatable_only=True):
@@ -332,40 +355,6 @@ class RelationshipCog(commands.Cog):
                 f"(request_id={getattr(row, 'metadata', {}).get('request_id', 'n/a')})"
             )
         return lines
-
-    @app_commands.command(name="relationship_dashboard", description="Post a persistent relationship dashboard.")
-    async def relationship_dashboard(self, interaction: discord.Interaction) -> None:
-        if interaction.guild is None:
-            await interaction.response.send_message("This command is only available in servers.", ephemeral=True)
-            return
-
-        if self.relationship_dashboard_channel_id is not None:
-            channel = interaction.guild.get_channel(self.relationship_dashboard_channel_id)
-            if channel is None:
-                await interaction.response.send_message(
-                    "Configured relationship dashboard channel was not found.",
-                    ephemeral=True,
-                )
-                return
-
-            await channel.send(
-                embed=discord.Embed(
-                    title="Relationship Dashboard",
-                    description=(
-                        "Use the buttons below for quick relationship actions.\n"
-                        "The dashboard message is public, but every button reply is private (ephemeral)."
-                    ),
-                    color=discord.Color.blurple(),
-                ),
-                view=RelationshipDashboardView(),
-            )
-            await interaction.response.send_message(
-                f"Relationship dashboard posted in {channel.mention}.",
-                ephemeral=True,
-            )
-            return
-
-        await self._send_dashboard_view(interaction)
 
     @app_commands.command(name="relationship", description="Relationship hub with guided actions.")
     @app_commands.describe(
@@ -402,11 +391,21 @@ class RelationshipCog(commands.Cog):
             )
             return
 
+        await self._run_relationship_action(interaction, action=action, user=user)
+
+    async def _run_relationship_action(
+        self,
+        interaction: discord.Interaction,
+        *,
+        action: str,
+        user: discord.User | discord.Member | None = None,
+    ) -> None:
         if action == "create":
             if user is None:
                 await interaction.response.send_message(
-                    "Create requires `user`.",
+                    "Choose who you want to start this relationship with:",
                     ephemeral=True,
+                    view=RelationshipActionUserSelectView(cog=self, action="create"),
                 )
                 return
             relationship_type = self._default_creatable_relationship_type()
@@ -445,7 +444,7 @@ class RelationshipCog(commands.Cog):
                 await self._send_ephemeral_chunked(
                     interaction,
                     self._format_user_prompt_lines(
-                        title="### Pending requests you can accept\nRun `/relationship action:accept user:@member`",
+                        title="### Pending requests you can accept\nUse the Accept button and choose a member.",
                         rows=rows,
                         partner_attr="subject_id",
                     ),
@@ -476,7 +475,7 @@ class RelationshipCog(commands.Cog):
                 await self._send_ephemeral_chunked(
                     interaction,
                     self._format_user_prompt_lines(
-                        title="### Pending requests you can reject\nRun `/relationship action:reject user:@member`",
+                        title="### Pending requests you can reject\nUse the Reject button and choose a member.",
                         rows=rows,
                         partner_attr="subject_id",
                     ),
@@ -500,7 +499,7 @@ class RelationshipCog(commands.Cog):
                 await self._send_ephemeral_chunked(
                     interaction,
                     self._format_user_prompt_lines(
-                        title="### Outgoing requests you can cancel\nRun `/relationship action:cancel_request user:@member`",
+                        title="### Outgoing requests you can cancel\nUse the Cancel button and choose a member.",
                         rows=rows,
                         partner_attr="object_id",
                     ),
@@ -524,7 +523,7 @@ class RelationshipCog(commands.Cog):
                 await self._send_ephemeral_chunked(
                     interaction,
                     self._format_user_prompt_lines(
-                        title="### Active relationships you can end\nRun `/relationship action:end user:@member`",
+                        title="### Active relationships you can end\nUse the End button and choose a member.",
                         rows=rows,
                         partner_attr="object_id",
                     ),
@@ -601,6 +600,53 @@ class RelationshipCog(commands.Cog):
         )
 
     @commands.Cog.listener()
+    async def on_ready(self) -> None:
+        if self.relationship_dashboard_channel_id is None:
+            return
+        if self.bot.user is None:
+            return
+
+        channel = self.bot.get_channel(self.relationship_dashboard_channel_id)
+        if not isinstance(channel, discord.TextChannel):
+            logger.warning(
+                "Relationship dashboard channel not found or unsupported. channel_id=%s",
+                self.relationship_dashboard_channel_id,
+            )
+            return
+
+        dashboard_message: discord.Message | None = None
+        if self.relationship_dashboard_message_id is not None:
+            try:
+                dashboard_message = await channel.fetch_message(self.relationship_dashboard_message_id)
+            except discord.NotFound:
+                logger.info(
+                    "Saved relationship dashboard message not found. channel_id=%s message_id=%s",
+                    channel.id,
+                    self.relationship_dashboard_message_id,
+                )
+
+        if dashboard_message is None:
+            async for message in channel.history(limit=50):
+                if message.author.id != self.bot.user.id:
+                    continue
+                if not message.embeds:
+                    continue
+                footer = message.embeds[0].footer
+                if footer and footer.text == DASHBOARD_MARKER_TEXT:
+                    dashboard_message = message
+                    break
+
+        if dashboard_message is None:
+            dashboard_message = await channel.send(embed=self._build_dashboard_embed(), view=RelationshipDashboardView())
+            logger.info("Posted relationship dashboard. channel_id=%s message_id=%s", channel.id, dashboard_message.id)
+        else:
+            await dashboard_message.edit(embed=self._build_dashboard_embed(), view=RelationshipDashboardView())
+            logger.info("Updated relationship dashboard. channel_id=%s message_id=%s", channel.id, dashboard_message.id)
+
+        if self.relationship_dashboard_message_id != dashboard_message.id:
+            self._persist_dashboard_message_id(dashboard_message.id)
+
+    @commands.Cog.listener()
     async def on_interaction(self, interaction: discord.Interaction) -> None:
         if interaction.type != discord.InteractionType.component or not interaction.data:
             return
@@ -609,62 +655,7 @@ class RelationshipCog(commands.Cog):
 
         if custom_id.startswith("relhub:"):
             action = custom_id.split(":", maxsplit=1)[1]
-
-            if action == "create":
-                await self._send_ephemeral_response(
-                    interaction,
-                    "Use `/relationship action:create user:@member` to start a request.",
-                )
-                return
-
-            if action == "end":
-                await self._send_ephemeral_response(
-                    interaction,
-                    "Use `/relationship action:end user:@member` to end a relationship.",
-                )
-                return
-
-            if action == "accept":
-                await self._send_ephemeral_response(
-                    interaction,
-                    "Use `/relationship action:accept` to list pending requests or add `user:@member` to accept now.",
-                )
-                return
-
-            if action == "reject":
-                await self._send_ephemeral_response(
-                    interaction,
-                    "Use `/relationship action:reject` to list pending requests or add `user:@member` to reject now.",
-                )
-                return
-
-            if action == "cancel_request":
-                await self._send_ephemeral_response(
-                    interaction,
-                    "Use `/relationship action:cancel_request` to list outgoing requests or add `user:@member` to cancel now.",
-                )
-                return
-
-            if action == "view":
-                rows = self.relationship_service.list_relationships(
-                    user_id=interaction.user.id,
-                    status=None,
-                    relationship_type=None,
-                    direction="all",
-                )
-                if not rows:
-                    await self._send_ephemeral_response(interaction, "No relationships found.")
-                    return
-
-                preview_rows = rows[:20]
-                lines = [self._format_relationship_summary_line(row) for row in preview_rows]
-                await self._send_ephemeral_chunked(
-                    interaction,
-                    [f"### My relationships ({len(preview_rows)} of {len(rows)})", *lines],
-                )
-                return
-
-            await self._send_ephemeral_response(interaction, "Unsupported dashboard action.")
+            await self._run_relationship_action(interaction, action=action, user=None)
             return
 
         parts = custom_id.split(":", maxsplit=3)
@@ -947,6 +938,26 @@ class RelationshipCog(commands.Cog):
             ephemeral=True,
         )
 
+    async def _admin_dashboard_channel_set(
+        self, interaction: discord.Interaction, announcement_channel: discord.TextChannel | None
+    ) -> None:
+        if announcement_channel is None:
+            await interaction.response.send_message("Provide `announcement_channel`.", ephemeral=True)
+            return
+        overrides = load_runtime_overrides()
+        overrides["RELATIONSHIP_DASHBOARD_CHANNEL_ID"] = str(announcement_channel.id)
+        overrides.pop("RELATIONSHIP_DASHBOARD_MESSAGE_ID", None)
+        save_runtime_overrides(overrides)
+        self.relationship_dashboard_channel_id = announcement_channel.id
+        self.relationship_dashboard_message_id = None
+        setattr(self.bot, "relationship_dashboard_channel_id", announcement_channel.id)
+        setattr(self.bot, "relationship_dashboard_message_id", None)
+        await interaction.response.send_message(
+            f"Relationship dashboard channel set to {announcement_channel.mention}. "
+            "The static dashboard will be posted or updated on next bot start.",
+            ephemeral=True,
+        )
+
     @app_commands.command(name="admin_relationship", description="Admin relationship hub.")
     @app_commands.describe(
         action="Admin action, or omit for usage help",
@@ -963,6 +974,7 @@ class RelationshipCog(commands.Cog):
             app_commands.Choice(name="type_remove", value="type_remove"),
             app_commands.Choice(name="type_list", value="type_list"),
             app_commands.Choice(name="set_updates_channel", value="set_updates_channel"),
+            app_commands.Choice(name="set_dashboard_channel", value="set_dashboard_channel"),
         ],
         status=[
             app_commands.Choice(name="pending", value="pending"),
@@ -1007,7 +1019,8 @@ class RelationshipCog(commands.Cog):
         if action is None:
             await interaction.response.send_message(
                 "### Admin relationship hub\n"
-                "Use `action` to run tools: `debug`, `edit`, `reset_user`, `type_upsert`, `type_remove`, `type_list`, `set_updates_channel`.",
+                "Use `action` to run tools: `debug`, `edit`, `reset_user`, `type_upsert`, "
+                "`type_remove`, `type_list`, `set_updates_channel`, `set_dashboard_channel`.",
                 ephemeral=True,
             )
             return
@@ -1054,6 +1067,9 @@ class RelationshipCog(commands.Cog):
             return
         if action == "set_updates_channel":
             await self._admin_updates_channel_set(interaction, announcement_channel)
+            return
+        if action == "set_dashboard_channel":
+            await self._admin_dashboard_channel_set(interaction, announcement_channel)
             return
 
         await interaction.response.send_message("Unsupported admin action selected.", ephemeral=True)
