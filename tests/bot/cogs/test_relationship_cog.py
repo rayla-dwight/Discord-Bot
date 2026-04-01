@@ -35,7 +35,8 @@ def test_relationship_create_posts_request_message_when_channel_configured() -> 
             reason="Relationship request created.",
             reason_code="REQUEST_CREATED",
             request_id="req-1",
-        )
+        ),
+        get_relationship_display_name=lambda _type: "Pet/Owner",
     )
     bot = SimpleNamespace(relationship_requests_channel_id=123)
     cog = RelationshipCog(bot=bot, relationship_service=service, restart_service=SimpleNamespace())
@@ -98,6 +99,17 @@ def test_relationship_cancel_calls_service() -> None:
 
     asyncio.run(cog.relationship_cancel.callback(cog, interaction, SimpleNamespace(id=2)))
     assert "REQUEST_CANCELLED" in interaction.response.send_message.await_args.args[0]
+
+
+def test_relationship_end_calls_service() -> None:
+    service = SimpleNamespace(
+        end_relationship_for_users=lambda **_kwargs: SimpleNamespace(reason="Relationship ended.", reason_code="RELATIONSHIP_ENDED")
+    )
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+
+    asyncio.run(cog.relationship_end.callback(cog, interaction, SimpleNamespace(id=2), None))
+    assert "RELATIONSHIP_ENDED" in interaction.response.send_message.await_args.args[0]
 
 
 def test_admin_relationship_edit_rejects_invalid_metadata_json() -> None:
