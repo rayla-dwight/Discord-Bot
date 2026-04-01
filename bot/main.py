@@ -138,7 +138,6 @@ def run() -> None:
         restart_service=restart_service,
         status_service=StatusService(),
         relationship_service=relationship_service,
-        relationship_requests_channel_id=settings.relationship_requests_channel_id,
     )
     if is_test_mode():
         logger.info("CODEX=TRUE detected; running in simulation mode. Discord API connection is disabled.")
