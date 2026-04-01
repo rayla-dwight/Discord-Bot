@@ -50,10 +50,21 @@ def test_admin_setup_in_guild_success(monkeypatch) -> None:
 
 def test_get_current_value_and_get_overrides(monkeypatch) -> None:
     cog = AdminSetupCog(bot=SimpleNamespace(), restart_service=SimpleNamespace())
-    monkeypatch.setattr("bot.cogs.admin_setup_cog.get_effective_config_values", lambda: {"LOG_LEVEL": "DEBUG"})
+    monkeypatch.setattr(
+        "bot.cogs.admin_setup_cog.get_effective_config_values",
+        lambda: {"LOG_LEVEL": "DEBUG", "DISCORD_BOT_TOKEN": "super-secret"},
+    )
     monkeypatch.setattr("bot.cogs.admin_setup_cog.load_runtime_overrides", lambda: {"LOG_LEVEL": "DEBUG"})
     assert cog.get_current_value("LOG_LEVEL") == "DEBUG"
+    assert cog.get_current_value("DISCORD_BOT_TOKEN") == "<hidden>"
     assert cog.get_overrides() == {"LOG_LEVEL": "DEBUG"}
+
+
+def test_variable_select_excludes_sensitive_keys() -> None:
+    cog = AdminSetupCog(bot=SimpleNamespace(), restart_service=SimpleNamespace())
+    select = VariableSelect(cog=cog)
+    option_values = {option.value for option in select.options}
+    assert "DISCORD_BOT_TOKEN" not in option_values
 
 
 def test_variable_select_and_modal_submit(monkeypatch) -> None:
