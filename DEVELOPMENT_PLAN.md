@@ -1,6 +1,15 @@
 # Production Development Plan: Modular Discord Bot (Python)
 
-> Framework target: **latest `discord.py` app commands** architecture, while keeping service boundaries compatible with Pycord-style patterns.
+> Framework target: **latest `discord.py` app commands** architecture.
+
+## Current phase snapshot (as of 2026-04-01)
+
+- **Overall status:** Phase 1 foundation is functionally complete and tested.
+- **Commands live:** `/ping`, `/restart`, `/admin_setup`.
+- **Architecture state:** Cog/service/utils separation is in place and covered by tests.
+- **Operational state:** Restart flow supports supervisor-friendly exit and runtime config overrides.
+
+---
 
 ## 1) High-Level Architecture Overview
 
@@ -8,352 +17,96 @@
 
 - **Bot bootstrap (`bot/main.py`)**
   - Initializes logging, config, and Discord client.
-  - Registers lifecycle hooks (`on_ready`, graceful shutdown path).
-  - Loads cogs dynamically from `bot/cogs/`.
+  - Loads cogs and syncs commands (guild-scoped or global).
+  - Handles startup status report and restart-requested exit behavior.
 
 - **Cogs layer (`bot/cogs/`)**
-  - Owns Discord-facing concerns only:
-    - Slash command definitions.
-    - Input parsing/validation at command boundary.
-    - Interaction responses and ephemeral/public message behavior.
-  - Calls services to execute business operations.
-  - Contains zero orchestration logic beyond request/response flow.
+  - Discord-facing command boundaries only.
+  - Slash commands implemented:
+    - `ping_cog.py` (`/ping`)
+    - `restart_cog.py` (`/restart`)
+    - `admin_setup_cog.py` (`/admin_setup`)
 
 - **Services layer (`bot/services/`)**
-  - Owns reusable business logic independent of Discord command objects.
-  - Consumes plain Python primitives/dataclasses and returns structured results.
-  - Includes:
-    - `status_service.py` for status reporting.
-    - `restart_service.py` for secure restart orchestration.
+  - `status_service.py`: persistent status-message get/create/edit semantics.
+  - `restart_service.py`: authorization + restart execution orchestration.
 
 - **Utils layer (`bot/utils/`)**
-  - Shared, cross-cutting helpers:
-    - Config parsing/validation.
-    - Logger factory.
-    - Authorization helper functions.
-    - Shutdown helper primitives.
-
-### Interaction Pattern
-
-1. User invokes slash command in Discord.
-2. Cog receives interaction and validates immediate command-shape inputs.
-3. Cog delegates to service with minimal, typed context (guild/user/channel IDs and request metadata).
-4. Service runs business logic and returns a result object (`success`, `reason`, `audit_fields`, etc.).
-5. Cog formats result into Discord response.
-6. Logging/audit events are emitted in both cog boundary and service boundary.
+  - `config.py`: env + runtime override loading/validation.
+  - `logger.py`: stream + file logging bootstrap.
+  - `permissions.py`: reusable restart-admin allowlist checks.
+  - `shutdown.py`: graceful close helper.
 
 ---
 
-## 2) Project Structure (Detailed)
+## 2) Persistent Backlog (Status)
 
-```text
-bot/
-  __init__.py
-  main.py                        # Entrypoint; bootstraps config, logging, client, cog loading
+Use statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 
-  cogs/
-    __init__.py
-    ping_cog.py                  # /ping command; health-latency style response only
-    restart_cog.py               # /restart command; permission gate + service call + ack UX
-    status_cog.py                # Optional admin/manual status command hooks (future)
+### A. Core Setup
 
-  services/
-    __init__.py
-    status_service.py            # Startup/shutdown/offline/online channel notifications
-    restart_service.py           # Restart intent workflow, authorization checks, graceful shutdown trigger
+1. **[DONE] Package skeleton and module boundaries**
+2. **[DONE] Typed config loader with validation**
+3. **[DONE] Structured logging bootstrap**
+4. **[DONE] Bot entrypoint + cog auto-loader**
+5. **[DONE] Test harness and coverage gate**
 
-  utils/
-    __init__.py
-    config.py                    # Env var loading, schema validation, typed settings object
-    logger.py                    # Structured logger setup (formatters, levels, contextual fields)
-    permissions.py               # Admin ID/role matching helpers, reusable guard logic
-    shutdown.py                  # Graceful shutdown helpers/signals; timeout and close sequencing
-    discord_format.py            # Shared embed/text formatting helpers for consistent UX
+### B. Command System
 
-  models/
-    __init__.py
-    service_results.py           # Typed result objects used between cogs and services
+1. **[DONE] `/ping` command boundary**
+2. **[TODO] Shared interaction/app-command error handler**
+3. **[IN_PROGRESS] Command audit logging pattern**
+   - Restart logs exist; standardization across all sensitive commands remains.
 
-  infra/
-    systemd/
-      adoption-bot.service       # Example systemd unit for supervised restarts
-    docker/
-      Dockerfile                 # Container image definition
-      compose.yaml               # Optional runtime config and restart policy example
+### C. Status System
 
-  tests/
-    test_permissions.py          # Permission edge cases
-    test_restart_service.py      # Restart flow and deny/allow paths
-    test_status_service.py       # Status message behavior
-    test_ping_cog.py             # Command boundary behavior and response expectations
+1. **[DONE] Status schema/templates baseline**
+   - Online / restarting / offline messaging primitives exist.
+2. **[DONE] `status_service.py` implemented**
+3. **[IN_PROGRESS] Lifecycle hooks wired**
+   - Startup online hook is complete.
+   - Explicit shutdown-complete reporting still needs integration.
+4. **[TODO] Retry/backoff for status channel failures**
 
-  docs/
-    architecture.md              # Stable architecture reference
-    operations.md                # Runbook: deploy/restart/troubleshoot
-    security.md                  # Permission model and threat considerations
-```
+### D. Restart System
+
+1. **[DONE] Restart security policy (deny-by-default allowlist)**
+2. **[DONE] Permission helper (`is_restart_admin`)**
+3. **[DONE] `restart_service.py` contract + result types**
+4. **[DONE] Graceful shutdown helper**
+5. **[DONE] `/restart` cog thin-controller behavior**
+6. **[DONE] Restart in-progress guard**
+7. **[IN_PROGRESS] Restart audit trail hardening**
+8. **[DONE] Supervisor interaction via dedicated restart exit code (`85`)**
+9. **[IN_PROGRESS] Restart failure-mode tests expansion**
+10. **[TODO] Operator runbook docs**
 
 ---
 
-## 3) TODO List (Prioritized, Persistent)
+## 3) Phase 2 Execution Plan (Next)
 
-Use this as the persistent backlog. Suggested statuses: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
+### Priority 1 — Reliability + Ops
 
-## A. Core Setup
+1. Implement shared app-command error boundary with correlation-friendly logging.
+2. Add bounded retries for status send/edit operations with timeout budget.
+3. Integrate shutdown-complete status report in graceful lifecycle path.
+4. Expand restart failure-mode tests (status failures, close timeout, duplicate attempts under race).
 
-1. **[DONE] Define package skeleton and module boundaries**
-   - Create directory/file scaffold (`cogs/services/utils/models/tests/docs`).
-   - Dependency: none.
+### Priority 2 — Governance + Audit
 
-2. **[DONE] Implement typed config loader**
-   - Add `utils/config.py` with required env validation on startup.
-   - Hard-fail boot if critical env vars are missing.
-   - Dependency: A1.
+5. Standardize structured audit events for all admin commands (`/restart`, `/admin_setup`).
+6. Add explicit reason codes for authorization failures and config override validation failures.
 
-3. **[DONE] Add structured logging bootstrap**
-   - Add JSON or consistent key/value logs with request/audit context.
-   - Dependency: A1.
+### Priority 3 — Documentation + Runbooks
 
-4. **[DONE] Build bot entrypoint + cog auto-loader**
-   - Load config/logger first, then register cogs.
-   - Dependency: A2, A3.
+7. Create `docs/operations.md` with production checklist:
+   - deploy,
+   - restart verification,
+   - rollback runtime overrides,
+   - incident diagnostics.
+8. Create `docs/security.md` with threat model and permission policy notes.
 
-5. **[IN_PROGRESS] Add basic test harness and lint/type tooling**
-   - Pytest + type checks + formatting config.
-   - Dependency: A1.
+### Priority 4 — Domain Features
 
-## B. Command System
-
-1. **[DONE] Implement `/ping` cog boundary only**
-   - Respond with latency/ack; no business logic in cog.
-   - Dependency: A4.
-
-2. **[TODO] Add shared interaction error handler**
-   - Standardize user-facing errors and internal logging.
-   - Dependency: A4.
-
-3. **[TODO] Add command audit logging middleware pattern**
-   - Capture invoker, guild, channel, command, outcome.
-   - Dependency: B1, B2.
-
-## C. Status System
-
-1. **[IN_PROGRESS] Define status message schema and templates**
-   - Startup online message, planned shutdown message, crash-recovery message (if detectable).
-   - Dependency: A2, A3.
-
-2. **[DONE] Implement `status_service.py`**
-   - Methods: `report_online`, `report_shutdown_start`, `report_shutdown_complete`.
-   - Dependency: C1.
-
-3. **[IN_PROGRESS] Hook lifecycle events into status service**
-   - On ready → online notice.
-   - Before graceful close → shutdown notice.
-   - Dependency: C2, A4.
-
-4. **[TODO] Add retry/backoff for status channel send failures**
-   - Avoid blocking shutdown forever; bounded retries.
-   - Dependency: C2.
-
-## D. Restart System (Critical, Detailed)
-
-1. **[DONE] Define restart security policy**
-   - Decide allowlist model: explicit user IDs and/or role IDs.
-   - Document precedence rules (deny-by-default).
-   - Dependency: A2.
-
-2. **[DONE] Implement reusable permission helper (`utils/permissions.py`)**
-   - `is_restart_admin(user_id, role_ids, config) -> bool`.
-   - Dependency: D1.
-
-3. **[IN_PROGRESS] Implement `restart_service.py` contract and result types**
-   - Methods:
-     - `validate_restart_request(...)`
-     - `begin_restart(...)`
-   - Returns typed result with state transitions + audit metadata.
-   - Dependency: D1, A1.
-
-4. **[DONE] Implement graceful shutdown helper (`utils/shutdown.py`)**
-   - Ordered shutdown: set draining flag → notify status → close Discord client → exit process.
-   - Dependency: C2, A4.
-
-5. **[IN_PROGRESS] Implement `/restart` cog as thin controller**
-   - Validate command context and defer response.
-   - Call service; map service result to Discord responses.
-   - Dependency: D2, D3, D4.
-
-6. **[DONE] Add restart in-progress guard**
-   - Prevent concurrent restart commands/races.
-   - Dependency: D3.
-
-7. **[IN_PROGRESS] Add audit trail for restart attempts**
-   - Log authorized/denied attempts with reason codes.
-   - Dependency: D5.
-
-8. **[TODO] Integrate external supervisor assumptions**
-   - systemd/Docker policy docs and sample configs.
-   - Ensure process exits with code that triggers supervisor restart.
-   - Dependency: D4.
-
-9. **[TODO] Write restart failure-mode tests**
-   - Permission denies, timeout, status-channel failure, duplicate requests.
-   - Dependency: D5, D6, D8.
-
-10. **[TODO] Document operator runbook for restarts**
-    - Expected Discord messages, logs, and recovery actions.
-    - Dependency: D8, D9.
-
----
-
-## 4) Restart System Design (Detailed)
-
-## A. `/restart` Command Flow
-
-1. Admin invokes `/restart` in Discord.
-2. `restart_cog.py` captures interaction context (user ID, roles, guild/channel IDs).
-3. Cog calls `restart_service.validate_restart_request(context)`.
-4. Service evaluates permission policy and restart lock state.
-5. If denied:
-   - Service returns `denied` with reason.
-   - Cog sends ephemeral denial response.
-   - Audit log records denied attempt.
-6. If allowed:
-   - Cog sends immediate ack/deferred response (ephemeral by default).
-   - Service enters restart state (`in_progress=True`) to block parallel attempts.
-   - Service requests status broadcast (“Restart initiated by admin ...”).
-   - Service triggers graceful shutdown utility.
-   - Process exits; supervisor restarts process externally.
-
-## B. Permission Validation Strategy
-
-- **Primary model**: deny-by-default allowlist.
-- Inputs:
-  - `RESTART_ADMIN_USER_IDS` (comma-separated IDs)
-  - `RESTART_ADMIN_ROLE_IDS` (comma-separated IDs)
-- Evaluation order:
-  1. If user ID explicitly allowlisted → allow.
-  2. Else if any caller role intersects allowlisted roles → allow.
-  3. Else deny.
-- Additional guards:
-  - Reject DMs (guild-only command) unless explicitly supported later.
-  - Optional two-person rule (future hardening): confirmation by second admin.
-
-## C. Service Responsibilities (`restart_service.py`)
-
-- Own restart policy checks (or invoke permissions utility).
-- Own restart state machine (`idle` → `authorized` → `draining` → `exiting`).
-- Coordinate calls to status/shutdown helpers.
-- Return typed service outcomes for cog rendering.
-- Emit audit logs with consistent reason codes.
-
-## D. Graceful Shutdown Sequence
-
-1. Set global “draining” flag to reject new sensitive operations.
-2. Send “restart starting” status message to configured status channel.
-3. Await in-flight critical operations with timeout budget.
-4. Close Discord client cleanly (`bot.close()`).
-5. Flush logs if needed.
-6. Exit process with supervisor-compatible code.
-
-## E. External Supervisor Interaction
-
-- **systemd**: `Restart=always` or `on-failure` depending on policy.
-- **Docker**: `restart: unless-stopped` (or orchestrator equivalent).
-- Bot never spawns a new process itself.
-- Restart success criteria:
-  - Process exits.
-  - Supervisor starts new process.
-  - New instance posts online status.
-
----
-
-## 5) Configuration Plan (Environment Variables)
-
-## Required
-
-- `DISCORD_BOT_TOKEN`
-  - Bot token for Discord authentication.
-
-- `STATUS_CHANNEL_ID`
-  - Channel ID where online/offline/restart status messages are posted.
-
-- `RESTART_ADMIN_USER_IDS`
-  - Comma-separated user IDs allowed to invoke restart.
-
-- `RESTART_ADMIN_ROLE_IDS`
-  - Comma-separated role IDs allowed to invoke restart.
-
-## Recommended
-
-- `LOG_LEVEL`
-  - Logging verbosity (`INFO`, `DEBUG`, etc.).
-
-- `ENVIRONMENT`
-  - Runtime label (`dev`, `staging`, `prod`) for log tagging/behavior toggles.
-
-- `SHUTDOWN_GRACE_SECONDS`
-  - Max wait for graceful shutdown operations.
-
-- `STATUS_SEND_TIMEOUT_SECONDS`
-  - Timeout for sending status messages before continuing shutdown.
-
-- `COMMAND_GUILD_IDS`
-  - Optional comma-separated guild IDs for scoped command sync in non-prod.
-
-## Optional Hardening
-
-- `RESTART_REQUIRE_EPHEMERAL_CONFIRM`
-  - Bool to require command confirmation UX before execution.
-
-- `AUDIT_CHANNEL_ID`
-  - Separate channel for sensitive action audit notifications.
-
----
-
-## 6) Risks & Edge Cases
-
-## Restart/Shutdown Failures
-
-- **Status message send fails before shutdown**
-  - Mitigation: bounded retries + timeout; proceed with shutdown and log warning.
-
-- **Bot crashes mid-shutdown**
-  - Mitigation: supervisor restarts automatically; startup posts recovery/online message.
-
-- **Supervisor misconfigured (no restart occurs)**
-  - Mitigation: deployment checklist + health monitoring + explicit ops runbook.
-
-## Permission & Security Risks
-
-- **Misconfigured allowlist (empty or wrong IDs)**
-  - Mitigation: startup validation and warning/error policy.
-
-- **Role hierarchy misunderstandings / spoof assumptions**
-  - Mitigation: compare immutable role IDs only; avoid name-based checks.
-
-- **Command abuse (spam restart attempts)**
-  - Mitigation: cooldown + in-progress lock + audit alerts.
-
-## Discord API/Operational Issues
-
-- **Rate limits during status/audit posting**
-  - Mitigation: retry with backoff and timeout budget.
-
-- **Interaction expires before long-running restart ack**
-  - Mitigation: defer response immediately, then follow up.
-
-- **Command sync drift across environments**
-  - Mitigation: explicit sync strategy using scoped guild IDs in non-prod.
-
----
-
-## Implementation Notes for Incremental Delivery
-
-- Deliver in thin vertical slices:
-  1. Config + logging + `/ping`.
-  2. Status reporting lifecycle.
-  3. Restart service + permission helpers.
-  4. `/restart` command wiring and tests.
-  5. Operations hardening and docs.
-- Keep cogs thin from day one to avoid future refactors.
-- Treat restart flow as security-sensitive and test-first.
+9. Design first moderation and server workflow cogs/services for the target community.
+10. Keep business logic in services and Discord specifics in cogs to preserve testability.
