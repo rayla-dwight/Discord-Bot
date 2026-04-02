@@ -41,6 +41,15 @@ Modular Discord bot foundation for an 18+ NSFW pet play server, implemented with
 5. Start the bot:
    - `python -m bot.main`
 
+## Testing & CI
+
+- **Coverage gate:** CI enforces a minimum test coverage of 80% (see `pyproject.toml`).
+- **Run tests locally:**
+   - `pip install -e .[dev]`
+   - `python -m pytest`
+- **Coverage options:** The project config uses `--cov=bot --cov-report=term-missing --cov-fail-under=80` via `pyproject.toml`'s pytest settings.
+- **Contributing:** When adding features or behavior, include tests covering new code paths and run the coverage check locally before opening PRs.
+
 ## Slash command registration
 
 - If `COMMAND_GUILD_ID` is set, commands sync to that guild for faster development iteration.

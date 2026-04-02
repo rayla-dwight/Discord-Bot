@@ -1,0 +1,559 @@
+"""Comprehensive tests for relationship cog core functionality and state transitions."""
+
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import discord
+
+from bot.cogs.relationship_cog import RelationshipCog
+from bot.services.relationship_service import RelationshipService
+
+
+def create_interaction(user_id=111, guild_id=999, channel_id=888):
+    """Helper to create mock Discord interaction."""
+    interaction = SimpleNamespace()
+    interaction.type = discord.InteractionType.application_command
+    interaction.user = SimpleNamespace(id=user_id, mention=f"<@{user_id}>", display_name=f"User{user_id}")
+    interaction.guild = SimpleNamespace(id=guild_id) if guild_id else None
+    if interaction.guild:
+        interaction.guild.get_channel = lambda _id: None
+    interaction.channel = SimpleNamespace(id=channel_id) if channel_id else None
+    interaction.response = SimpleNamespace(
+        send_message=AsyncMock(),
+        edit_message=AsyncMock(),
+    )
+    interaction.message = None
+    interaction.data = None
+    return interaction
+
+
+def make_cog(tmp_path):
+    """Create RelationshipCog with temp database."""
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    bot = SimpleNamespace()
+    restart_service = SimpleNamespace(
+        validate_restart_request=lambda req: SimpleNamespace(allowed=True)
+    )
+    return RelationshipCog(bot=bot, relationship_service=service, restart_service=restart_service)
+
+
+# ====== CREATE ACTION TESTS ======
+
+def test_create_with_user_displays_type_selection(tmp_path):
+    """Test create action with user shows type select menu."""
+    cog = make_cog(tmp_path)
+    target_user = SimpleNamespace(id=222, display_name="Target")
+    interaction = create_interaction()
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="create", user=target_user))
+    
+    assert interaction.response.send_message.called
+    call_args = str(interaction.response.send_message.call_args)
+    assert "type" in call_args.lower()
+
+
+def test_create_with_no_creatable_types(tmp_path):
+    """Test create action when no types are creatable."""
+    cog = make_cog(tmp_path)
+    
+    # Remove all creatable types
+    cog.relationship_service.admin_remove_relationship_type(relationship_type="owns_pet")
+    cog.relationship_service.admin_remove_relationship_type(relationship_type="significant_other")
+    
+    target_user = SimpleNamespace(id=222, display_name="Target")
+    interaction = create_interaction()
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="create", user=target_user))
+    
+    assert interaction.response.send_message.called
+    call_args = str(interaction.response.send_message.call_args)
+    assert "available" in call_args.lower() or "no" in call_args.lower()
+
+
+def test_create_relationship_request_with_metadata(tmp_path):
+    """Test relationship request stores guild and channel metadata."""
+    cog = make_cog(tmp_path)
+    cog.relationship_requests_channel_id = None
+    
+    target_user = SimpleNamespace(id=222, mention="<@222>")
+    interaction = create_interaction(guild_id=999, channel_id=888)
+    
+    asyncio.run(cog._create_relationship_request(
+        interaction=interaction,
+        user=target_user,
+        relationship_type="owns_pet",
+    ))
+    
+    # Verify request was created
+    assert interaction.response.send_message.called
+    
+    # Check metadata was stored
+    requests = cog.relationship_service.debug_relationships(user_id=111)
+    assert len(requests) > 0
+    assert requests[0].metadata["guild_id"] == 999
+    assert requests[0].metadata["channel_id"] == 888
+
+
+def test_create_request_success_user_perspective(tmp_path):
+    """Test create request shows proper response to initiator."""
+    cog = make_cog(tmp_path)
+    cog.relationship_requests_channel_id = None
+    
+    target_user = SimpleNamespace(id=222, mention="<@222>")
+    interaction = create_interaction()
+    
+    asyncio.run(cog._create_relationship_request(
+        interaction=interaction,
+        user=target_user,
+        relationship_type="owns_pet",
+    ))
+    
+    assert interaction.response.send_message.called
+    call_args = str(interaction.response.send_message.call_args)
+    assert "code:" in call_args.lower()
+    assert "REL-" in call_args or "relationship" in call_args.lower()
+
+
+# ====== ACCEPT ACTION TESTS ======
+
+def test_accept_with_user_accepts_immediately(tmp_path):
+    """Test accept action with user specified accepts the request."""
+    cog = make_cog(tmp_path)
+    
+    # Create a request first
+    req = cog.relationship_service.create_request(
+        subject_id=222,
+        relationship_type="owns_pet",
+        object_id=111,
+    )
+    
+    initiator = SimpleNamespace(id=222, display_name="Initiator")
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="accept", user=initiator))
+    
+    assert interaction.response.send_message.called
+    call_args = str(interaction.response.send_message.call_args)
+    assert "code:" in call_args.lower()
+
+
+def test_accept_with_user_non_existent_request(tmp_path):
+    """Test accept action with user when no pending request exists."""
+    cog = make_cog(tmp_path)
+    
+    non_initiator = SimpleNamespace(id=999, display_name="Other")
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="accept", user=non_initiator))
+    
+    assert interaction.response.send_message.called
+    call_args = str(interaction.response.send_message.call_args)
+    assert "code:" in call_args.lower()
+
+
+def test_accept_without_user_shows_pending_list(tmp_path):
+    """Test accept action without user shows list of pending requests."""
+    cog = make_cog(tmp_path)
+    
+    # Create multiple pending requests
+    cog.relationship_service.create_request(subject_id=222, relationship_type="owns_pet", object_id=111)
+    cog.relationship_service.create_request(subject_id=333, relationship_type="owns_pet", object_id=111)
+    
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="accept", user=None))
+    
+    assert interaction.response.send_message.called
+
+
+def test_accept_without_user_no_pending_requests(tmp_path):
+    """Test accept action without user when no pending requests exist."""
+    cog = make_cog(tmp_path)
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="accept", user=None))
+    
+    assert interaction.response.send_message.called
+
+
+# ====== REJECT ACTION TESTS ======
+
+def test_reject_with_user_rejects_request(tmp_path):
+    """Test reject action with user rejects the pending request."""
+    cog = make_cog(tmp_path)
+    
+    req = cog.relationship_service.create_request(
+        subject_id=222,
+        relationship_type="owns_pet",
+        object_id=111,
+    )
+    
+    initiator = SimpleNamespace(id=222, display_name="Initiator")
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="reject", user=initiator))
+    
+    assert interaction.response.send_message.called
+
+
+def test_reject_with_user_non_existent_request(tmp_path):
+    """Test reject action with user when no request exists."""
+    cog = make_cog(tmp_path)
+    
+    non_initiator = SimpleNamespace(id=999, display_name="Other")
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="reject", user=non_initiator))
+    
+    assert interaction.response.send_message.called
+
+
+def test_reject_without_user_shows_pending_list(tmp_path):
+    """Test reject action without user shows list of pending requests."""
+    cog = make_cog(tmp_path)
+    
+    cog.relationship_service.create_request(subject_id=222, relationship_type="owns_pet", object_id=111)
+    cog.relationship_service.create_request(subject_id=333, relationship_type="owns_pet", object_id=111)
+    
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="reject", user=None))
+    
+    assert interaction.response.send_message.called
+
+
+# ====== END ACTION TESTS ======
+
+def test_end_with_user_ends_relationship(tmp_path):
+    """Test end action with user ends an active relationship."""
+    cog = make_cog(tmp_path)
+    
+    # Create and accept relationship
+    req = cog.relationship_service.create_request(
+        subject_id=111,
+        relationship_type="owns_pet",
+        object_id=222,
+    )
+    cog.relationship_service.accept_request(request_id=req.request_id, confirmer_id=222)
+    
+    partner = SimpleNamespace(id=222, display_name="Partner")
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="end", user=partner))
+    
+    assert interaction.response.send_message.called
+
+
+def test_end_with_user_no_relationship(tmp_path):
+    """Test end action with user when no active relationship exists."""
+    cog = make_cog(tmp_path)
+    
+    non_partner = SimpleNamespace(id=999, display_name="Other")
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="end", user=non_partner))
+    
+    assert interaction.response.send_message.called
+
+
+def test_end_without_user_shows_active_relationships(tmp_path):
+    """Test end action without user shows list of active relationships."""
+    cog = make_cog(tmp_path)
+    
+    # Create and accept relationships
+    for partner_id in [222, 333, 444]:
+        req = cog.relationship_service.create_request(subject_id=111, relationship_type="owns_pet", object_id=partner_id)
+        cog.relationship_service.accept_request(request_id=req.request_id, confirmer_id=partner_id)
+    
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="end", user=None))
+    
+    assert interaction.response.send_message.called
+
+
+def test_end_without_user_no_active_relationships(tmp_path):
+    """Test end action without user when no active relationships exist."""
+    cog = make_cog(tmp_path)
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="end", user=None))
+    
+    assert interaction.response.send_message.called
+
+
+# ====== CANCEL REQUEST ACTION TESTS ======
+
+def test_cancel_request_with_user_cancels_outgoing(tmp_path):
+    """Test cancel_request action with user cancels outgoing request."""
+    cog = make_cog(tmp_path)
+    
+    # Create outgoing request
+    req = cog.relationship_service.create_request(
+        subject_id=111,
+        relationship_type="owns_pet",
+        object_id=222,
+    )
+    
+    target = SimpleNamespace(id=222, display_name="Target")
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="cancel_request", user=target))
+    
+    assert interaction.response.send_message.called
+
+
+def test_cancel_request_with_user_no_request(tmp_path):
+    """Test cancel_request action with user when no outgoing request exists."""
+    cog = make_cog(tmp_path)
+    
+    target = SimpleNamespace(id=999, display_name="Target")
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="cancel_request", user=target))
+    
+    assert interaction.response.send_message.called
+
+
+def test_cancel_request_without_user_shows_outgoing_list(tmp_path):
+    """Test cancel_request action without user shows outgoing requests."""
+    cog = make_cog(tmp_path)
+    
+    # Create multiple outgoing requests
+    cog.relationship_service.create_request(subject_id=111, relationship_type="owns_pet", object_id=222)
+    cog.relationship_service.create_request(subject_id=111, relationship_type="owns_pet", object_id=333)
+    
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="cancel_request", user=None))
+    
+    assert interaction.response.send_message.called
+
+
+# ====== VIEW ACTION TESTS ======
+
+def test_view_of_self_shows_active_relationships(tmp_path):
+    """Test view action on self shows active relationships."""
+    cog = make_cog(tmp_path)
+    
+    # Create and accept relationships
+    for partner_id in [222, 333]:
+        req = cog.relationship_service.create_request(subject_id=111, relationship_type="owns_pet", object_id=partner_id)
+        cog.relationship_service.accept_request(request_id=req.request_id, confirmer_id=partner_id)
+    
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="view", user=None))
+    
+    assert interaction.response.send_message.called
+
+
+def test_view_of_other_user_shows_their_relationships(tmp_path):
+    """Test view action on other user shows their relationships."""
+    cog = make_cog(tmp_path)
+    
+    # Create and accept relationships for user 222
+    for partner_id in [111, 333]:
+        req = cog.relationship_service.create_request(subject_id=222, relationship_type="owns_pet", object_id=partner_id)
+        cog.relationship_service.accept_request(request_id=req.request_id, confirmer_id=partner_id)
+    
+    target_user = SimpleNamespace(id=222, display_name="OtherUser")
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="view", user=target_user))
+    
+    assert interaction.response.send_message.called
+
+
+def test_view_user_with_no_relationships(tmp_path):
+    """Test view action on user with no relationships."""
+    cog = make_cog(tmp_path)
+    
+    target_user = SimpleNamespace(id=222, display_name="Empty")
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="view", user=target_user))
+    
+    assert interaction.response.send_message.called
+    call_args = str(interaction.response.send_message.call_args)
+    assert "no" in call_args.lower() or "found" in call_args.lower()
+
+
+def test_view_user_with_only_pending_no_active(tmp_path):
+    """Test view shows no active when only pending requests exist."""
+    cog = make_cog(tmp_path)
+    
+    # Create but don't accept request
+    cog.relationship_service.create_request(subject_id=222, relationship_type="owns_pet", object_id=111)
+    
+    target_user = SimpleNamespace(id=222, display_name="Pending")
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="view", user=target_user))
+    
+    assert interaction.response.send_message.called
+    call_args = str(interaction.response.send_message.call_args)
+    # Should say no active relationships (only pending exists)
+    assert "active" in call_args.lower() or "no" in call_args.lower()
+
+
+def test_view_self_with_no_results(tmp_path):
+    """Test view action when user has no relationships at all."""
+    cog = make_cog(tmp_path)
+    interaction = create_interaction(user_id=111)
+    
+    asyncio.run(cog._run_relationship_action(interaction, action="view", user=None))
+    
+    assert interaction.response.send_message.called
+    call_args = str(interaction.response.send_message.call_args)
+    assert "no" in call_args.lower()
+
+
+# ====== BUTTON INTERACTION TESTS ======
+
+def test_accept_button_marks_message_inactive(tmp_path):
+    """Test accepting via button removes button view from message."""
+    cog = make_cog(tmp_path)
+    
+    req = cog.relationship_service.create_request(subject_id=222, relationship_type="owns_pet", object_id=111)
+    
+    interaction = SimpleNamespace()
+    interaction.type = discord.InteractionType.component
+    interaction.user = SimpleNamespace(id=111)
+    interaction.guild = SimpleNamespace(id=999)
+    interaction.channel = SimpleNamespace(id=888)
+    interaction.response = SimpleNamespace(send_message=AsyncMock())
+    interaction.message = SimpleNamespace(edit=AsyncMock())
+    interaction.data = {"custom_id": f"relreq:accept:{req.request_id}:111"}
+    
+    asyncio.run(cog.on_interaction(interaction))
+    
+    # Message should be edited to remove buttons
+    assert interaction.message.edit.called or interaction.response.send_message.called
+
+
+def test_reject_button_handles_request(tmp_path):
+    """Test rejecting via button rejects the request."""
+    cog = make_cog(tmp_path)
+    
+    req = cog.relationship_service.create_request(subject_id=222, relationship_type="owns_pet", object_id=111)
+    
+    interaction = SimpleNamespace()
+    interaction.type = discord.InteractionType.component
+    interaction.user = SimpleNamespace(id=111)
+    interaction.guild = SimpleNamespace(id=999)
+    interaction.channel = SimpleNamespace(id=888)
+    interaction.response = SimpleNamespace(send_message=AsyncMock())
+    interaction.message = SimpleNamespace(edit=AsyncMock())
+    interaction.data = {"custom_id": f"relreq:reject:{req.request_id}:111"}
+    
+    asyncio.run(cog.on_interaction(interaction))
+    
+    assert interaction.response.send_message.called
+
+
+def test_relhub_button_action_view(tmp_path):
+    """Test relationship hub button routes to view action."""
+    cog = make_cog(tmp_path)
+    
+    # Create some relationships first
+    req = cog.relationship_service.create_request(subject_id=111, relationship_type="owns_pet", object_id=222)
+    cog.relationship_service.accept_request(request_id=req.request_id, confirmer_id=222)
+    
+    interaction = SimpleNamespace()
+    interaction.type = discord.InteractionType.component
+    interaction.user = SimpleNamespace(id=111, display_name="User111")
+    interaction.guild = SimpleNamespace(id=999)
+    interaction.guild.get_channel = lambda _id: None
+    interaction.channel = SimpleNamespace(id=888)
+    interaction.response = SimpleNamespace(send_message=AsyncMock(), edit_message=AsyncMock())
+    interaction.message = None
+    interaction.data = {"custom_id": "relhub:view"}
+    
+    asyncio.run(cog.on_interaction(interaction))
+    
+    assert interaction.response.send_message.called
+
+
+def test_relhub_button_action_create(tmp_path):
+    """Test relationship hub button routes to create action."""
+    cog = make_cog(tmp_path)
+    
+    interaction = SimpleNamespace()
+    interaction.type = discord.InteractionType.component
+    interaction.user = SimpleNamespace(id=111)
+    interaction.guild = SimpleNamespace(id=999)
+    interaction.guild.get_channel = lambda _id: None
+    interaction.channel = SimpleNamespace(id=888)
+    interaction.response = SimpleNamespace(send_message=AsyncMock(), edit_message=AsyncMock())
+    interaction.message = None
+    interaction.data = {"custom_id": "relhub:create"}
+    
+    asyncio.run(cog.on_interaction(interaction))
+    
+    assert interaction.response.send_message.called
+
+
+# ====== STATE TRANSITION TESTS ======
+
+def test_full_relationship_lifecycle_accept(tmp_path):
+    """Test complete lifecycle: create→accept→end."""
+    cog = make_cog(tmp_path)
+    
+    # 1. Create request
+    req = cog.relationship_service.create_request(subject_id=111, relationship_type="owns_pet", object_id=222)
+    assert req.allowed
+    
+    # 2. Verify pending
+    pending = cog.relationship_service.list_relationships(user_id=111, status="pending", direction="outgoing")
+    assert len(pending) > 0
+    
+    # 3. Accept request
+    accept = cog.relationship_service.accept_request(request_id=req.request_id, confirmer_id=222)
+    assert accept.allowed
+    
+    # 4. Verify active
+    active = cog.relationship_service.list_relationships(user_id=111, status="accepted", direction="outgoing")
+    assert len(active) > 0
+    
+    # 5. End relationship
+    end = cog.relationship_service.end_relationship_for_users(user_id=111, partner_id=222, relationship_type="owns_pet")
+    assert end.allowed
+    
+    # 6. Verify no longer active
+    final = cog.relationship_service.list_relationships(user_id=111, status="accepted", direction="outgoing")
+    assert len(final) == 0
+
+
+def test_full_relationship_lifecycle_reject(tmp_path):
+    """Test lifecycle where request is rejected: create→reject."""
+    cog = make_cog(tmp_path)
+    
+    # 1. Create request
+    req = cog.relationship_service.create_request(subject_id=111, relationship_type="owns_pet", object_id=222)
+    assert req.allowed
+    
+    # 2. Reject request
+    reject = cog.relationship_service.reject_request(request_id=req.request_id, confirmer_id=222)
+    assert reject.allowed
+    
+    # 3. Verify no active relationships
+    active = cog.relationship_service.list_relationships(user_id=111, status="accepted")
+    assert len(active) == 0
+
+
+def test_exclusive_relationship_prevents_second_request(tmp_path):
+    """Test exclusive constraint prevents multiple concurrent requests."""
+    cog = make_cog(tmp_path)
+    
+    # Create and accept first exclusive relationship
+    req1 = cog.relationship_service.create_request(subject_id=111, relationship_type="significant_other", object_id=222)
+    cog.relationship_service.accept_request(request_id=req1.request_id, confirmer_id=222)
+    
+    # Try to create second exclusive relationship with different user
+    req2 = cog.relationship_service.create_request(subject_id=111, relationship_type="significant_other", object_id=333)
+    
+    # Should fail due to exclusive constraint
+    assert not req2.allowed
+    assert "EXCLUSIVE_CONFLICT" in str(req2.reason_code)

@@ -245,7 +245,7 @@ def test_accept_request_rejects_non_participant(tmp_path) -> None:
 
 def test_import_legacy_adoption_relationships_imports_active_only(tmp_path) -> None:
     legacy_db = tmp_path / "legacy.sqlite3"
-    with sqlite3.connect(legacy_db) as conn:
+    with sqlite3.connect(str(legacy_db)) as conn:
         conn.execute(
             """
             CREATE TABLE adoption_relationships (

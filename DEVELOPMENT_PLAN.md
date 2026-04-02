@@ -64,6 +64,7 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 3. **[DONE]** Admin relationship tooling.
 4. **[DONE]** Request channel projection and interaction handling.
 5. **[TODO]** Expanded moderation/report escalation workflow integration.
+6. **[IN_PROGRESS]** Testing: add unit and integration tests targeting `relationship_cog` flows and the legacy importer (`bot/tools/import_legacy_relationships.py`) to improve coverage.
 
 ### D) Reliability and operations
 
@@ -72,6 +73,7 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 3. **[DONE]** Production operations runbook.
 4. **[DONE]** Security notes and threat model.
 5. **[TODO]** Additional chaos-style restart and Discord API failure simulations.
+6. **[IN_PROGRESS]** Fix SQLite connection/resource leaks in services and tests; add tests exercising lifecycle code to reduce ResourceWarnings and improve reliability.
 
 ---
 
@@ -81,3 +83,4 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 2. Add richer operator telemetry dashboards for command outcomes and error reason codes.
 3. Expand role and channel policy controls for relationship actions.
 4. Continue improving migration tooling for any additional legacy datasets.
+5. Increase test coverage to meet the 80% gate and eliminate DB resource warnings by adding targeted tests and fixing connection handling.

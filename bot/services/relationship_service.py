@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -98,10 +99,17 @@ class RelationshipService:
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self):
         conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-        return conn
+        try:
+            conn.row_factory = sqlite3.Row
+            yield conn
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
     def _initialize(self) -> None:
         with self._connect() as conn:
@@ -637,7 +645,7 @@ class RelationshipService:
         type_def = self.relationship_types["owns_pet"]
 
         logger.info("Starting legacy adoption import from %s into %s", legacy_db_path, self.db_path)
-        with sqlite3.connect(legacy_db_path) as legacy_conn, self._connect() as conn:
+        with sqlite3.connect(str(legacy_db_path)) as legacy_conn, self._connect() as conn:
             legacy_conn.row_factory = sqlite3.Row
             legacy_rows = legacy_conn.execute(
                 """
