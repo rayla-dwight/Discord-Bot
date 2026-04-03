@@ -144,6 +144,30 @@ def test_create_relationship_request_success(tmp_path):
     assert "code:" in call_args.lower()
 
 
+def test_create_relationship_request_supports_reverse_role_selection(tmp_path):
+    """Test creating a relationship request when requester chooses reverse role."""
+    cog = make_cog_with_service(tmp_path)
+    cog.relationship_requests_channel_id = None
+    target_user = SimpleNamespace(id=222, mention="<@222>")
+    interaction = create_interaction()
+
+    asyncio.run(cog._create_relationship_request(
+        interaction=interaction,
+        user=target_user,
+        relationship_type="owns_pet",
+        requester_is_subject=False,
+    ))
+
+    assert interaction.response.send_message.called
+    rows = cog.relationship_service.list_relationships(
+        user_id=interaction.user.id,
+        status="pending",
+        relationship_type="owned_by",
+        direction="outgoing",
+    )
+    assert len(rows) == 1
+
+
 def test_on_interaction_component_non_component_type(tmp_path):
     """Test on_interaction ignores non-component interactions."""
     cog = make_cog_with_service(tmp_path)

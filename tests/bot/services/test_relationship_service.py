@@ -224,6 +224,21 @@ def test_create_request_rejects_non_creatable_direction(tmp_path) -> None:
     assert decision.reason_code == "INVALID_DIRECTION"
 
 
+def test_create_request_allows_non_creatable_direction_when_reverse_is_creatable(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    decision = service.create_request(
+        subject_id=1,
+        relationship_type="owned_by",
+        object_id=2,
+        allow_reverse_request=True,
+    )
+
+    assert decision.allowed is True
+    rows = service.debug_relationships(request_id=decision.request_id)
+    assert {row.relationship_type for row in rows} == {"owned_by", "owns_pet"}
+
+
 def test_create_request_rejects_self_relationship_for_non_self_allowed_type(tmp_path) -> None:
     service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
 

@@ -320,12 +320,16 @@ class RelationshipService:
         relationship_type: str,
         object_id: int,
         metadata: dict[str, Any] | None = None,
+        allow_reverse_request: bool = False,
     ) -> RelationshipDecision:
         rel = self.relationship_types.get(relationship_type)
         if rel is None:
             return RelationshipDecision(False, "Unknown relationship type.", "UNKNOWN_RELATIONSHIP_TYPE")
         if not rel.creatable:
-            return RelationshipDecision(False, "This relationship direction is not creatable.", "INVALID_DIRECTION")
+            reverse_def = self.relationship_types.get(rel.reverse_type)
+            can_create_reverse = bool(reverse_def and reverse_def.creatable)
+            if not (allow_reverse_request and can_create_reverse):
+                return RelationshipDecision(False, "This relationship direction is not creatable.", "INVALID_DIRECTION")
         if subject_id == object_id and not rel.allow_self:
             return RelationshipDecision(False, "Self relationships are not allowed.", "SELF_RELATIONSHIP_INVALID")
 
