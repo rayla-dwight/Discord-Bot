@@ -55,6 +55,41 @@ ANNOUNCEMENT_TEMPLATE_KEYS: dict[str, str] = {
     "member_left": "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_MEMBER_LEFT",
 }
 
+TYPE_UPSERT_PRESETS: dict[str, dict[str, object]] = {
+    "directional_default": {
+        "reverse_suffix": "_reverse",
+        "creatable": True,
+        "exclusive": False,
+        "allow_self": False,
+        "temporary": False,
+        "active": True,
+    },
+    "reciprocal_shared": {
+        "reverse_same_as_forward": True,
+        "creatable": True,
+        "exclusive": False,
+        "allow_self": False,
+        "temporary": False,
+        "active": True,
+    },
+    "exclusive_pair": {
+        "reverse_same_as_forward": True,
+        "creatable": True,
+        "exclusive": True,
+        "allow_self": False,
+        "temporary": False,
+        "active": True,
+    },
+    "temporary_directional": {
+        "reverse_suffix": "_reverse",
+        "creatable": True,
+        "exclusive": False,
+        "allow_self": False,
+        "temporary": True,
+        "active": True,
+    },
+}
+
 
 class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
     def __init__(self, *, cog: "RelationshipCog") -> None:
@@ -683,9 +718,11 @@ class AdminRelationshipActionSelect(discord.ui.Select):
             "type_upsert": (
                 "### Admin: type_upsert\n"
                 "Required:\n"
-                "- `relationship_type`, `reverse_type`\n\n"
+                "- `relationship_type`\n"
+                "- `type_preset` (predefined argument bundle)\n\n"
                 "Optional:\n"
-                "- `display_name`, `creatable`, `exclusive`, `allow_self`, `temporary`, `active`"
+                "- `display_name` (alias shown to users)\n"
+                "- `reverse_type` (only needed for custom reverse key)"
             ),
             "type_remove": (
                 "### Admin: type_remove\n"
@@ -1817,26 +1854,48 @@ class RelationshipCog(commands.Cog):
         relationship_type: str | None,
         reverse_type: str | None,
         display_name: str | None = None,
+        type_preset: str = "directional_default",
         creatable: bool = True,
         exclusive: bool = False,
         allow_self: bool = False,
         temporary: bool = False,
         active: bool = True,
     ) -> None:
-        if not relationship_type or not reverse_type:
+        if not relationship_type:
             await interaction.response.send_message(
-                "type_upsert requires `relationship_type` and `reverse_type`.",
+                "type_upsert requires `relationship_type`.",
                 ephemeral=True,
             )
             return
+        preset = TYPE_UPSERT_PRESETS.get(type_preset)
+        if preset is None:
+            await interaction.response.send_message(
+                "type_upsert requires a valid `type_preset`.",
+                ephemeral=True,
+            )
+            return
+
+        cleaned_relationship_type = relationship_type.strip()
+        resolved_reverse_type = reverse_type.strip() if reverse_type else None
+        if not resolved_reverse_type:
+            if bool(preset.get("reverse_same_as_forward")):
+                resolved_reverse_type = cleaned_relationship_type
+            else:
+                reverse_suffix = str(preset.get("reverse_suffix", "_reverse"))
+                resolved_reverse_type = f"{cleaned_relationship_type}{reverse_suffix}"
+
         decision = self.relationship_service.admin_upsert_relationship_type(
-            relationship_type=relationship_type.strip(),
-            reverse_type=reverse_type.strip(),
+            relationship_type=cleaned_relationship_type,
+            reverse_type=resolved_reverse_type,
             display_name=display_name.strip() if display_name else None,
-            creatable=creatable,
-            exclusive=exclusive,
-            allow_self=allow_self,
-            attributes={"temporary": temporary, "active": active},
+            creatable=bool(preset.get("creatable", creatable)),
+            exclusive=bool(preset.get("exclusive", exclusive)),
+            allow_self=bool(preset.get("allow_self", allow_self)),
+            attributes={
+                "temporary": bool(preset.get("temporary", temporary)),
+                "active": bool(preset.get("active", active)),
+                "type_preset": type_preset,
+            },
         )
         await interaction.response.send_message(
             f"{decision.reason} (code: {decision.reason_code})",
@@ -1972,6 +2031,7 @@ class RelationshipCog(commands.Cog):
         user="User target for debug/reset/edit workflows",
         request_id="Relationship request ID for debug/edit",
         relationship_id="Relationship request ID for edit",
+        type_preset="Preset arguments bundle for type_upsert",
     )
     @app_commands.choices(
         action=[
@@ -2002,6 +2062,12 @@ class RelationshipCog(commands.Cog):
             app_commands.Choice(name="set_now", value="set_now"),
             app_commands.Choice(name="clear", value="clear"),
         ],
+        type_preset=[
+            app_commands.Choice(name="Directional Default", value="directional_default"),
+            app_commands.Choice(name="Reciprocal Shared", value="reciprocal_shared"),
+            app_commands.Choice(name="Exclusive Pair", value="exclusive_pair"),
+            app_commands.Choice(name="Temporary Directional", value="temporary_directional"),
+        ],
     )
     async def admin_relationship(
         self,
@@ -2021,6 +2087,7 @@ class RelationshipCog(commands.Cog):
         confirmed_at_mode: str = "keep",
         metadata_json: str | None = None,
         display_name: str | None = None,
+        type_preset: str = "directional_default",
         creatable: bool = True,
         exclusive: bool = False,
         allow_self: bool = False,
@@ -2082,6 +2149,7 @@ class RelationshipCog(commands.Cog):
                 relationship_type,
                 reverse_type,
                 display_name=display_name,
+                type_preset=type_preset,
                 creatable=creatable,
                 exclusive=exclusive,
                 allow_self=allow_self,
