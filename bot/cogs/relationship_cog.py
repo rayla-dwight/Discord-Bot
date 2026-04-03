@@ -47,6 +47,14 @@ EMOJIS = {
     "sparkles": "✨",
 }
 
+ANNOUNCEMENT_TEMPLATE_KEYS: dict[str, str] = {
+    "pet": "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_PET",
+    "partner": "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_PARTNER",
+    "generic": "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_GENERIC",
+    "ended": "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_ENDED",
+    "member_left": "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_MEMBER_LEFT",
+}
+
 
 class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
     def __init__(self, *, cog: "RelationshipCog") -> None:
@@ -635,6 +643,12 @@ class AdminRelationshipActionSelect(discord.ui.Select):
                 description="Pick where the static relationship dashboard lives.",
                 emoji="📌",
             ),
+            discord.SelectOption(
+                label="Set Announcement Template",
+                value="set_announcement_template",
+                description="Customize relationship flavor text with safe tag placeholders.",
+                emoji="🎭",
+            ),
         ]
         super().__init__(
             placeholder="Pick an admin workflow...",
@@ -692,6 +706,16 @@ class AdminRelationshipActionSelect(discord.ui.Select):
                 "### Admin: set_dashboard_channel\n"
                 "Required:\n"
                 "- `/admin_relationship action:set_dashboard_channel announcement_channel:#channel`"
+            ),
+            "set_announcement_template": (
+                "### Admin: set_announcement_template\n"
+                "Required:\n"
+                "- `template_scope`: pet, partner, generic, ended, member_left\n"
+                "- `template_text` (empty clears override)\n\n"
+                "Safe tag placeholders:\n"
+                "- pair templates: `[[initiator]]` and `[[target]]`\n"
+                "- member-left template: `[[member]]` and optional `[[count]]`\n"
+                "Also supports legacy placeholders: `{user1}`, `{user2}`, `{user}`, `{count}`."
             ),
         }
         await interaction.response.edit_message(content=guidance[selected], view=None)
@@ -932,7 +956,13 @@ class RelationshipCog(commands.Cog):
     def _format_template(self, template: str, user1_id: int, user2_id: int, relationship_type: str | None = None) -> str:
         """Format a template string with user mentions and relationship info."""
         display_name = self.relationship_service.get_relationship_display_name(relationship_type or "unknown")
-        return template.format(
+        initiator_mention = f"<@{user1_id}>"
+        target_mention = f"<@{user2_id}>"
+        templ = (
+            template.replace("[[initiator]]", initiator_mention)
+            .replace("[[target]]", target_mention)
+        )
+        rendered = templ.format_map(_SafeTemplateValues(
             user1=f"<@{user1_id}>",
             user2=f"<@{user2_id}>",
             relationship=display_name,
@@ -944,7 +974,10 @@ class RelationshipCog(commands.Cog):
             info=EMOJIS['info'],
             paw=EMOJIS['paw'],
             crown=EMOJIS['crown'],
-        )
+        ))
+        if initiator_mention not in rendered or target_mention not in rendered:
+            rendered = f"{rendered}\n{EMOJIS['info']} Tags: {initiator_mention} {target_mention}"
+        return rendered
 
     def _generate_creation_announcement(
         self, user1_id: int, user2_id: int, relationship_type: str | None
@@ -1029,8 +1062,9 @@ class RelationshipCog(commands.Cog):
         custom_template = self._get_custom_template("RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_MEMBER_LEFT")
         if custom_template:
             title = f"{EMOJIS['warning']} Server Departure Notice"
-            # For member left, we need to handle the count specially
-            description = custom_template.format(
+            mention = f"<@{member_id}>"
+            templ = custom_template.replace("[[member]]", mention).replace("[[count]]", str(ended_count))
+            description = templ.format_map(_SafeTemplateValues(
                 user=f"<@{member_id}>",
                 count=ended_count,
                 heart=EMOJIS['heart'],
@@ -1042,7 +1076,9 @@ class RelationshipCog(commands.Cog):
                 paw=EMOJIS['paw'],
                 crown=EMOJIS['crown'],
                 warning=EMOJIS['warning'],
-            )
+            ))
+            if mention not in description:
+                description = f"{description}\n{EMOJIS['info']} Tags: {mention}"
             return title, description, EMBED_COLORS["warning"]
 
         # Default message
@@ -1873,6 +1909,63 @@ class RelationshipCog(commands.Cog):
             ephemeral=True,
         )
 
+    async def _admin_announcement_template_set(
+        self,
+        interaction: discord.Interaction,
+        template_scope: str | None,
+        template_text: str | None,
+    ) -> None:
+        if template_scope not in ANNOUNCEMENT_TEMPLATE_KEYS:
+            await interaction.response.send_message(
+                "Provide `template_scope` as one of: pet, partner, generic, ended, member_left.",
+                ephemeral=True,
+            )
+            return
+
+        key = ANNOUNCEMENT_TEMPLATE_KEYS[template_scope]
+        cleaned = (template_text or "").strip()
+
+        if cleaned and template_scope != "member_left":
+            if ("[[initiator]]" not in cleaned and "{user1}" not in cleaned) or (
+                "[[target]]" not in cleaned and "{user2}" not in cleaned
+            ):
+                await interaction.response.send_message(
+                    "Pair templates must include initiator and target placeholders: "
+                    "`[[initiator]]` + `[[target]]` (or legacy `{user1}` + `{user2}`).",
+                    ephemeral=True,
+                )
+                return
+        if cleaned and template_scope == "member_left":
+            if "[[member]]" not in cleaned and "{user}" not in cleaned:
+                await interaction.response.send_message(
+                    "Member-left templates must include `[[member]]` (or legacy `{user}`).",
+                    ephemeral=True,
+                )
+                return
+
+        overrides = load_runtime_overrides()
+        if cleaned:
+            overrides[key] = cleaned
+        else:
+            overrides.pop(key, None)
+        save_runtime_overrides(overrides)
+
+        if not cleaned:
+            await interaction.response.send_message(
+                f"Cleared custom template override for `{template_scope}`.",
+                ephemeral=True,
+            )
+            return
+
+        if template_scope == "member_left":
+            preview = cleaned.replace("[[member]]", "<@111>").replace("[[count]]", "3")
+        else:
+            preview = cleaned.replace("[[initiator]]", "<@111>").replace("[[target]]", "<@222>")
+        await interaction.response.send_message(
+            f"Saved `{template_scope}` template. Preview:\n{preview}",
+            ephemeral=True,
+        )
+
     @app_commands.command(name="admin_relationship", description="Admin relationship hub.")
     @app_commands.describe(
         action="Admin action, or omit for usage help",
@@ -1890,6 +1983,14 @@ class RelationshipCog(commands.Cog):
             app_commands.Choice(name="type_list", value="type_list"),
             app_commands.Choice(name="set_updates_channel", value="set_updates_channel"),
             app_commands.Choice(name="set_dashboard_channel", value="set_dashboard_channel"),
+            app_commands.Choice(name="set_announcement_template", value="set_announcement_template"),
+        ],
+        template_scope=[
+            app_commands.Choice(name="pet", value="pet"),
+            app_commands.Choice(name="partner", value="partner"),
+            app_commands.Choice(name="generic", value="generic"),
+            app_commands.Choice(name="ended", value="ended"),
+            app_commands.Choice(name="member_left", value="member_left"),
         ],
         status=[
             app_commands.Choice(name="pending", value="pending"),
@@ -1926,6 +2027,8 @@ class RelationshipCog(commands.Cog):
         temporary: bool = False,
         active: bool = True,
         announcement_channel: discord.TextChannel | None = None,
+        template_scope: str | None = None,
+        template_text: str | None = None,
     ) -> None:
         if not self._is_admin_user(interaction):
             await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
@@ -1998,8 +2101,20 @@ class RelationshipCog(commands.Cog):
         if action == "set_dashboard_channel":
             await self._admin_dashboard_channel_set(interaction, announcement_channel)
             return
+        if action == "set_announcement_template":
+            await self._admin_announcement_template_set(
+                interaction,
+                template_scope=template_scope,
+                template_text=template_text,
+            )
+            return
 
         await interaction.response.send_message("Unsupported admin action selected.", ephemeral=True)
+
+
+class _SafeTemplateValues(dict[str, object]):
+    def __missing__(self, key: str) -> str:
+        return "{" + key + "}"
 
 
 async def setup(bot: commands.Bot) -> None:
