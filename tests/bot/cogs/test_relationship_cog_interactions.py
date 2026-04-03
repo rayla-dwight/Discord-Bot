@@ -414,27 +414,13 @@ def test_admin_type_upsert_requires_relationship_type(tmp_path):
     asyncio.run(cog._admin_relationship_type_upsert(interaction, relationship_type=None, reverse_type="test"))
 
     interaction.response.send_message.assert_called_with(
-        "type_upsert requires `relationship_type` and `reverse_type`.",
+        "type_upsert requires `relationship_type`.",
         ephemeral=True,
     )
 
 
-def test_admin_type_upsert_requires_reverse_type(tmp_path):
-    """Test admin type_upsert requires reverse_type."""
-    cog = make_cog_with_service(tmp_path)
-    interaction = create_interaction()
-    interaction.user = SimpleNamespace(id=111, guild_permissions=SimpleNamespace(administrator=True), roles=[])
-
-    asyncio.run(cog._admin_relationship_type_upsert(interaction, relationship_type="test", reverse_type=None))
-
-    interaction.response.send_message.assert_called_with(
-        "type_upsert requires `relationship_type` and `reverse_type`.",
-        ephemeral=True,
-    )
-
-
-def test_admin_type_upsert_calls_service(tmp_path):
-    """Test admin type_upsert calls service with correct parameters."""
+def test_admin_type_upsert_uses_preset_defaults_when_reverse_type_missing(tmp_path):
+    """Test type_upsert uses preset defaults and auto-generates reverse type when omitted."""
     cog = make_cog_with_service(tmp_path)
     interaction = create_interaction()
     interaction.user = SimpleNamespace(id=111, guild_permissions=SimpleNamespace(administrator=True), roles=[])
@@ -442,23 +428,39 @@ def test_admin_type_upsert_calls_service(tmp_path):
     asyncio.run(cog._admin_relationship_type_upsert(
         interaction,
         relationship_type="test_type",
-        reverse_type="reverse_test",
+        reverse_type=None,
         display_name="Test Type",
-        creatable=True,
-        exclusive=False,
-        allow_self=False,
-        temporary=True,
-        active=True,
+        type_preset="temporary_directional",
     ))
 
     # Check that the type was added
     types = cog.relationship_service.list_relationship_types(creatable_only=True)
-    type_names = [name for name, _ in types]
-    assert "test_type" in type_names
+    relation = dict(types)["test_type"]
+    assert relation.reverse_type == "test_type_reverse"
+    assert relation.attributes["temporary"] is True
     interaction.response.send_message.assert_called_with(
         "Relationship type saved. (code: RELATIONSHIP_TYPE_SAVED)",
         ephemeral=True,
     )
+
+
+def test_admin_type_upsert_reciprocal_preset_uses_same_reverse_key(tmp_path):
+    """Test reciprocal preset resolves reverse key to the same relationship type."""
+    cog = make_cog_with_service(tmp_path)
+    interaction = create_interaction()
+    interaction.user = SimpleNamespace(id=111, guild_permissions=SimpleNamespace(administrator=True), roles=[])
+
+    asyncio.run(cog._admin_relationship_type_upsert(
+        interaction,
+        relationship_type="bonded",
+        reverse_type=None,
+        display_name="Bonded",
+        type_preset="reciprocal_shared",
+    ))
+
+    rel = dict(cog.relationship_service.list_relationship_types())["bonded"]
+    assert rel.reverse_type == "bonded"
+    assert rel.exclusive is False
 
 
 def test_admin_reset_user_no_user(tmp_path):
