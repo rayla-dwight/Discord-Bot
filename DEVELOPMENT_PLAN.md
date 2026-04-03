@@ -79,8 +79,13 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 
 ## 3) Next priorities
 
-1. Harden relationship report-action workflow with explicit moderation queue integration.
-2. Add richer operator telemetry dashboards for command outcomes and error reason codes.
-3. Expand role and channel policy controls for relationship actions.
-4. Continue improving migration tooling for any additional legacy datasets.
-5. Increase test coverage to meet the 80% gate and eliminate DB resource warnings by adding targeted tests and fixing connection handling.
+1. **[DONE]** Enhance relationship view display: Update `bot/cogs/relationship_cog.py` to fetch and display user display names instead of raw user IDs in relationship listings. Cache display names in the database for offline access. Evaluate and implement UI improvements to the view embed, such as better formatting or pagination.
+2. **[DONE]** Add relationship type management tests: Create unit tests in `tests/bot/cogs/test_relationship_cog_interactions.py` for the relationship type creation flow, including validation and error cases.
+3. **[DONE]** Add temporary relationship tests: Add tests in `tests/bot/services/test_relationship_service.py` for creating relationships with the `temporary` flag, covering creation, acceptance, and expiration scenarios.
+4. **[DONE]** Implement temporary relationship backend: Modify `bot/services/relationship_service.py` to support temporary relationships with automatic cleanup after a configurable duration. Add database schema changes if needed and update relationship lifecycle methods.
+5. **[DONE]** Bot-wide UI enhancements: Review and improve Discord embeds and messages across all cogs (`bot/cogs/`) for consistency, readability, and user engagement. Focus on color schemes, icons, and layout.
+6. **[DONE]** Simplify slash command interfaces: Refactor `/relationship` command in `bot/cogs/relationship_cog.py` to use fewer arguments by introducing ephemeral interaction modals or buttons for user selections, maintaining full functionality.
+7. **[DONE]** Enhance adoption announcements: Update announcement logic in `bot/services/relationship_service.py` and related cogs to make adoption feeds more engaging with emojis, celebratory language, and optional custom messages.
+8. **End-to-end adoption flow testing**: Add comprehensive integration tests in `tests/bot/cogs/test_relationship_cog.py` covering the full adoption lifecycle: request creation, acceptance/rejection/cancellation, and relationship termination.
+9. **Role-based access control for relationships**: Implement role restrictions in `bot/services/relationship_service.py` and `bot/utils/permissions.py`, with admin-configurable settings via `/admin_setup` for required roles to initiate specific relationship actions.
+10. **Family tree visualization system**: Develop a new `/family_tree` command in `bot/cogs/relationship_cog.py` that generates a graphical family tree embed showing relationship connections, using graph traversal in `bot/services/relationship_service.py`.

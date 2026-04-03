@@ -86,6 +86,7 @@ class RelationshipRow:
     status: RelationshipStatus
     created_at: str
     confirmed_at: str | None
+    expires_at: str | None
     metadata: dict[str, Any]
 
 
@@ -122,6 +123,7 @@ class RelationshipService:
                 conn.execute(statement)
             conn.execute(self._relationship_request_ids_ddl())
             conn.execute(self._relationship_request_ids_index_ddl())
+            conn.execute(self._user_cache_ddl())
             for relationship_type, rel in DEFAULT_RELATIONSHIP_TYPES.items():
                 conn.execute(
                     """
@@ -167,6 +169,7 @@ class RelationshipService:
                 status TEXT NOT NULL CHECK(status IN ('pending','accepted','rejected')),
                 created_at TEXT NOT NULL,
                 confirmed_at TEXT,
+                expires_at TEXT,
                 metadata TEXT
             )
             """
@@ -187,6 +190,16 @@ class RelationshipService:
             "CREATE INDEX IF NOT EXISTS idx_relationship_request_ids_relationship_id "
             "ON relationship_request_ids(relationship_id)"
         )
+
+    @staticmethod
+    def _user_cache_ddl() -> str:
+        return """
+            CREATE TABLE IF NOT EXISTS user_cache (
+                user_id INTEGER PRIMARY KEY,
+                display_name TEXT NOT NULL,
+                last_updated TEXT NOT NULL
+            )
+            """
 
     def _load_relationship_types(self) -> dict[str, RelationshipTypeDef]:
         with self._connect() as conn:
@@ -214,6 +227,30 @@ class RelationshipService:
         if creatable_only:
             return [(name, rel) for name, rel in type_defs if rel.creatable]
         return list(type_defs)
+
+    def update_user_display_name(self, *, user_id: int, display_name: str) -> None:
+        """Cache the user's display name for offline access."""
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO user_cache (user_id, display_name, last_updated)
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    display_name = excluded.display_name,
+                    last_updated = excluded.last_updated
+                """,
+                (user_id, display_name, _utc_now_iso()),
+            )
+            conn.commit()
+
+    def get_user_display_name(self, *, user_id: int) -> str | None:
+        """Retrieve cached display name for a user."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT display_name FROM user_cache WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            return row["display_name"] if row else None
 
     def get_relationship_display_name(self, relationship_type: str) -> str:
         rel = self.relationship_types.get(relationship_type)
@@ -306,21 +343,27 @@ class RelationshipService:
             )
             serialized = json.dumps(base_metadata, sort_keys=True)
 
+            # Calculate expiration for temporary relationships
+            expires_at = None
+            if base_metadata["attributes"].get("temporary"):
+                from datetime import timedelta
+                expires_at = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+
             conn.execute(
                 """
                 INSERT INTO relationships
-                (subject_id, relationship_type, object_id, status, created_at, confirmed_at, metadata)
-                VALUES (?, ?, ?, 'pending', ?, NULL, ?)
+                (subject_id, relationship_type, object_id, status, created_at, confirmed_at, expires_at, metadata)
+                VALUES (?, ?, ?, 'pending', ?, NULL, ?, ?)
                 """,
-                (subject_id, relationship_type, object_id, now, serialized),
+                (subject_id, relationship_type, object_id, now, expires_at, serialized),
             )
             conn.execute(
                 """
                 INSERT INTO relationships
-                (subject_id, relationship_type, object_id, status, created_at, confirmed_at, metadata)
-                VALUES (?, ?, ?, 'pending', ?, NULL, ?)
+                (subject_id, relationship_type, object_id, status, created_at, confirmed_at, expires_at, metadata)
+                VALUES (?, ?, ?, 'pending', ?, NULL, ?, ?)
                 """,
-                (object_id, rel.reverse_type, subject_id, now, serialized),
+                (object_id, rel.reverse_type, subject_id, now, expires_at, serialized),
             )
             conn.commit()
             return RelationshipDecision(True, "Relationship request created.", "REQUEST_CREATED", request_id=request_id)
@@ -927,5 +970,18 @@ class RelationshipService:
             status=row["status"],
             created_at=str(row["created_at"]),
             confirmed_at=row["confirmed_at"],
+            expires_at=str(row["expires_at"]) if row["expires_at"] else None,
             metadata=self._metadata_from_row(row),
         )
+
+    def cleanup_expired_relationships(self) -> int:
+        """Remove expired temporary relationships. Returns the number of relationships cleaned up."""
+        now = _utc_now_iso()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM relationships WHERE expires_at IS NOT NULL AND expires_at < ?",
+                (now,),
+            )
+            count = cursor.rowcount
+            conn.commit()
+            return count

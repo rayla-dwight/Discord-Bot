@@ -21,6 +21,11 @@ OVERRIDEABLE_ENV_VARS = {
     "RELATIONSHIP_UPDATES_CHANNEL_ID",
     "RELATIONSHIP_DASHBOARD_CHANNEL_ID",
     "RELATIONSHIP_DASHBOARD_MESSAGE_ID",
+    "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_PET",
+    "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_PARTNER",
+    "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_GENERIC",
+    "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_ENDED",
+    "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_MEMBER_LEFT",
 }
 
 SENSITIVE_ENV_VARS = {
@@ -48,6 +53,11 @@ class Settings:
     relationship_updates_channel_id: int | None = None
     relationship_dashboard_channel_id: int | None = None
     relationship_dashboard_message_id: int | None = None
+    relationship_announcement_template_pet: str | None = None
+    relationship_announcement_template_partner: str | None = None
+    relationship_announcement_template_generic: str | None = None
+    relationship_announcement_template_ended: str | None = None
+    relationship_announcement_template_member_left: str | None = None
 
 
 class ConfigError(ValueError):

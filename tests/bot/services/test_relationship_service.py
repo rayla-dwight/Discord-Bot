@@ -476,3 +476,47 @@ def test_admin_remove_relationship_type_blocks_new_requests_for_it(tmp_path) -> 
     create = service.create_request(subject_id=1, relationship_type="trainer_of", object_id=2)
     assert create.allowed is False
     assert create.reason_code == "UNKNOWN_RELATIONSHIP_TYPE"
+
+
+def test_create_temporary_relationship_sets_expiration(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    decision = service.create_request(
+        subject_id=10,
+        relationship_type="owns_pet",
+        object_id=20,
+        metadata={"attributes": {"temporary": True}}
+    )
+
+    assert decision.allowed is True
+    rows = service.debug_relationships(request_id=decision.request_id)
+    assert len(rows) == 2
+    for row in rows:
+        assert row.expires_at is not None
+        assert row.metadata["attributes"]["temporary"] is True
+
+
+def test_cleanup_expired_relationships_removes_expired(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    # Create a temporary relationship
+    decision = service.create_request(
+        subject_id=10,
+        relationship_type="owns_pet",
+        object_id=20,
+        metadata={"attributes": {"temporary": True}}
+    )
+    assert decision.allowed is True
+
+    # Manually set expires_at to past
+    with service._connect() as conn:
+        conn.execute("UPDATE relationships SET expires_at = '2000-01-01T00:00:00'")
+        conn.commit()
+
+    # Cleanup should remove them
+    removed = service.cleanup_expired_relationships()
+    assert removed == 2  # Both rows
+
+    # Check no relationships left
+    rows = service.list_relationships(user_id=10, status=None)
+    assert len(rows) == 0

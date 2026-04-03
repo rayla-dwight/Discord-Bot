@@ -1,0 +1,9 @@
+{
+  "current_start_time": "2026-04-02T20:51:19+00:00",
+  "last_error": "App command error (restart): boom",
+  "last_error_at": "2026-04-02T21:28:08+00:00",
+  "last_online_at": "2026-04-03T17:21:00+00:00",
+  "last_restart_initiated_by": "123",
+  "last_restart_reason": "Manual /restart command",
+  "last_restart_time": "2026-04-03T17:21:00+00:00"
+}

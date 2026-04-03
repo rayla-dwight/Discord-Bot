@@ -47,10 +47,13 @@ class OverrideValueModal(discord.ui.Modal, title="Update configuration value"):
                     self.key,
                     exc.reason_code,
                 )
-                await interaction.response.send_message(
-                    f"Invalid value: {exc} (code: {exc.reason_code})",
-                    ephemeral=True,
+                embed = discord.Embed(
+                    title="❌ Validation Failed",
+                    description=f"Invalid value: {exc}",
+                    color=discord.Color.red(),
                 )
+                embed.set_footer(text=f"Code: {exc.reason_code}")
+                await interaction.response.send_message(embed=embed, ephemeral=True)
                 return
 
         overrides = self.cog.get_overrides()
@@ -60,10 +63,13 @@ class OverrideValueModal(discord.ui.Modal, title="Update configuration value"):
             overrides.pop(self.key, None)
 
         path = save_runtime_overrides(overrides)
-        await interaction.response.send_message(
-            f"Saved override for `{self.key}` to `{path}`. Empty value removes the override.",
-            ephemeral=True,
+        embed = discord.Embed(
+            title="✅ Override Saved",
+            description=f"Saved override for `{self.key}`. Empty value removes the override.",
+            color=discord.Color.green(),
         )
+        embed.set_footer(text=f"Config file: {path}")
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 class VariableSelect(discord.ui.Select):
@@ -118,7 +124,12 @@ class AdminSetupCog(commands.Cog):
     @app_commands.command(name="admin_setup", description="Admin-only runtime configuration overrides.")
     async def admin_setup(self, interaction: discord.Interaction) -> None:
         if interaction.guild is None:
-            await interaction.response.send_message("This command is only available in servers.", ephemeral=True)
+            embed = discord.Embed(
+                title="❌ Access Denied",
+                description="This command is only available in servers.",
+                color=discord.Color.red(),
+            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
             return
 
         if not self._is_admin_user(interaction):
@@ -128,7 +139,12 @@ class AdminSetupCog(commands.Cog):
                 getattr(interaction.guild, "id", None),
                 "NOT_AUTHORIZED",
             )
-            await interaction.response.send_message("You are not authorized to use /admin_setup.", ephemeral=True)
+            embed = discord.Embed(
+                title="❌ Not Authorized",
+                description="You are not authorized to use /admin_setup.",
+                color=discord.Color.red(),
+            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
             return
 
         logger.info(
@@ -136,8 +152,13 @@ class AdminSetupCog(commands.Cog):
             interaction.user.id,
             getattr(interaction.guild, "id", None),
         )
+        embed = discord.Embed(
+            title="⚙️ Admin Setup",
+            description="Select a variable to override. Submit an empty value to remove an override.",
+            color=discord.Color.blue(),
+        )
         await interaction.response.send_message(
-            "Select a variable to override. Submit an empty value to remove an override.",
+            embed=embed,
             view=VariableSelectView(cog=self),
             ephemeral=True,
         )

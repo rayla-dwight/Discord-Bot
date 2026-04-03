@@ -15,7 +15,7 @@ class DummyInteraction:
         self.guild = guild
         self.user = user
         self.channel = channel
-        self.response = SimpleNamespace(send_message=AsyncMock())
+        self.response = SimpleNamespace(send_message=AsyncMock(), send_modal=AsyncMock())
         self.followup = SimpleNamespace(send=AsyncMock())
 
 
@@ -27,12 +27,10 @@ def test_relationship_create_rejects_dm() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=None, user=SimpleNamespace(id=1), channel=SimpleNamespace(id=10))
 
-    asyncio.run(
-        cog.relationship.callback(
-            cog, interaction, "create", SimpleNamespace(id=2)
-        )
-    )
-    assert "only available in servers" in interaction.response.send_message.await_args.args[0]
+    asyncio.run(cog.relationship.callback(cog, interaction))
+    kwargs = interaction.response.send_message.await_args.kwargs
+    embed = kwargs["embed"]
+    assert "only available in servers" in embed.description
 
 
 def test_relationship_create_posts_request_message_when_channel_configured() -> None:
@@ -59,21 +57,14 @@ def test_relationship_create_posts_request_message_when_channel_configured() -> 
     assert "pending relationship request" in send.await_args.kwargs["content"]
 
 
-def test_relationship_create_with_user_prompts_for_relationship_type() -> None:
-    service = SimpleNamespace(
-        list_relationship_types=lambda **_kwargs: [
-            ("owns_pet", SimpleNamespace(display_name="Pet/Owner")),
-            ("significant_other", SimpleNamespace(display_name="Partners")),
-        ]
-    )
+def test_relationship_opens_modal_in_guild() -> None:
+    service = SimpleNamespace(update_user_display_name=lambda **_kwargs: None)
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
-    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="TestUser"))
 
-    asyncio.run(cog.relationship.callback(cog, interaction, "create", SimpleNamespace(id=2)))
-    kwargs = interaction.response.send_message.await_args.kwargs
-    assert "Choose the relationship type" in interaction.response.send_message.await_args.args[0]
-    assert kwargs["ephemeral"] is True
-    assert kwargs["view"] is not None
+    asyncio.run(cog.relationship.callback(cog, interaction))
+    # Should send modal instead of message
+    assert interaction.response.send_modal.called
 
 
 def test_relationship_view_handles_empty_result() -> None:
@@ -81,7 +72,15 @@ def test_relationship_view_handles_empty_result() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
-    asyncio.run(cog.relationship.callback(cog, interaction, "view", None))
+    # Simulate modal submission with view action
+    from bot.cogs.relationship_cog import RelationshipActionModal
+    modal = RelationshipActionModal(cog=cog)
+    # Mock the text input values
+    modal.action = SimpleNamespace(value="view")
+    modal.target_user = SimpleNamespace(value="")
+    modal.relationship_type = SimpleNamespace(value="")
+
+    asyncio.run(modal.on_submit(interaction))
     assert "No relationships found" in interaction.response.send_message.await_args.args[0]
 
 
@@ -97,14 +96,22 @@ def test_relationship_view_includes_readable_details() -> None:
             metadata={"request_id": "REL-000042", "source": "slash"},
         )
     ]
-    service = SimpleNamespace(list_relationships=lambda **_kwargs: rows)
+    service = SimpleNamespace(list_relationships=lambda **_kwargs: rows, get_user_display_name=lambda user_id: f"<@{user_id}>")
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=100))
 
-    asyncio.run(cog.relationship.callback(cog, interaction, "view", None))
+    # Simulate modal submission with view action
+    from bot.cogs.relationship_cog import RelationshipActionModal
+    modal = RelationshipActionModal(cog=cog)
+    # Mock the text input values
+    modal.action = SimpleNamespace(value="view")
+    modal.target_user = SimpleNamespace(value="")
+    modal.relationship_type = SimpleNamespace(value="")
+
+    asyncio.run(modal.on_submit(interaction))
     kwargs = interaction.response.send_message.await_args.kwargs
     embed = kwargs["embed"]
-    assert "Relationship view for <@100> · Active relationships" == embed.title
+    assert "👨‍👩‍👧‍👦 Relationship view for <@100> · Active relationships" == embed.title
     assert "Showing active relationships 1–1 of 1." in embed.description
     assert "<@200>" in embed.description
     assert "owns_pet" in embed.description
@@ -139,18 +146,6 @@ def test_admin_relationship_type_list_uses_readable_multiline_format() -> None:
     assert "attributes: active=True, temporary=False" in content
 
 
-def test_relationship_without_action_shows_guided_flow() -> None:
-    service = SimpleNamespace()
-    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
-    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
-
-    asyncio.run(cog.relationship.callback(cog, interaction, None, None))
-    kwargs = interaction.response.send_message.await_args.kwargs
-    assert kwargs["ephemeral"] is True
-    assert kwargs["view"] is not None
-    assert "Choose a goal below" in interaction.response.send_message.await_args.args[0]
-
-
 def test_relationship_dashboard_posts_public_view() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=SimpleNamespace(), restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
@@ -158,7 +153,7 @@ def test_relationship_dashboard_posts_public_view() -> None:
     asyncio.run(cog.relationship_dashboard.callback(cog, interaction))
     kwargs = interaction.response.send_message.await_args.kwargs
     assert kwargs["view"] is not None
-    assert kwargs["embed"].title == "Relationship Dashboard"
+    assert kwargs["embed"].title == "❤️ Relationship Dashboard"
 
 
 def test_relationship_dashboard_posts_in_configured_channel() -> None:
@@ -190,14 +185,14 @@ def test_dashboard_view_button_returns_ephemeral_summary() -> None:
             metadata={},
         )
     ]
-    service = SimpleNamespace(list_relationships=lambda **_kwargs: rows)
+    service = SimpleNamespace(list_relationships=lambda **_kwargs: rows, get_user_display_name=lambda user_id: f"<@{user_id}>")
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
 
     asyncio.run(cog.on_interaction(interaction))
     embed = interaction.response.send_message.await_args.kwargs["embed"]
-    assert "Relationship view for <@100> · Active relationships" == embed.title
+    assert "👨‍👩‍👧‍👦 Relationship view for <@100> · Active relationships" == embed.title
     assert "<@200>" in embed.description
-    assert "Page 1/1" == embed.footer.text
+    assert "⬅️ Page 1/1 ➡️" == embed.footer.text
 
 
 def test_relationship_view_uses_pagination_for_large_active_list() -> None:
@@ -213,15 +208,16 @@ def test_relationship_view_uses_pagination_for_large_active_list() -> None:
         )
         for i in range(1, 10)
     ]
-    service = SimpleNamespace(list_relationships=lambda **_kwargs: rows)
+    service = SimpleNamespace(list_relationships=lambda **_kwargs: rows, get_user_display_name=lambda user_id: f"<@{user_id}>")
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=100))
 
-    asyncio.run(cog.relationship.callback(cog, interaction, "view", None))
+    # Test the internal method directly since command now uses modal
+    asyncio.run(cog._run_relationship_action(interaction, action="view", user=None))
     kwargs = interaction.response.send_message.await_args.kwargs
     embed = kwargs["embed"]
     assert "Showing active relationships 1–8 of 9." in embed.description
-    assert "Page 1/2" == embed.footer.text
+    assert "⬅️ Page 1/2 ➡️" == embed.footer.text
 
 
 def test_admin_debug_relationship_denied_when_not_admin() -> None:
@@ -302,12 +298,14 @@ def test_relationship_accept_by_user_calls_service() -> None:
     service = SimpleNamespace(
         accept_request_for_users=lambda **_kwargs: SimpleNamespace(
             allowed=True, reason="Relationship accepted.", reason_code="REQUEST_FINALIZED"
-        )
+        ),
+        list_relationships=lambda **_kwargs: [],
+        get_relationship_display_name=lambda rt: rt,
     )
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
-    asyncio.run(cog.relationship.callback(cog, interaction, "accept", SimpleNamespace(id=2)))
+    asyncio.run(cog._run_relationship_action(interaction, action="accept", user=SimpleNamespace(id=2)))
     assert "REQUEST_FINALIZED" in interaction.response.send_message.await_args.args[0]
 
 
@@ -318,7 +316,7 @@ def test_relationship_reject_by_user_calls_service() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
-    asyncio.run(cog.relationship.callback(cog, interaction, "reject", SimpleNamespace(id=2)))
+    asyncio.run(cog._run_relationship_action(interaction, action="reject", user=SimpleNamespace(id=2)))
     assert "REQUEST_FINALIZED" in interaction.response.send_message.await_args.args[0]
 
 
@@ -329,7 +327,7 @@ def test_relationship_cancel_calls_service() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
-    asyncio.run(cog.relationship.callback(cog, interaction, "cancel_request", SimpleNamespace(id=2)))
+    asyncio.run(cog._run_relationship_action(interaction, action="cancel_request", user=SimpleNamespace(id=2)))
     assert "REQUEST_CANCELLED" in interaction.response.send_message.await_args.args[0]
 
 
@@ -337,13 +335,37 @@ def test_relationship_end_calls_service() -> None:
     service = SimpleNamespace(
         end_relationship_for_users=lambda **_kwargs: SimpleNamespace(
             allowed=True, reason="Relationship ended.", reason_code="RELATIONSHIP_ENDED"
-        )
+        ),
+        get_relationship_display_name=lambda rt: rt or "unknown",
     )
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
-    asyncio.run(cog.relationship.callback(cog, interaction, "end", SimpleNamespace(id=2)))
+    asyncio.run(cog._run_relationship_action(interaction, action="end", user=SimpleNamespace(id=2)))
     assert "RELATIONSHIP_ENDED" in interaction.response.send_message.await_args.args[0]
+
+
+def test_custom_announcement_templates() -> None:
+    """Test that custom announcement templates are used when configured."""
+    from unittest.mock import patch
+
+    service = SimpleNamespace(
+        list_relationships=lambda **_kwargs: [],
+        get_relationship_display_name=lambda rt: "Pet/Owner",
+    )
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
+
+    # Test custom pet template
+    with patch('bot.cogs.relationship_cog.load_runtime_overrides') as mock_load:
+        mock_load.return_value = {"RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_PET": "Custom: {user1} adopted {user2}! {sparkles}"}
+        title, description, color = cog._generate_creation_announcement(1, 2, "owns_pet")
+        assert "Custom: <@1> adopted <@2>! ✨" == description
+
+    # Test fallback to default when no custom template
+    with patch('bot.cogs.relationship_cog.load_runtime_overrides') as mock_load:
+        mock_load.return_value = {}
+        title, description, color = cog._generate_creation_announcement(1, 2, "owns_pet")
+        assert "Congratulations! <@1> has adopted <@2> as their pet!" in description
 
 
 def test_admin_relationship_edit_rejects_invalid_metadata_json() -> None:

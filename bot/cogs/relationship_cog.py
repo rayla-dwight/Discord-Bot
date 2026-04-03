@@ -17,6 +17,134 @@ logger = logging.getLogger(__name__)
 DASHBOARD_MARKER_TEXT = "relationship-dashboard-static-v1"
 RELATIONSHIP_VIEW_PAGE_SIZE = 8
 
+# UI Constants
+EMBED_COLORS = {
+    "primary": discord.Color.blurple(),
+    "success": discord.Color.green(),
+    "error": discord.Color.red(),
+    "warning": discord.Color.orange(),
+    "info": discord.Color.blue(),
+}
+
+EMOJIS = {
+    "heart": "❤️",
+    "broken_heart": "💔",
+    "checkmark": "✅",
+    "cross": "❌",
+    "warning": "⚠️",
+    "info": "ℹ️",
+    "arrow_right": "➡️",
+    "arrow_left": "⬅️",
+    "family": "👨‍👩‍👧‍👦",
+    "paw": "🐾",
+    "crown": "👑",
+    "clock": "🕐",
+    "sparkles": "✨",
+}
+
+
+class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
+    def __init__(self, *, cog: "RelationshipCog") -> None:
+        super().__init__()
+        self.cog = cog
+
+        self.action = discord.ui.TextInput(
+            label="Action",
+            placeholder="create, view, end, accept, reject, or cancel_request",
+            style=discord.TextStyle.short,
+            required=True,
+            max_length=20,
+        )
+        self.add_item(self.action)
+
+        self.target_user = discord.ui.TextInput(
+            label="Target User (optional)",
+            placeholder="@username or user ID (leave empty for self/view)",
+            style=discord.TextStyle.short,
+            required=False,
+            max_length=100,
+        )
+        self.add_item(self.target_user)
+
+        self.relationship_type = discord.ui.TextInput(
+            label="Relationship Type (for create/end)",
+            placeholder="e.g., owns_pet, significant_other (optional)",
+            style=discord.TextStyle.short,
+            required=False,
+            max_length=50,
+        )
+        self.add_item(self.relationship_type)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        action = str(self.action.value).strip().lower()
+        target_input = str(self.target_user.value).strip() if self.target_user.value else None
+        relationship_type = str(self.relationship_type.value).strip() if self.relationship_type.value else None
+
+        # Validate action
+        valid_actions = {"create", "view", "end", "accept", "reject", "cancel_request"}
+        if action not in valid_actions:
+            embed = discord.Embed(
+                title="❌ Invalid Action",
+                description=f"Valid actions: {', '.join(sorted(valid_actions))}",
+                color=EMBED_COLORS["error"],
+            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+
+        # Parse target user
+        target_user = None
+        if target_input:
+            # Try to parse as mention or user ID
+            if target_input.startswith("<@") and target_input.endswith(">"):
+                # Extract user ID from mention
+                try:
+                    user_id = int(target_input[2:-1].lstrip("!"))
+                    target_user = interaction.guild.get_member(user_id) if interaction.guild else None
+                    if not target_user:
+                        target_user = self.cog.bot.get_user(user_id)
+                except (ValueError, IndexError):
+                    pass
+            elif target_input.isdigit():
+                # Try as user ID
+                try:
+                    user_id = int(target_input)
+                    target_user = interaction.guild.get_member(user_id) if interaction.guild else None
+                    if not target_user:
+                        target_user = self.cog.bot.get_user(user_id)
+                except ValueError:
+                    pass
+            else:
+                # Try to find by name
+                if interaction.guild:
+                    target_user = discord.utils.find(
+                        lambda m: m.display_name.lower() == target_input.lower() or str(m).lower() == target_input.lower(),
+                        interaction.guild.members
+                    )
+
+            if not target_user and target_input:
+                embed = discord.Embed(
+                    title="❌ User Not Found",
+                    description=f"Could not find user: {target_input}",
+                    color=EMBED_COLORS["error"],
+                )
+                await interaction.response.send_message(embed=embed, ephemeral=True)
+                return
+
+        # Update display name cache for target user if found
+        if target_user:
+            self.cog.relationship_service.update_user_display_name(
+                user_id=target_user.id,
+                display_name=target_user.display_name,
+            )
+
+        # Execute the action
+        await self.cog._run_relationship_action(
+            interaction,
+            action=action,
+            user=target_user,
+            relationship_type=relationship_type
+        )
+
 
 class RelationshipGuidedFlowView(discord.ui.View):
     def __init__(self) -> None:
@@ -218,6 +346,12 @@ class RelationshipViewPagination(discord.ui.View):
         self.title = title
         self.page_index = 0
         self.page_size = RELATIONSHIP_VIEW_PAGE_SIZE
+        # Collect display names for all users in the relationships
+        user_ids = set()
+        for row in rows:
+            user_ids.add(row.subject_id)
+            user_ids.add(row.object_id)
+        self.display_names = {user_id: self.cog.relationship_service.get_user_display_name(user_id=user_id) or f"<@{user_id}>" for user_id in user_ids}
         self._sync_button_states()
 
     @property
@@ -234,22 +368,23 @@ class RelationshipViewPagination(discord.ui.View):
             rows=page_rows,
             perspective_user_id=self.perspective_user_id,
             start_index=(self.page_index * self.page_size) + 1,
+            display_names=self.display_names,
         )
 
         embed = discord.Embed(
-            title=self.title,
+            title=f"{EMOJIS['family']} {self.title}",
             description="\n".join(
                 [
-                    f"Showing active relationships {((self.page_index * self.page_size) + 1)}–"
+                    f"{EMOJIS['info']} Showing active relationships {((self.page_index * self.page_size) + 1)}–"
                     f"{min((self.page_index + 1) * self.page_size, len(self.rows))} of {len(self.rows)}.",
                     "```",
                     *table_lines,
                     "```",
                 ]
             ),
-            color=discord.Color.blurple(),
+            color=EMBED_COLORS["primary"],
         )
-        embed.set_footer(text=f"Page {self.page_index + 1}/{self.total_pages}")
+        embed.set_footer(text=f"{EMOJIS['arrow_left']} Page {self.page_index + 1}/{self.total_pages} {EMOJIS['arrow_right']}")
         return embed
 
     async def _ensure_owner(self, interaction: discord.Interaction) -> bool:
@@ -287,6 +422,11 @@ class RelationshipActionUserSelect(discord.ui.UserSelect):
 
     async def callback(self, interaction: discord.Interaction) -> None:
         selected_user = self.values[0]
+        # Update display name cache for selected user
+        self.cog.relationship_service.update_user_display_name(
+            user_id=selected_user.id,
+            display_name=selected_user.display_name,
+        )
         await self.cog._run_relationship_action(interaction, action=self.action, user=selected_user)
 
 
@@ -548,7 +688,7 @@ class RelationshipCog(commands.Cog):
             return relationship_type
         return self._relationship_display_name(reverse_type)
 
-    def _format_relationship_card_line(self, *, row: object, perspective_user_id: int) -> str:
+    def _format_relationship_card_line(self, *, row: object, perspective_user_id: int, display_names: dict[int, str]) -> str:
         if row.subject_id == perspective_user_id:
             partner_id = row.object_id
             relationship_label = self._relationship_display_name(str(row.relationship_type))
@@ -560,7 +700,7 @@ class RelationshipCog(commands.Cog):
 
         created_at = self._format_timestamp(getattr(row, "created_at", None))
         return (
-            f"{direction_emoji} <@{partner_id}> · **{relationship_label}** · "
+            f"{direction_emoji} {display_names.get(partner_id, f'<@{partner_id}>')} · **{relationship_label}** · "
             f"`{row.status}` · {created_at}"
         )
 
@@ -576,6 +716,7 @@ class RelationshipCog(commands.Cog):
         rows: list[object],
         perspective_user_id: int,
         start_index: int,
+        display_names: dict[int, str],
     ) -> list[str]:
         header = f"{'#':<3} {'Partner':<18} {'Type':<16} {'Since':<10}"
         separator = f"{'-' * 3} {'-' * 18} {'-' * 16} {'-' * 10}"
@@ -590,13 +731,13 @@ class RelationshipCog(commands.Cog):
             )
             created_at = getattr(row, "created_at", None) or ""
             since = str(created_at)[:10]
-            partner = f"<@{partner_id}>"
+            partner = display_names.get(partner_id, f"<@{partner_id}>")
             lines.append(f"{index:<3} {partner:<18} {relationship_type[:16]:<16} {since:<10}")
 
         return lines
 
     def _build_relationship_view_lines(
-        self, *, rows: list[object], perspective_user_id: int, title: str, max_rows: int = 20
+        self, *, rows: list[object], perspective_user_id: int, title: str, max_rows: int = 20, display_names: dict[int, str]
     ) -> list[str]:
         preview_rows = rows[:max_rows]
         lines = [f"### {title}", f"Showing {len(preview_rows)} of {len(rows)} relationship records."]
@@ -609,19 +750,19 @@ class RelationshipCog(commands.Cog):
         if grouped_rows["accepted"]:
             lines.append("\n**Active relationships**")
             lines.extend(
-                self._format_relationship_card_line(row=row, perspective_user_id=perspective_user_id)
+                self._format_relationship_card_line(row=row, perspective_user_id=perspective_user_id, display_names=display_names)
                 for row in grouped_rows["accepted"]
             )
         if grouped_rows["pending"]:
             lines.append("\n**Pending relationships**")
             lines.extend(
-                self._format_relationship_card_line(row=row, perspective_user_id=perspective_user_id)
+                self._format_relationship_card_line(row=row, perspective_user_id=perspective_user_id, display_names=display_names)
                 for row in grouped_rows["pending"]
             )
         if grouped_rows["other"]:
             lines.append("\n**History**")
             lines.extend(
-                self._format_relationship_card_line(row=row, perspective_user_id=perspective_user_id)
+                self._format_relationship_card_line(row=row, perspective_user_id=perspective_user_id, display_names=display_names)
                 for row in grouped_rows["other"]
             )
         return lines
@@ -656,14 +797,168 @@ class RelationshipCog(commands.Cog):
         embed = discord.Embed(title=title, description=description, color=color)
         await channel.send(embed=embed)
 
+    def _generate_relationship_announcement(
+        self,
+        *,
+        action: str,
+        user1_id: int,
+        user2_id: int,
+        relationship_type: str | None = None,
+    ) -> tuple[str, str, discord.Color]:
+        """Generate celebratory announcement content for relationship events."""
+        if action == "created":
+            return self._generate_creation_announcement(user1_id, user2_id, relationship_type)
+        elif action == "ended":
+            return self._generate_ending_announcement(user1_id, user2_id, relationship_type)
+        elif action == "member_left":
+            return self._generate_member_left_announcement(user1_id, user2_id)
+        else:
+            # Fallback for unknown actions
+            return (
+                f"{EMOJIS['heart']} Relationship Update",
+                f"<@{user1_id}> and <@{user2_id}> had a relationship change.",
+                EMBED_COLORS["info"],
+            )
+
+    def _get_custom_template(self, template_key: str) -> str | None:
+        """Get custom announcement template from runtime overrides."""
+        overrides = load_runtime_overrides()
+        return overrides.get(template_key)
+
+    def _format_template(self, template: str, user1_id: int, user2_id: int, relationship_type: str | None = None) -> str:
+        """Format a template string with user mentions and relationship info."""
+        display_name = self.relationship_service.get_relationship_display_name(relationship_type or "unknown")
+        return template.format(
+            user1=f"<@{user1_id}>",
+            user2=f"<@{user2_id}>",
+            relationship=display_name,
+            heart=EMOJIS['heart'],
+            sparkles=EMOJIS['sparkles'],
+            family=EMOJIS['family'],
+            checkmark=EMOJIS['checkmark'],
+            broken_heart=EMOJIS['broken_heart'],
+            info=EMOJIS['info'],
+            paw=EMOJIS['paw'],
+            crown=EMOJIS['crown'],
+        )
+
+    def _generate_creation_announcement(
+        self, user1_id: int, user2_id: int, relationship_type: str | None
+    ) -> tuple[str, str, discord.Color]:
+        """Generate celebratory announcement for new relationships."""
+        display_name = self.relationship_service.get_relationship_display_name(relationship_type or "unknown")
+
+        # Check for custom templates first
+        if relationship_type == "owns_pet":
+            custom_template = self._get_custom_template("RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_PET")
+            if custom_template:
+                title = f"{EMOJIS['heart']} {EMOJIS['paw']} New Pet Adoption! {EMOJIS['sparkles']}"
+                description = self._format_template(custom_template, user1_id, user2_id, relationship_type)
+                return title, description, EMBED_COLORS["success"]
+        elif relationship_type == "significant_other":
+            custom_template = self._get_custom_template("RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_PARTNER")
+            if custom_template:
+                title = f"{EMOJIS['heart']} {EMOJIS['sparkles']} New Partnership! {EMOJIS['heart']}"
+                description = self._format_template(custom_template, user1_id, user2_id, relationship_type)
+                return title, description, EMBED_COLORS["success"]
+        else:
+            custom_template = self._get_custom_template("RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_GENERIC")
+            if custom_template:
+                title = f"{EMOJIS['heart']} {EMOJIS['sparkles']} New Relationship! {EMOJIS['heart']}"
+                description = self._format_template(custom_template, user1_id, user2_id, relationship_type)
+                return title, description, EMBED_COLORS["success"]
+
+        # Fall back to default celebratory messages
+        if relationship_type == "owns_pet":
+            title = f"{EMOJIS['heart']} {EMOJIS['paw']} New Pet Adoption! {EMOJIS['sparkles']}"
+            description = (
+                f"{EMOJIS['family']} Congratulations! <@{user1_id}> has adopted <@{user2_id}> as their pet!\n"
+                f"{EMOJIS['crown']} Welcome to the family, little one! {EMOJIS['sparkles']}\n"
+                f"{EMOJIS['info']} Relationship: **{display_name}**"
+            )
+        elif relationship_type == "significant_other":
+            title = f"{EMOJIS['heart']} {EMOJIS['sparkles']} New Partnership! {EMOJIS['heart']}"
+            description = (
+                f"{EMOJIS['family']} 🎊 What wonderful news! <@{user1_id}> and <@{user2_id}> are now partners!\n"
+                f"{EMOJIS['checkmark']} Wishing you both a lifetime of happiness together! {EMOJIS['sparkles']}\n"
+                f"{EMOJIS['info']} Relationship: **{display_name}**"
+            )
+        else:
+            # Generic celebratory message for other relationship types
+            title = f"{EMOJIS['heart']} {EMOJIS['sparkles']} New Relationship! {EMOJIS['heart']}"
+            description = (
+                f"{EMOJIS['family']} 🎉 Fantastic news! <@{user1_id}> and <@{user2_id}> are now connected!\n"
+                f"{EMOJIS['checkmark']} Here's to new beginnings and wonderful adventures together! {EMOJIS['sparkles']}\n"
+                f"{EMOJIS['info']} Relationship: **{display_name}**"
+            )
+
+        return title, description, EMBED_COLORS["success"]
+
+    def _generate_ending_announcement(
+        self, user1_id: int, user2_id: int, relationship_type: str | None
+    ) -> tuple[str, str, discord.Color]:
+        """Generate respectful announcement for ended relationships."""
+        display_name = self.relationship_service.get_relationship_display_name(relationship_type or "unknown")
+
+        # Check for custom template
+        custom_template = self._get_custom_template("RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_ENDED")
+        if custom_template:
+            title = f"{EMOJIS['broken_heart']} Relationship Update"
+            description = self._format_template(custom_template, user1_id, user2_id, relationship_type)
+            return title, description, EMBED_COLORS["warning"]
+
+        # Default message
+        title = f"{EMOJIS['broken_heart']} Relationship Update"
+        description = (
+            f"{EMOJIS['info']} <@{user1_id}> and <@{user2_id}> have ended their relationship.\n"
+            f"{EMOJIS['heart']} We wish both parties well in their future endeavors.\n"
+            f"{EMOJIS['clock']} Former relationship: **{display_name}**"
+        )
+
+        return title, description, EMBED_COLORS["warning"]
+
+    def _generate_member_left_announcement(
+        self, member_id: int, ended_count: int
+    ) -> tuple[str, str, discord.Color]:
+        """Generate announcement for when a member leaves and relationships are ended."""
+        # Check for custom template
+        custom_template = self._get_custom_template("RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_MEMBER_LEFT")
+        if custom_template:
+            title = f"{EMOJIS['warning']} Server Departure Notice"
+            # For member left, we need to handle the count specially
+            description = custom_template.format(
+                user=f"<@{member_id}>",
+                count=ended_count,
+                heart=EMOJIS['heart'],
+                sparkles=EMOJIS['sparkles'],
+                family=EMOJIS['family'],
+                checkmark=EMOJIS['checkmark'],
+                broken_heart=EMOJIS['broken_heart'],
+                info=EMOJIS['info'],
+                paw=EMOJIS['paw'],
+                crown=EMOJIS['crown'],
+                warning=EMOJIS['warning'],
+            )
+            return title, description, EMBED_COLORS["warning"]
+
+        # Default message
+        title = f"{EMOJIS['warning']} Server Departure Notice"
+        description = (
+            f"{EMOJIS['info']} <@{member_id}> has left the server.\n"
+            f"{EMOJIS['broken_heart']} {ended_count} active relationship(s) have been automatically ended.\n"
+            f"{EMOJIS['heart']} We wish them well wherever they go next."
+        )
+
+        return title, description, EMBED_COLORS["warning"]
+
     def _build_dashboard_embed(self) -> discord.Embed:
         embed = discord.Embed(
-            title="Relationship Dashboard",
+            title=f"{EMOJIS['heart']} Relationship Dashboard",
             description=(
-                "Use the buttons below for quick relationship actions.\n"
-                "The dashboard message is public, but every button reply is private (ephemeral)."
+                f"{EMOJIS['sparkles']} Use the buttons below for quick relationship actions.\n"
+                f"{EMOJIS['info']} The dashboard message is public, but every button reply is private (ephemeral)."
             ),
-            color=discord.Color.blurple(),
+            color=EMBED_COLORS["primary"],
         )
         embed.set_footer(text=DASHBOARD_MARKER_TEXT)
         return embed
@@ -696,41 +991,24 @@ class RelationshipCog(commands.Cog):
         return lines
 
     @app_commands.command(name="relationship", description="Relationship hub with guided actions.")
-    @app_commands.describe(
-        action="Choose an action, or omit for an interactive menu",
-        user="Target user for the selected action",
-    )
-    @app_commands.choices(
-        action=[
-            app_commands.Choice(name="create", value="create"),
-            app_commands.Choice(name="end", value="end"),
-            app_commands.Choice(name="view", value="view"),
-            app_commands.Choice(name="accept", value="accept"),
-            app_commands.Choice(name="reject", value="reject"),
-            app_commands.Choice(name="cancel_request", value="cancel_request"),
-        ],
-    )
-    async def relationship(
-        self,
-        interaction: discord.Interaction,
-        action: str | None = None,
-        user: discord.User | None = None,
-    ) -> None:
+    async def relationship(self, interaction: discord.Interaction) -> None:
         if interaction.guild is None:
-            await interaction.response.send_message("This command is only available in servers.", ephemeral=True)
-            return
-
-        if action is None:
-            await interaction.response.send_message(
-                "### Relationship hub\n"
-                "Flow: `create` → `end` → `view` → `accept` → `reject` → `cancel_request`.\n"
-                "Choose a goal below and I'll show only the relevant command options.",
-                ephemeral=True,
-                view=RelationshipGuidedFlowView(),
+            embed = discord.Embed(
+                title="❌ Access Denied",
+                description="This command is only available in servers.",
+                color=EMBED_COLORS["error"],
             )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
             return
 
-        await self._run_relationship_action(interaction, action=action, user=user)
+        # Update display name cache
+        self.relationship_service.update_user_display_name(
+            user_id=interaction.user.id,
+            display_name=interaction.user.display_name,
+        )
+
+        # Show the simplified relationship action modal
+        await interaction.response.send_modal(RelationshipActionModal(cog=self))
 
     @app_commands.command(
         name="relationship_dashboard",
@@ -768,12 +1046,36 @@ class RelationshipCog(commands.Cog):
             ephemeral=True,
         )
 
+    async def _handle_relationship_create_with_type(
+        self,
+        interaction: discord.Interaction,
+        user: discord.User | discord.Member,
+        relationship_type: str,
+    ) -> None:
+        # Validate relationship type
+        creatable_types = dict(self.relationship_service.list_relationship_types(creatable_only=True))
+        if relationship_type not in creatable_types:
+            embed = discord.Embed(
+                title="❌ Invalid Relationship Type",
+                description=f"'{relationship_type}' is not a valid relationship type.",
+                color=EMBED_COLORS["error"],
+            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+
+        await self._create_relationship_request(
+            interaction=interaction,
+            user=user,
+            relationship_type=relationship_type,
+        )
+
     async def _run_relationship_action(
         self,
         interaction: discord.Interaction,
         *,
         action: str,
         user: discord.User | discord.Member | None = None,
+        relationship_type: str | None = None,
     ) -> None:
         if action == "create":
             if user is None:
@@ -783,6 +1085,12 @@ class RelationshipCog(commands.Cog):
                     view=RelationshipActionUserSelectView(cog=self, action="create"),
                 )
                 return
+
+            # If relationship_type is provided via modal, use it directly
+            if relationship_type:
+                await self._handle_relationship_create_with_type(interaction, user, relationship_type)
+                return
+
             creatable_types = list(self.relationship_service.list_relationship_types(creatable_only=True))
             if not creatable_types:
                 await interaction.response.send_message(
@@ -824,11 +1132,32 @@ class RelationshipCog(commands.Cog):
             )
             await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
             if bool(getattr(decision, "allowed", False)):
+                # Get relationship details for announcement
+                rows = self.relationship_service.list_relationships(
+                    user_id=interaction.user.id,
+                    status="accepted",
+                    relationship_type=None,
+                    direction="all",
+                )
+                # Find the newly accepted relationship
+                relationship_type = None
+                for row in rows:
+                    if (getattr(row, "subject_id", None) == user.id and getattr(row, "object_id", None) == interaction.user.id) or \
+                       (getattr(row, "subject_id", None) == interaction.user.id and getattr(row, "object_id", None) == user.id):
+                        relationship_type = getattr(row, "relationship_type", None)
+                        break
+
+                title, description, color = self._generate_relationship_announcement(
+                    action="created",
+                    user1_id=user.id,
+                    user2_id=interaction.user.id,
+                    relationship_type=relationship_type,
+                )
                 await self._post_relationship_update(
                     guild=interaction.guild,
-                    title="🎉 New relationship started",
-                    description=f"<@{user.id}> and <@{interaction.user.id}> are now connected.",
-                    color=discord.Color.green(),
+                    title=title,
+                    description=description,
+                    color=color,
                 )
             return
 
@@ -904,11 +1233,17 @@ class RelationshipCog(commands.Cog):
             )
             await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
             if bool(getattr(decision, "allowed", False)):
+                title, description, color = self._generate_relationship_announcement(
+                    action="ended",
+                    user1_id=interaction.user.id,
+                    user2_id=user.id,
+                    relationship_type=None,  # Could be enhanced to get the actual type
+                )
                 await self._post_relationship_update(
                     guild=interaction.guild,
-                    title="💔 Relationship ended",
-                    description=f"<@{interaction.user.id}> and <@{user.id}> are no longer in that relationship.",
-                    color=discord.Color.red(),
+                    title=title,
+                    description=description,
+                    color=color,
                 )
             return
 
@@ -1008,7 +1343,7 @@ class RelationshipCog(commands.Cog):
                 f"{interaction.user.mention} requested `{user_facing_relationship_type}` with {target.mention}.\n"
                 "Use the buttons below to accept, deny, or report this request."
             ),
-            color=discord.Color.blurple(),
+            color=EMBED_COLORS["primary"],
         )
         embed.add_field(name="Relationship ID", value=request_id, inline=False)
 
@@ -1099,11 +1434,17 @@ class RelationshipCog(commands.Cog):
                 rows = self.relationship_service.debug_relationships(request_id=request_id)
                 if rows:
                     row = rows[0]
+                    title, description, color = self._generate_relationship_announcement(
+                        action="created",
+                        user1_id=row.subject_id,
+                        user2_id=row.object_id,
+                        relationship_type=row.relationship_type,
+                    )
                     await self._post_relationship_update(
                         guild=interaction.guild,
-                        title="🎉 New relationship started",
-                        description=f"<@{row.subject_id}> and <@{row.object_id}> are now connected.",
-                        color=discord.Color.green(),
+                        title=title,
+                        description=description,
+                        color=color,
                     )
             return
 
@@ -1126,14 +1467,12 @@ class RelationshipCog(commands.Cog):
         result = self.relationship_service.end_all_relationships_for_user(user_id=member.id)
         if result.ended_pairs <= 0:
             return
+        title, description, color = self._generate_member_left_announcement(member.id, result.ended_pairs)
         await self._post_relationship_update(
             guild=member.guild,
-            title="😢 Relationship update",
-            description=(
-                f"{member.mention} left the server, so {result.ended_pairs} active relationship(s) "
-                "were automatically ended."
-            ),
-            color=discord.Color.orange(),
+            title=title,
+            description=description,
+            color=color,
         )
 
 
@@ -1434,6 +1773,18 @@ class RelationshipCog(commands.Cog):
         if not self._is_admin_user(interaction):
             await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
             return
+
+        # Update display name cache
+        self.relationship_service.update_user_display_name(
+            user_id=interaction.user.id,
+            display_name=interaction.user.display_name,
+        )
+        for u in [user, initiator, target, subject, object_user]:
+            if u:
+                self.relationship_service.update_user_display_name(
+                    user_id=u.id,
+                    display_name=u.display_name,
+                )
 
         if action is None:
             await interaction.response.send_message(

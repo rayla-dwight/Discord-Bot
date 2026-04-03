@@ -381,6 +381,62 @@ def test_admin_type_list_displays_types(tmp_path):
     assert interaction.response.send_message.called
 
 
+def test_admin_type_upsert_requires_relationship_type(tmp_path):
+    """Test admin type_upsert requires relationship_type."""
+    cog = make_cog_with_service(tmp_path)
+    interaction = create_interaction()
+    interaction.user = SimpleNamespace(id=111, guild_permissions=SimpleNamespace(administrator=True), roles=[])
+
+    asyncio.run(cog._admin_relationship_type_upsert(interaction, relationship_type=None, reverse_type="test"))
+
+    interaction.response.send_message.assert_called_with(
+        "type_upsert requires `relationship_type` and `reverse_type`.",
+        ephemeral=True,
+    )
+
+
+def test_admin_type_upsert_requires_reverse_type(tmp_path):
+    """Test admin type_upsert requires reverse_type."""
+    cog = make_cog_with_service(tmp_path)
+    interaction = create_interaction()
+    interaction.user = SimpleNamespace(id=111, guild_permissions=SimpleNamespace(administrator=True), roles=[])
+
+    asyncio.run(cog._admin_relationship_type_upsert(interaction, relationship_type="test", reverse_type=None))
+
+    interaction.response.send_message.assert_called_with(
+        "type_upsert requires `relationship_type` and `reverse_type`.",
+        ephemeral=True,
+    )
+
+
+def test_admin_type_upsert_calls_service(tmp_path):
+    """Test admin type_upsert calls service with correct parameters."""
+    cog = make_cog_with_service(tmp_path)
+    interaction = create_interaction()
+    interaction.user = SimpleNamespace(id=111, guild_permissions=SimpleNamespace(administrator=True), roles=[])
+
+    asyncio.run(cog._admin_relationship_type_upsert(
+        interaction,
+        relationship_type="test_type",
+        reverse_type="reverse_test",
+        display_name="Test Type",
+        creatable=True,
+        exclusive=False,
+        allow_self=False,
+        temporary=True,
+        active=True,
+    ))
+
+    # Check that the type was added
+    types = cog.relationship_service.list_relationship_types(creatable_only=True)
+    type_names = [name for name, _ in types]
+    assert "test_type" in type_names
+    interaction.response.send_message.assert_called_with(
+        "Relationship type saved. (code: RELATIONSHIP_TYPE_SAVED)",
+        ephemeral=True,
+    )
+
+
 def test_admin_reset_user_no_user(tmp_path):
     """Test admin reset_user with no user parameter."""
     cog = make_cog_with_service(tmp_path)

@@ -37,10 +37,13 @@ class RestartCog(commands.Cog):
                 getattr(interaction.guild, "id", None),
                 decision.reason_code,
             )
-            await interaction.response.send_message(
-                f"{decision.reason} (code: {decision.reason_code})",
-                ephemeral=True,
+            embed = discord.Embed(
+                title="❌ Restart Denied",
+                description=f"{decision.reason}",
+                color=discord.Color.red(),
             )
+            embed.set_footer(text=f"Code: {decision.reason_code}")
+            await interaction.response.send_message(embed=embed, ephemeral=True)
             return
 
         logger.info(
@@ -49,7 +52,12 @@ class RestartCog(commands.Cog):
             getattr(interaction.guild, "id", None),
             decision.reason_code,
         )
-        await interaction.response.send_message("Restart authorized. Starting graceful shutdown.", ephemeral=True)
+        embed = discord.Embed(
+            title="🔄 Restart Authorized",
+            description="Starting graceful shutdown...",
+            color=discord.Color.orange(),
+        )
+        await interaction.response.send_message(embed=embed, ephemeral=True)
         execution = await self.restart_service.execute_restart(
             request=RestartRequest(user_id=interaction.user.id, role_ids=role_ids),
             announce_restart=self._announce_restart,
@@ -63,10 +71,13 @@ class RestartCog(commands.Cog):
             execution.reason_code,
         )
         if not execution.allowed:
-            await interaction.followup.send(
-                f"Restart failed: {execution.reason} (code: {execution.reason_code})",
-                ephemeral=True,
+            embed = discord.Embed(
+                title="❌ Restart Failed",
+                description=f"{execution.reason}",
+                color=discord.Color.red(),
             )
+            embed.set_footer(text=f"Code: {execution.reason_code}")
+            await interaction.followup.send(embed=embed, ephemeral=True)
 
     async def _announce_restart(self, user_id: int) -> None:
         status_channel_id = getattr(self.bot, "status_channel_id", None)

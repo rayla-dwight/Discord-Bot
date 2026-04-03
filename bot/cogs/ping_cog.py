@@ -12,7 +12,12 @@ class PingCog(commands.Cog):
     @app_commands.command(name="ping", description="Check if the bot is responsive.")
     async def ping(self, interaction: discord.Interaction) -> None:
         latency_ms = round(self.bot.latency * 1000)
-        await interaction.response.send_message(f"🏓 Pong! `{latency_ms}ms`")
+        embed = discord.Embed(
+            title="🏓 Pong!",
+            description=f"Latency: `{latency_ms}ms`",
+            color=discord.Color.green(),
+        )
+        await interaction.response.send_message(embed=embed)
 
 
 async def setup(bot: commands.Bot) -> None:
