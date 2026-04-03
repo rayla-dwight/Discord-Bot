@@ -64,24 +64,20 @@ def test_relationship_opens_modal_in_guild() -> None:
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="TestUser"))
 
     asyncio.run(cog.relationship.callback(cog, interaction))
-    # Should send modal instead of message
-    assert interaction.response.send_modal.called
+    kwargs = interaction.response.send_message.await_args.kwargs
+    assert kwargs["ephemeral"] is True
+    assert "Relationship actions" in interaction.response.send_message.await_args.args[0]
 
 
 def test_relationship_view_handles_empty_result() -> None:
-    service = SimpleNamespace(list_relationships=lambda **_kwargs: [])
+    service = SimpleNamespace(
+        list_relationships=lambda **_kwargs: [],
+        update_user_display_name=lambda **_kwargs: None,
+    )
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
-    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Invoker"))
 
-    # Simulate modal submission with view action
-    from bot.cogs.relationship_cog import RelationshipActionModal
-    modal = RelationshipActionModal(cog=cog)
-    # Mock the text input values
-    modal.action = SimpleNamespace(value="view")
-    modal.target_user = SimpleNamespace(value="")
-    modal.relationship_type = SimpleNamespace(value="")
-
-    asyncio.run(modal.on_submit(interaction))
+    asyncio.run(cog.relationship.callback(cog, interaction, action="view"))
     assert "No relationships found" in interaction.response.send_message.await_args.args[0]
 
 
@@ -97,22 +93,18 @@ def test_relationship_view_includes_readable_details() -> None:
             metadata={"request_id": "REL-000042", "source": "slash"},
         )
     ]
-    service = SimpleNamespace(list_relationships=lambda **_kwargs: rows, get_user_display_name=lambda user_id: f"<@{user_id}>")
+    service = SimpleNamespace(
+        list_relationships=lambda **_kwargs: rows,
+        get_user_display_name=lambda user_id: f"<@{user_id}>",
+        update_user_display_name=lambda **_kwargs: None,
+    )
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
-    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=100))
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=100, display_name="Viewer"))
 
-    # Simulate modal submission with view action
-    from bot.cogs.relationship_cog import RelationshipActionModal
-    modal = RelationshipActionModal(cog=cog)
-    # Mock the text input values
-    modal.action = SimpleNamespace(value="view")
-    modal.target_user = SimpleNamespace(value="")
-    modal.relationship_type = SimpleNamespace(value="")
-
-    asyncio.run(modal.on_submit(interaction))
+    asyncio.run(cog.relationship.callback(cog, interaction, action="view"))
     kwargs = interaction.response.send_message.await_args.kwargs
     embed = kwargs["embed"]
-    assert "👨‍👩‍👧‍👦 Relationship view for <@100> · Active relationships" == embed.title
+    assert "👨‍👩‍👧‍👦 Viewer's relationships · Active relationships" == embed.title
     assert "Showing active relationships 1–1 of 1." in embed.description
     assert "<@200>" in embed.description
     assert "owns_pet" in embed.description
@@ -320,6 +312,18 @@ def test_relationship_reject_by_user_calls_service() -> None:
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
     asyncio.run(cog._run_relationship_action(interaction, action="reject", user=SimpleNamespace(id=2)))
+    assert "REQUEST_FINALIZED" in interaction.response.send_message.await_args.args[0]
+
+
+def test_relationship_deny_action_routes_to_reject() -> None:
+    service = SimpleNamespace(
+        update_user_display_name=lambda **_kwargs: None,
+        reject_request_for_users=lambda **_kwargs: SimpleNamespace(reason="Relationship rejected.", reason_code="REQUEST_FINALIZED"),
+    )
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Invoker"))
+
+    asyncio.run(cog.relationship.callback(cog, interaction, action="deny", user=SimpleNamespace(id=2, display_name="Target")))
     assert "REQUEST_FINALIZED" in interaction.response.send_message.await_args.args[0]
 
 
