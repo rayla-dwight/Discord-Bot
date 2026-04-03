@@ -468,10 +468,29 @@ class RelationshipCreateTypeSelect(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction) -> None:
         relationship_type = self.values[0]
-        await self.cog._create_relationship_request(
-            interaction=interaction,
-            user=self.target_user,
-            relationship_type=relationship_type,
+        relationship_def = self.cog.relationship_service.relationship_types.get(relationship_type)
+        if relationship_def is None:
+            await interaction.response.edit_message(
+                content="That relationship type is no longer available. Please try again.",
+                view=None,
+            )
+            return
+
+        if relationship_def.reverse_type == relationship_type:
+            await self.cog._create_relationship_request(
+                interaction=interaction,
+                user=self.target_user,
+                relationship_type=relationship_type,
+            )
+            return
+
+        await interaction.response.edit_message(
+            content=f"Choose your role for `{self.cog.relationship_service.get_relationship_display_name(relationship_type)}` with <@{self.target_user.id}>:",
+            view=RelationshipCreateRoleSelectView(
+                cog=self.cog,
+                target_user=self.target_user,
+                relationship_type=relationship_type,
+            ),
         )
 
 
@@ -489,6 +508,72 @@ class RelationshipCreateTypeSelectView(discord.ui.View):
                 cog=cog,
                 target_user=target_user,
                 creatable_types=creatable_types,
+            )
+        )
+
+
+class RelationshipCreateRoleSelect(discord.ui.Select):
+    def __init__(
+        self,
+        *,
+        cog: "RelationshipCog",
+        target_user: discord.User | discord.Member,
+        relationship_type: str,
+    ) -> None:
+        self.cog = cog
+        self.target_user = target_user
+        self.relationship_type = relationship_type
+
+        rel_def = self.cog.relationship_service.relationship_types.get(relationship_type)
+        if rel_def is None:
+            options = []
+        else:
+            reverse_display = self.cog.relationship_service.get_relationship_display_name(rel_def.reverse_type)
+            forward_display = self.cog.relationship_service.get_relationship_display_name(relationship_type)
+            options = [
+                discord.SelectOption(
+                    label=f"I am {forward_display}",
+                    value="requester_is_subject",
+                    description=f"{self.target_user.display_name} will see themselves as {reverse_display}."[:100],
+                ),
+                discord.SelectOption(
+                    label=f"I am {reverse_display}",
+                    value="requester_is_object",
+                    description=f"{self.target_user.display_name} will see themselves as {forward_display}."[:100],
+                ),
+            ]
+
+        super().__init__(
+            placeholder="Select your role in this relationship...",
+            min_values=1,
+            max_values=1,
+            options=options,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        requester_is_subject = self.values[0] == "requester_is_subject"
+        await self.cog._create_relationship_request(
+            interaction=interaction,
+            user=self.target_user,
+            relationship_type=self.relationship_type,
+            requester_is_subject=requester_is_subject,
+        )
+
+
+class RelationshipCreateRoleSelectView(discord.ui.View):
+    def __init__(
+        self,
+        *,
+        cog: "RelationshipCog",
+        target_user: discord.User | discord.Member,
+        relationship_type: str,
+    ) -> None:
+        super().__init__(timeout=120)
+        self.add_item(
+            RelationshipCreateRoleSelect(
+                cog=cog,
+                target_user=target_user,
+                relationship_type=relationship_type,
             )
         )
 
@@ -1350,21 +1435,32 @@ class RelationshipCog(commands.Cog):
         interaction: discord.Interaction,
         user: discord.User | discord.Member,
         relationship_type: str,
+        requester_is_subject: bool = True,
     ) -> None:
+        rel_def = self.relationship_service.relationship_types.get(relationship_type)
+        if rel_def is None:
+            await interaction.response.send_message(
+                "Unknown relationship type. Please try again.",
+                ephemeral=True,
+            )
+            return
+
+        request_relationship_type = relationship_type if requester_is_subject else rel_def.reverse_type
         decision = self.relationship_service.create_request(
             subject_id=interaction.user.id,
-            relationship_type=relationship_type,
+            relationship_type=request_relationship_type,
             object_id=user.id,
             metadata={
                 "guild_id": getattr(interaction.guild, "id", None),
                 "channel_id": getattr(interaction.channel, "id", None),
             },
+            allow_reverse_request=not requester_is_subject,
         )
         if decision.allowed and decision.request_id and self.relationship_requests_channel_id is not None:
             await self._post_relationship_request_message(
                 interaction=interaction,
                 target=user,
-                relationship_type=relationship_type,
+                relationship_type=request_relationship_type,
                 request_id=decision.request_id,
             )
 
