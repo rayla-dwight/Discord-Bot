@@ -315,16 +315,17 @@ def test_relationship_reject_by_user_calls_service() -> None:
     assert "REQUEST_FINALIZED" in interaction.response.send_message.await_args.args[0]
 
 
-def test_relationship_deny_action_routes_to_reject() -> None:
+def test_relationship_deny_action_routes_to_reject_prompt_when_no_user_selected() -> None:
     service = SimpleNamespace(
         update_user_display_name=lambda **_kwargs: None,
+        list_relationships=lambda **_kwargs: [],
         reject_request_for_users=lambda **_kwargs: SimpleNamespace(reason="Relationship rejected.", reason_code="REQUEST_FINALIZED"),
     )
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Invoker"))
 
-    asyncio.run(cog.relationship.callback(cog, interaction, action="deny", user=SimpleNamespace(id=2, display_name="Target")))
-    assert "REQUEST_FINALIZED" in interaction.response.send_message.await_args.args[0]
+    asyncio.run(cog.relationship.callback(cog, interaction, action="deny"))
+    assert "Pending requests you can reject" in interaction.response.send_message.await_args.args[0]
 
 
 def test_relationship_cancel_calls_service() -> None:

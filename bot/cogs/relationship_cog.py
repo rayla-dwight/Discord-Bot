@@ -1170,8 +1170,6 @@ class RelationshipCog(commands.Cog):
     @app_commands.command(name="relationship", description="Relationship hub with quick actions.")
     @app_commands.describe(
         action="Choose what you want to do",
-        user="Optional member target (recommended for create/end/accept/deny)",
-        relationship_type="Optional relationship type (choose from suggestions)",
     )
     @app_commands.choices(
         action=[
@@ -1186,8 +1184,6 @@ class RelationshipCog(commands.Cog):
         self,
         interaction: discord.Interaction,
         action: str | None = None,
-        user: discord.User | None = None,
-        relationship_type: str | None = None,
     ) -> None:
         if interaction.guild is None:
             embed = discord.Embed(
@@ -1203,13 +1199,6 @@ class RelationshipCog(commands.Cog):
             user_id=interaction.user.id,
             display_name=interaction.user.display_name,
         )
-
-        # Update display name cache for optional target user
-        if user is not None:
-            self.relationship_service.update_user_display_name(
-                user_id=user.id,
-                display_name=user.display_name,
-            )
 
         if action is None:
             await interaction.response.send_message(
@@ -1227,40 +1216,7 @@ class RelationshipCog(commands.Cog):
         await self._run_relationship_action(
             interaction,
             action=normalized_action,
-            user=user,
-            relationship_type=relationship_type,
         )
-
-    @relationship.autocomplete("relationship_type")
-    async def relationship_type_autocomplete(
-        self,
-        interaction: discord.Interaction,
-        current: str,
-    ) -> list[app_commands.Choice[str]]:
-        action = getattr(interaction.namespace, "action", None)
-        creatable_only = action == "create"
-        all_types = self.relationship_service.list_relationship_types(creatable_only=creatable_only)
-
-        needle = current.strip().lower()
-        filtered = [
-            (relationship_type, definition)
-            for relationship_type, definition in all_types
-            if not needle
-            or needle in relationship_type.lower()
-            or needle in self.relationship_service.get_relationship_display_name(relationship_type).lower()
-            or (
-                isinstance(getattr(definition, "display_name", None), str)
-                and needle in str(definition.display_name).lower()
-            )
-        ]
-
-        return [
-            app_commands.Choice(
-                name=f"{self.relationship_service.get_relationship_display_name(relationship_type)} ({relationship_type})"[:100],
-                value=relationship_type,
-            )
-            for relationship_type, _definition in filtered[:25]
-        ]
 
     @app_commands.command(
         name="relationship_dashboard",
