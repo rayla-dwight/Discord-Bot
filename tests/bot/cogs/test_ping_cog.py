@@ -15,4 +15,6 @@ def test_ping_command_sends_latency_message() -> None:
     asyncio.run(cog.ping.callback(cog, interaction))
 
     interaction.response.send_message.assert_awaited_once()
-    assert "123ms" in interaction.response.send_message.await_args.args[0]
+    kwargs = interaction.response.send_message.await_args.kwargs
+    embed = kwargs["embed"]
+    assert "123ms" in embed.description

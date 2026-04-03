@@ -37,7 +37,9 @@ def test_admin_setup_denied_and_success() -> None:
     interaction = DummyInteraction(guild=object(), user=user)
 
     asyncio.run(cog.admin_setup.callback(cog, interaction))
-    assert "not authorized" in interaction.response.send_message.await_args.args[0]
+    kwargs = interaction.response.send_message.await_args.kwargs
+    embed = kwargs["embed"]
+    assert "not authorized" in embed.description.lower()
 
 
 def test_admin_setup_in_guild_success(monkeypatch) -> None:
@@ -45,7 +47,9 @@ def test_admin_setup_in_guild_success(monkeypatch) -> None:
     monkeypatch.setattr(cog, "_is_admin_user", lambda _i: True)
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
     asyncio.run(cog.admin_setup.callback(cog, interaction))
-    assert "Select a variable" in interaction.response.send_message.await_args.args[0]
+    kwargs = interaction.response.send_message.await_args.kwargs
+    embed = kwargs["embed"]
+    assert "Select a variable" in embed.description
 
 
 def test_get_current_value_and_get_overrides(monkeypatch) -> None:
@@ -92,7 +96,9 @@ def test_modal_rejects_invalid_value(monkeypatch) -> None:
     modal.value._value = "not-int"
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
     asyncio.run(modal.on_submit(interaction))
-    assert "Invalid value" in interaction.response.send_message.await_args.args[0]
+    kwargs = interaction.response.send_message.await_args.kwargs
+    embed = kwargs["embed"]
+    assert "Invalid value" in embed.description
 
 
 def test_variable_select_view_contains_selector() -> None:

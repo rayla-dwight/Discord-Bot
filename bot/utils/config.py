@@ -26,6 +26,9 @@ OVERRIDEABLE_ENV_VARS = {
     "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_GENERIC",
     "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_ENDED",
     "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_MEMBER_LEFT",
+    "RELATIONSHIP_REQUIRED_ROLES_CREATE",
+    "RELATIONSHIP_REQUIRED_ROLES_ACCEPT",
+    "RELATIONSHIP_REQUIRED_ROLES_END",
 }
 
 SENSITIVE_ENV_VARS = {
@@ -58,6 +61,9 @@ class Settings:
     relationship_announcement_template_generic: str | None = None
     relationship_announcement_template_ended: str | None = None
     relationship_announcement_template_member_left: str | None = None
+    relationship_required_roles_create: set[int] | None = None
+    relationship_required_roles_accept: set[int] | None = None
+    relationship_required_roles_end: set[int] | None = None
 
 
 class ConfigError(ValueError):

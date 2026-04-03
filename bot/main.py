@@ -19,6 +19,7 @@ class AdoptionBot(commands.Bot):
     def __init__(
         self,
         *,
+        settings: Settings,
         restart_service: RestartService,
         status_service: StatusService,
         status_channel_id: int | None,
@@ -32,6 +33,7 @@ class AdoptionBot(commands.Bot):
     ) -> None:
         intents = discord.Intents.default()
         super().__init__(command_prefix="!", intents=intents)
+        self.settings = settings
         self.restart_service = restart_service
         self.status_service = status_service
         self.status_channel_id = status_channel_id
@@ -172,6 +174,7 @@ def create_bot(
     relationship_service: RelationshipService,
 ) -> AdoptionBot:
     return AdoptionBot(
+        settings=settings,
         restart_service=restart_service,
         status_service=status_service,
         status_channel_id=settings.status_channel_id,

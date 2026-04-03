@@ -11,6 +11,11 @@ from discord.ext import commands
 from bot.services.relationship_service import RelationshipService
 from bot.services.restart_service import RestartRequest, RestartService
 from bot.utils.config import load_runtime_overrides, save_runtime_overrides
+from bot.utils.permissions import (
+    check_relationship_accept_permission,
+    check_relationship_create_permission,
+    check_relationship_end_permission,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -1078,6 +1083,18 @@ class RelationshipCog(commands.Cog):
         relationship_type: str | None = None,
     ) -> None:
         if action == "create":
+            # Check role-based permission
+            member_role_ids = set(role.id for role in interaction.user.roles) if isinstance(interaction.user, discord.Member) else set()
+            if not check_relationship_create_permission(
+                role_ids=member_role_ids,
+                required_roles=self.bot.settings.relationship_required_roles_create,
+            ):
+                await interaction.response.send_message(
+                    "You don't have permission to create relationship requests. Contact a server administrator.",
+                    ephemeral=True,
+                )
+                return
+
             if user is None:
                 await interaction.response.send_message(
                     "Choose who you want to start this relationship with:",
@@ -1110,6 +1127,18 @@ class RelationshipCog(commands.Cog):
             return
 
         if action == "accept":
+            # Check role-based permission
+            member_role_ids = set(role.id for role in interaction.user.roles) if isinstance(interaction.user, discord.Member) else set()
+            if not check_relationship_accept_permission(
+                role_ids=member_role_ids,
+                required_roles=self.bot.settings.relationship_required_roles_accept,
+            ):
+                await interaction.response.send_message(
+                    "You don't have permission to accept relationship requests. Contact a server administrator.",
+                    ephemeral=True,
+                )
+                return
+
             if user is None:
                 rows = self.relationship_service.list_relationships(
                     user_id=interaction.user.id,
@@ -1210,6 +1239,18 @@ class RelationshipCog(commands.Cog):
             return
 
         if action == "end":
+            # Check role-based permission
+            member_role_ids = set(role.id for role in interaction.user.roles) if isinstance(interaction.user, discord.Member) else set()
+            if not check_relationship_end_permission(
+                role_ids=member_role_ids,
+                required_roles=self.bot.settings.relationship_required_roles_end,
+            ):
+                await interaction.response.send_message(
+                    "You don't have permission to end relationships. Contact a server administrator.",
+                    ephemeral=True,
+                )
+                return
+
             if user is None:
                 rows = self.relationship_service.list_relationships(
                     user_id=interaction.user.id,

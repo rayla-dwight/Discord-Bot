@@ -132,14 +132,15 @@ def test_admin_relationship_type_list_uses_readable_multiline_format() -> None:
                     attributes={"active": True, "temporary": False},
                 ),
             )
-        ]
+        ],
+        update_user_display_name=lambda **_kwargs: None,
     )
     restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
-    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True))
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
     interaction = DummyInteraction(guild=object(), user=user)
 
-    asyncio.run(cog.admin_relationship.callback(cog, interaction, "type_list", None, None))
+    asyncio.run(cog.admin_relationship.callback(cog, interaction, action="type_list"))
     content = interaction.response.send_message.await_args.args[0]
     assert "Relationship types" in content
     assert "reverse: `owned_by`" in content
@@ -263,10 +264,11 @@ def test_admin_debug_relationship_formats_recent_rows_with_attributes() -> None:
                 attributes={"active": True, "temporary": False},
             )
         },
+        update_user_display_name=lambda **_kwargs: None,
     )
     restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
-    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True))
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
     interaction = DummyInteraction(guild=object(), user=user)
 
     asyncio.run(cog.admin_relationship.callback(cog, interaction, "debug", None, None))
@@ -302,7 +304,7 @@ def test_relationship_accept_by_user_calls_service() -> None:
         list_relationships=lambda **_kwargs: [],
         get_relationship_display_name=lambda rt: rt,
     )
-    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
+    cog = RelationshipCog(bot=SimpleNamespace(settings=SimpleNamespace(relationship_required_roles_accept=None)), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
     asyncio.run(cog._run_relationship_action(interaction, action="accept", user=SimpleNamespace(id=2)))
@@ -338,7 +340,7 @@ def test_relationship_end_calls_service() -> None:
         ),
         get_relationship_display_name=lambda rt: rt or "unknown",
     )
-    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
+    cog = RelationshipCog(bot=SimpleNamespace(settings=SimpleNamespace(relationship_required_roles_end=None)), relationship_service=service, restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
 
     asyncio.run(cog._run_relationship_action(interaction, action="end", user=SimpleNamespace(id=2)))
@@ -369,10 +371,10 @@ def test_custom_announcement_templates() -> None:
 
 
 def test_admin_relationship_edit_rejects_invalid_metadata_json() -> None:
-    service = SimpleNamespace()
+    service = SimpleNamespace(update_user_display_name=lambda **_kwargs: None)
     restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
-    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True))
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
     interaction = DummyInteraction(guild=object(), user=user)
 
     asyncio.run(
@@ -400,11 +402,12 @@ def test_admin_relationship_edit_rejects_invalid_metadata_json() -> None:
 
 def test_admin_relationship_edit_calls_service() -> None:
     service = SimpleNamespace(
-        admin_update_request=lambda **_kwargs: SimpleNamespace(reason="Relationship request updated.", reason_code="REQUEST_UPDATED")
+        admin_update_request=lambda **_kwargs: SimpleNamespace(reason="Relationship request updated.", reason_code="REQUEST_UPDATED"),
+        update_user_display_name=lambda **_kwargs: None,
     )
     restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
-    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True))
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
     interaction = DummyInteraction(guild=object(), user=user)
 
     asyncio.run(
@@ -417,10 +420,10 @@ def test_admin_relationship_edit_calls_service() -> None:
             "REL-000001",
             None,
             None,
-            SimpleNamespace(id=10),
+            SimpleNamespace(id=10, display_name="User10"),
             "owns_pet",
             None,
-            SimpleNamespace(id=20),
+            SimpleNamespace(id=20, display_name="User20"),
             "accepted",
             "2026-01-01T00:00:00+00:00",
             "set_now",
@@ -439,10 +442,11 @@ def test_admin_relationship_edit_can_resolve_relationship_by_users() -> None:
             request_id="REL-000002",
         ),
         admin_update_request=lambda **_kwargs: SimpleNamespace(reason="Relationship request updated.", reason_code="REQUEST_UPDATED"),
+        update_user_display_name=lambda **_kwargs: None,
     )
     restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
-    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True))
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
     interaction = DummyInteraction(guild=object(), user=user)
 
     asyncio.run(
@@ -453,8 +457,8 @@ def test_admin_relationship_edit_can_resolve_relationship_by_users() -> None:
             None,
             None,
             None,
-            SimpleNamespace(id=10),
-            SimpleNamespace(id=20),
+            SimpleNamespace(id=10, display_name="User10"),
+            SimpleNamespace(id=20, display_name="User20"),
             None,
             None,
             None,
@@ -483,12 +487,13 @@ def test_admin_relationship_reset_user_calls_service() -> None:
         admin_reset_relationship_history_for_user=lambda **_kwargs: SimpleNamespace(
             reason="Deleted 2 relationship rows for the selected user.",
             reason_code="HISTORY_RESET",
-        )
+        ),
+        update_user_display_name=lambda **_kwargs: None,
     )
     restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
-    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True))
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
     interaction = DummyInteraction(guild=object(), user=user)
 
-    asyncio.run(cog.admin_relationship.callback(cog, interaction, "reset_user", SimpleNamespace(id=2)))
+    asyncio.run(cog.admin_relationship.callback(cog, interaction, "reset_user", SimpleNamespace(id=2, display_name="User2")))
     assert "HISTORY_RESET" in interaction.response.send_message.await_args.args[0]
