@@ -207,3 +207,7 @@ marimo/_static/
 marimo/_lsp/
 __marimo__/
 runtime_overrides.local.json
+
+# Bot runtime state (local, mutable)
+status_runtime_state.json
+relationships.sqlite3
