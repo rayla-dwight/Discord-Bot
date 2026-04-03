@@ -1171,7 +1171,7 @@ class RelationshipCog(commands.Cog):
     @app_commands.describe(
         action="Choose what you want to do",
         user="Optional member target (recommended for create/end/accept/deny)",
-        relationship_type="Optional relationship type key (for create)",
+        relationship_type="Optional relationship type (choose from suggestions)",
     )
     @app_commands.choices(
         action=[
@@ -1230,6 +1230,37 @@ class RelationshipCog(commands.Cog):
             user=user,
             relationship_type=relationship_type,
         )
+
+    @relationship.autocomplete("relationship_type")
+    async def relationship_type_autocomplete(
+        self,
+        interaction: discord.Interaction,
+        current: str,
+    ) -> list[app_commands.Choice[str]]:
+        action = getattr(interaction.namespace, "action", None)
+        creatable_only = action == "create"
+        all_types = self.relationship_service.list_relationship_types(creatable_only=creatable_only)
+
+        needle = current.strip().lower()
+        filtered = [
+            (relationship_type, definition)
+            for relationship_type, definition in all_types
+            if not needle
+            or needle in relationship_type.lower()
+            or needle in self.relationship_service.get_relationship_display_name(relationship_type).lower()
+            or (
+                isinstance(getattr(definition, "display_name", None), str)
+                and needle in str(definition.display_name).lower()
+            )
+        ]
+
+        return [
+            app_commands.Choice(
+                name=f"{self.relationship_service.get_relationship_display_name(relationship_type)} ({relationship_type})"[:100],
+                value=relationship_type,
+            )
+            for relationship_type, _definition in filtered[:25]
+        ]
 
     @app_commands.command(
         name="relationship_dashboard",

@@ -114,6 +114,32 @@ def test_relationship_cancel_request_no_user(tmp_path):
     assert interaction.response.send_message.called
 
 
+def test_relationship_type_autocomplete_lists_all_types(tmp_path):
+    """Autocomplete should expose all relationship types for non-create actions."""
+    cog = make_cog_with_service(tmp_path)
+    interaction = SimpleNamespace(namespace=SimpleNamespace(action="end"))
+
+    choices = asyncio.run(cog.relationship_type_autocomplete(interaction, ""))
+
+    values = {choice.value for choice in choices}
+    assert "owns_pet" in values
+    assert "owned_by" in values
+    assert "significant_other" in values
+
+
+def test_relationship_type_autocomplete_create_only_lists_creatable_types(tmp_path):
+    """Create autocomplete should hide non-creatable reverse-only types."""
+    cog = make_cog_with_service(tmp_path)
+    interaction = SimpleNamespace(namespace=SimpleNamespace(action="create"))
+
+    choices = asyncio.run(cog.relationship_type_autocomplete(interaction, ""))
+
+    values = {choice.value for choice in choices}
+    assert "owns_pet" in values
+    assert "significant_other" in values
+    assert "owned_by" not in values
+
+
 def test_relationship_unsupported_action(tmp_path):
     """Test unsupported action returns error."""
     cog = make_cog_with_service(tmp_path)
