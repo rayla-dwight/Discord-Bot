@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -368,6 +369,74 @@ def test_custom_announcement_templates() -> None:
         mock_load.return_value = {}
         title, description, color = cog._generate_creation_announcement(1, 2, "owns_pet")
         assert "Congratulations! <@1> has adopted <@2> as their pet!" in description
+
+
+def test_custom_template_auto_appends_tags_when_mentions_missing() -> None:
+    from unittest.mock import patch
+
+    service = SimpleNamespace(
+        list_relationships=lambda **_kwargs: [],
+        get_relationship_display_name=lambda rt: "Pet/Owner",
+    )
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
+
+    with patch("bot.cogs.relationship_cog.load_runtime_overrides") as mock_load:
+        mock_load.return_value = {"RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_PET": "No direct mentions here."}
+        _, description, _ = cog._generate_creation_announcement(1, 2, "owns_pet")
+        assert "No direct mentions here." in description
+        assert "<@1>" in description
+        assert "<@2>" in description
+
+
+def test_admin_relationship_template_set_requires_tag_tokens(tmp_path) -> None:
+    overrides_path = tmp_path / "overrides.json"
+    os.environ["BOT_RUNTIME_OVERRIDES_FILE"] = str(overrides_path)
+    try:
+        service = SimpleNamespace(update_user_display_name=lambda **_kwargs: None)
+        restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+        cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+        user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
+        interaction = DummyInteraction(guild=object(), user=user)
+
+        asyncio.run(
+            cog.admin_relationship.callback(
+                cog,
+                interaction,
+                action="set_announcement_template",
+                template_scope="pet",
+                template_text="Just vibes.",
+            )
+        )
+        assert "must include initiator and target placeholders" in interaction.response.send_message.await_args.args[0]
+    finally:
+        os.environ.pop("BOT_RUNTIME_OVERRIDES_FILE", None)
+
+
+def test_admin_relationship_template_set_saves_and_previews(tmp_path) -> None:
+    overrides_path = tmp_path / "overrides.json"
+    os.environ["BOT_RUNTIME_OVERRIDES_FILE"] = str(overrides_path)
+    try:
+        service = SimpleNamespace(update_user_display_name=lambda **_kwargs: None)
+        restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+        cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+        user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
+        interaction = DummyInteraction(guild=object(), user=user)
+
+        asyncio.run(
+            cog.admin_relationship.callback(
+                cog,
+                interaction,
+                action="set_announcement_template",
+                template_scope="pet",
+                template_text="💞 [[initiator]] has officially claimed [[target]]!",
+            )
+        )
+        content = interaction.response.send_message.await_args.args[0]
+        assert "Saved `pet` template" in content
+        assert "<@111>" in content and "<@222>" in content
+        assert "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_PET" in overrides_path.read_text(encoding="utf-8")
+    finally:
+        os.environ.pop("BOT_RUNTIME_OVERRIDES_FILE", None)
 
 
 def test_admin_relationship_edit_rejects_invalid_metadata_json() -> None:
