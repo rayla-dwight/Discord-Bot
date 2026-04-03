@@ -14,7 +14,7 @@ Modular Discord bot foundation for an 18+ NSFW pet play server, implemented with
 - Relationship system:
   - `/relationship` with `action` workflow (`create`, `accept`, `reject`, `cancel_request`, `end`, `view`),
   - `/admin_relationship` with administrative workflows (`debug`, `edit`, `reset_user`, `type_upsert`, `type_remove`, `type_list`),
-  - optional request channel posts with interactive action components,
+  - optional request channel posts with interactive action components (`accept`, `reject`, `report`),
   - relationship dashboard posting workflow.
 - Status channel integration with persistent status-message update behavior.
 - Structured logging and unit test coverage.
@@ -52,6 +52,7 @@ Modular Discord bot foundation for an 18+ NSFW pet play server, implemented with
    - `python -m pytest`
 - **Coverage options:** The project config uses `--cov=bot --cov-report=term-missing --cov-fail-under=80` via `pyproject.toml`'s pytest settings.
 - **Contributing:** When adding features or behavior, include tests covering new code paths and run the coverage check locally before opening PRs.
+- **Current test-suite status (2026-04-03):** `python -m pytest -q` currently reports failures in `tests/bot/test_main.py`, one restart-cog assertion, and one request-channel relationship-cog test; fix these before relying on full-suite green checks.
 
 ## Slash command registration
 
