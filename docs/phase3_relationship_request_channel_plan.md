@@ -21,9 +21,14 @@ This document describes how interactive request-channel behavior overlays the ex
 3. On success, bot posts request details to the configured requests channel.
 4. Recipient can choose action via Discord components:
    - Accept
-   - Deny
+   - Reject
    - Report
 5. Bot reconciles state changes in both storage and message UI.
+
+Current implementation note (2026-04-03):
+
+- `accept` and `reject` finalize request state.
+- `report` currently acknowledges the user and is reserved for future moderation escalation integration.
 
 ## Interaction handling requirements
 

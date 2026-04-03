@@ -2,12 +2,13 @@
 
 > Framework target: **latest `discord.py` app-command architecture**.
 
-## Current snapshot (as of 2026-04-01)
+## Current snapshot (as of 2026-04-03)
 
 - **Core commands live:** `/ping`, `/restart`, `/admin_setup`, `/relationship`, `/admin_relationship`.
 - **Architecture state:** Cog/service/util separation is established and covered by tests.
 - **Operational state:** Supervisor-compatible restart flow and runtime override controls are in place.
 - **Domain state:** Relationship workflows include request lifecycle, admin controls, and channel-based interaction support.
+- **Quality state:** Full test suite is currently **not green** (constructor/signature drift in `tests/bot/test_main.py` and assertion drift in select cog tests).
 
 ---
 
@@ -64,7 +65,7 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 3. **[DONE]** Admin relationship tooling.
 4. **[DONE]** Request channel projection and interaction handling.
 5. **[TODO]** Expanded moderation/report escalation workflow integration.
-6. **[IN_PROGRESS]** Testing: add unit and integration tests targeting `relationship_cog` flows and the legacy importer (`bot/tools/import_legacy_relationships.py`) to improve coverage.
+6. **[IN_PROGRESS]** Testing stabilization: relationship/importer tests exist, but a request-channel test currently fails due to service-test-double mismatch and should be updated with current service shape.
 
 ### D) Reliability and operations
 
@@ -73,19 +74,13 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 3. **[DONE]** Production operations runbook.
 4. **[DONE]** Security notes and threat model.
 5. **[TODO]** Additional chaos-style restart and Discord API failure simulations.
-6. **[IN_PROGRESS]** Fix SQLite connection/resource leaks in services and tests; add tests exercising lifecycle code to reduce ResourceWarnings and improve reliability.
+6. **[IN_PROGRESS]** Test harness drift cleanup: align `AdoptionBot` tests with current constructor contract (`settings` requirement) and restart-cog response assertions.
 
 ---
 
-## 3) Next priorities
+## 3) Next priorities (ordered)
 
-1. **[DONE]** Enhance relationship view display: Update `bot/cogs/relationship_cog.py` to fetch and display user display names instead of raw user IDs in relationship listings. Cache display names in the database for offline access. Evaluate and implement UI improvements to the view embed, such as better formatting or pagination.
-2. **[DONE]** Add relationship type management tests: Create unit tests in `tests/bot/cogs/test_relationship_cog_interactions.py` for the relationship type creation flow, including validation and error cases.
-3. **[DONE]** Add temporary relationship tests: Add tests in `tests/bot/services/test_relationship_service.py` for creating relationships with the `temporary` flag, covering creation, acceptance, and expiration scenarios.
-4. **[DONE]** Implement temporary relationship backend: Modify `bot/services/relationship_service.py` to support temporary relationships with automatic cleanup after a configurable duration. Add database schema changes if needed and update relationship lifecycle methods.
-5. **[DONE]** Bot-wide UI enhancements: Review and improve Discord embeds and messages across all cogs (`bot/cogs/`) for consistency, readability, and user engagement. Focus on color schemes, icons, and layout.
-6. **[DONE]** Simplify slash command interfaces: Refactor `/relationship` command in `bot/cogs/relationship_cog.py` to use fewer arguments by introducing ephemeral interaction modals or buttons for user selections, maintaining full functionality.
-7. **[DONE]** Enhance adoption announcements: Update announcement logic in `bot/services/relationship_service.py` and related cogs to make adoption feeds more engaging with emojis, celebratory language, and optional custom messages.
-8. **[DONE]** End-to-end adoption flow testing**: Add comprehensive integration tests in `tests/bot/cogs/test_relationship_cog.py` covering the full adoption lifecycle: request creation, acceptance/rejection/cancellation, and relationship termination.
-9. **[DONE]** Role-based access control for relationships**: Implement role restrictions in `bot/services/relationship_service.py` and `bot/utils/permissions.py`, with admin-configurable settings via `/admin_setup` for required roles to initiate specific relationship actions.
-10. **Family tree visualization system**: Develop a new `/family_tree` command in `bot/cogs/relationship_cog.py` that generates a graphical family tree embed showing relationship connections, using graph traversal in `bot/services/relationship_service.py`.
+1. **[IN_PROGRESS]** Restore green test suite and coverage margin: resolve failures in `tests/bot/test_main.py`, `tests/bot/cogs/test_restart_cog.py`, and `tests/bot/cogs/test_relationship_cog.py`.
+2. **[TODO]** Expanded moderation/report escalation workflow: connect request-channel `report` interactions to a staff-review path (channel/webhook/log pipeline) with traceable audit metadata.
+3. **[TODO]** Family tree visualization system: implement `/family_tree` in `bot/cogs/relationship_cog.py` with traversal logic in `bot/services/relationship_service.py`.
+4. **[TODO]** Chaos-style resilience simulations: add restart/Discord API fault-injection coverage to validate graceful degradation behavior.
