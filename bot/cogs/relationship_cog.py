@@ -627,6 +627,20 @@ class RelationshipCog(commands.Cog):
         self.relationship_dashboard_channel_id = getattr(bot, "relationship_dashboard_channel_id", None)
         self.relationship_dashboard_message_id = getattr(bot, "relationship_dashboard_message_id", None)
 
+    def _get_required_roles(self, setting_name: str) -> set[int] | None:
+        """Return role-gate configuration for a relationship action.
+
+        Falls back to `None` when bot settings are unavailable so test doubles and
+        partial bot instances remain functional.
+        """
+        settings = getattr(self.bot, "settings", None)
+        if settings is None:
+            return None
+        configured = getattr(settings, setting_name, None)
+        if configured is None:
+            return None
+        return set(configured)
+
     async def cog_load(self) -> None:
         self.bot.add_view(RelationshipDashboardView())
 
@@ -1087,7 +1101,7 @@ class RelationshipCog(commands.Cog):
             member_role_ids = set(role.id for role in interaction.user.roles) if isinstance(interaction.user, discord.Member) else set()
             if not check_relationship_create_permission(
                 role_ids=member_role_ids,
-                required_roles=self.bot.settings.relationship_required_roles_create,
+                required_roles=self._get_required_roles("relationship_required_roles_create"),
             ):
                 await interaction.response.send_message(
                     "You don't have permission to create relationship requests. Contact a server administrator.",
@@ -1131,7 +1145,7 @@ class RelationshipCog(commands.Cog):
             member_role_ids = set(role.id for role in interaction.user.roles) if isinstance(interaction.user, discord.Member) else set()
             if not check_relationship_accept_permission(
                 role_ids=member_role_ids,
-                required_roles=self.bot.settings.relationship_required_roles_accept,
+                required_roles=self._get_required_roles("relationship_required_roles_accept"),
             ):
                 await interaction.response.send_message(
                     "You don't have permission to accept relationship requests. Contact a server administrator.",
@@ -1243,7 +1257,7 @@ class RelationshipCog(commands.Cog):
             member_role_ids = set(role.id for role in interaction.user.roles) if isinstance(interaction.user, discord.Member) else set()
             if not check_relationship_end_permission(
                 role_ids=member_role_ids,
-                required_roles=self.bot.settings.relationship_required_roles_end,
+                required_roles=self._get_required_roles("relationship_required_roles_end"),
             ):
                 await interaction.response.send_message(
                     "You don't have permission to end relationships. Contact a server administrator.",

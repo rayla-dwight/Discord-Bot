@@ -37,6 +37,9 @@ Modular Discord bot foundation for an 18+ NSFW pet play server, implemented with
    - `RELATIONSHIP_REQUESTS_CHANNEL_ID`
    - `RELATIONSHIP_UPDATES_CHANNEL_ID`
    - `RELATIONSHIP_DASHBOARD_CHANNEL_ID`
+   - `RELATIONSHIP_REQUIRED_ROLES_CREATE` (comma-separated role IDs; unset means no role gate)
+   - `RELATIONSHIP_REQUIRED_ROLES_ACCEPT` (comma-separated role IDs; unset means no role gate)
+   - `RELATIONSHIP_REQUIRED_ROLES_END` (comma-separated role IDs; unset means no role gate)
    - `BOT_RUNTIME_OVERRIDES_FILE` (default: `runtime_overrides.local.json`)
 5. Start the bot:
    - `python -m bot.main`
@@ -76,6 +79,10 @@ Importer behavior summary:
 - Imports only active legacy relationships (`end_time IS NULL` and status not in `ended/deleted/rejected`).
 - Writes accepted paired edges (`owns_pet` and `owned_by`) in the new relationship graph.
 - Skips inactive rows and duplicates already present.
+
+Schema compatibility note:
+
+- `RelationshipService` performs startup backfills for legacy SQLite files (for example, adding newer columns like `expires_at` when missing).
 
 ## Deployment notes (`/restart` + systemd)
 

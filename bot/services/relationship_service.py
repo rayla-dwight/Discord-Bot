@@ -119,6 +119,9 @@ class RelationshipService:
             if "attributes_json" not in columns:
                 conn.execute("ALTER TABLE relationship_type_defs ADD COLUMN attributes_json TEXT")
             conn.execute(self._relationships_ddl())
+            relationship_columns = {str(row["name"]) for row in conn.execute("PRAGMA table_info(relationships)").fetchall()}
+            if "expires_at" not in relationship_columns:
+                conn.execute("ALTER TABLE relationships ADD COLUMN expires_at TEXT")
             for statement in RELATIONSHIP_INDEX_STATEMENTS:
                 conn.execute(statement)
             conn.execute(self._relationship_request_ids_ddl())
