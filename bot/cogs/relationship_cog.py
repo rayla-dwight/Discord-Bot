@@ -1437,7 +1437,13 @@ class RelationshipCog(commands.Cog):
         relationship_type: str,
         requester_is_subject: bool = True,
     ) -> None:
-        rel_def = self.relationship_service.relationship_types.get(relationship_type)
+        relationship_types = getattr(self.relationship_service, "relationship_types", None)
+        rel_def = relationship_types.get(relationship_type) if relationship_types is not None else None
+        if rel_def is None:
+            for type_name, type_def in self.relationship_service.list_relationship_types():
+                if type_name == relationship_type:
+                    rel_def = type_def
+                    break
         if rel_def is None:
             await interaction.response.send_message(
                 "Unknown relationship type. Please try again.",

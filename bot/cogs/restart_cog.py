@@ -43,7 +43,7 @@ class RestartCog(commands.Cog):
                 color=discord.Color.red(),
             )
             embed.set_footer(text=f"Code: {decision.reason_code}")
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await interaction.response.send_message(f"{decision.reason}", embed=embed, ephemeral=True)
             return
 
         logger.info(
