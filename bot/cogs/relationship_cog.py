@@ -1167,8 +1167,28 @@ class RelationshipCog(commands.Cog):
             )
         return lines
 
-    @app_commands.command(name="relationship", description="Relationship hub with guided actions.")
-    async def relationship(self, interaction: discord.Interaction) -> None:
+    @app_commands.command(name="relationship", description="Relationship hub with quick actions.")
+    @app_commands.describe(
+        action="Choose what you want to do",
+        user="Optional member target (recommended for create/end/accept/deny)",
+        relationship_type="Optional relationship type key (for create)",
+    )
+    @app_commands.choices(
+        action=[
+            app_commands.Choice(name="create", value="create"),
+            app_commands.Choice(name="end", value="end"),
+            app_commands.Choice(name="view", value="view"),
+            app_commands.Choice(name="accept", value="accept"),
+            app_commands.Choice(name="deny", value="deny"),
+        ]
+    )
+    async def relationship(
+        self,
+        interaction: discord.Interaction,
+        action: str | None = None,
+        user: discord.User | None = None,
+        relationship_type: str | None = None,
+    ) -> None:
         if interaction.guild is None:
             embed = discord.Embed(
                 title="❌ Access Denied",
@@ -1184,8 +1204,32 @@ class RelationshipCog(commands.Cog):
             display_name=interaction.user.display_name,
         )
 
-        # Show the simplified relationship action modal
-        await interaction.response.send_modal(RelationshipActionModal(cog=self))
+        # Update display name cache for optional target user
+        if user is not None:
+            self.relationship_service.update_user_display_name(
+                user_id=user.id,
+                display_name=user.display_name,
+            )
+
+        if action is None:
+            await interaction.response.send_message(
+                "### Relationship actions\nChoose an action with `/relationship`.\n"
+                "- `create`: start a new relationship request\n"
+                "- `end`: end an active relationship\n"
+                "- `view`: view active relationships\n"
+                "- `accept`: accept a pending request\n"
+                "- `deny`: deny a pending request",
+                ephemeral=True,
+            )
+            return
+
+        normalized_action = "reject" if action == "deny" else action
+        await self._run_relationship_action(
+            interaction,
+            action=normalized_action,
+            user=user,
+            relationship_type=relationship_type,
+        )
 
     @app_commands.command(
         name="relationship_dashboard",
