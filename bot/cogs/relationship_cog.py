@@ -91,9 +91,8 @@ TYPE_UPSERT_PRESETS: dict[str, dict[str, object]] = {
 }
 
 ADMIN_ACTION_CHOICES: tuple[tuple[str, str, str], ...] = (
-    ("debug", "View User Relationships", "Inspect relationship rows for one user or request ID."),
-    ("update_request", "Update Request", "Action > User > Attribute workflow for request updates."),
-    ("reset_user", "Clear User History", "Delete all relationship history for a specific user."),
+    ("create_for_users", "Create For Users", "Create a relationship between two users (optionally auto-approve)."),
+    ("approve_for_user", "Approve For User", "Approve a pending relationship request on behalf of a selected user."),
     ("add_type", "Add Type", "Create or update a relationship type definition."),
     ("remove_type", "Remove Type", "Delete a relationship type definition by key."),
     ("list_types", "View Types", "List all relationship type definitions."),
@@ -108,26 +107,19 @@ ADMIN_REQUEST_ATTRIBUTE_CHOICES: tuple[tuple[str, str], ...] = (
 )
 
 ADMIN_ACTION_GUIDANCE: dict[str, dict[str, object]] = {
-    "debug": {
-        "required": ["One of: `user` or `request_id`"],
-        "optional": [],
+    "create_for_users": {
+        "required": ["`user`, `target_user`, `relationship_type`"],
+        "optional": ["`auto_accept` (defaults to true)"],
         "examples": [
-            "/admin_relationship action:debug user:@member",
-            "/admin_relationship action:debug request_id:REL-000123",
+            "/admin_relationship action:create_for_users user:@handler target_user:@pet relationship_type:owns_pet auto_accept:true",
         ],
     },
-    "update_request": {
-        "required": ["`request_id`, `user`, `attribute`, `attribute_value`"],
+    "approve_for_user": {
+        "required": ["`request_id`, `user`"],
         "optional": [],
         "examples": [
-            "/admin_relationship action:update_request request_id:REL-000123 user:@member attribute:status attribute_value:accepted",
-            "/admin_relationship action:update_request request_id:REL-000123 user:@member attribute:confirmed_at attribute_value:set_now",
+            "/admin_relationship action:approve_for_user request_id:REL-000123 user:@pet",
         ],
-    },
-    "reset_user": {
-        "required": ["`user`"],
-        "optional": [],
-        "examples": ["/admin_relationship action:reset_user user:@member"],
     },
     "add_type": {
         "required": ["`relationship_type`, `type_preset`"],
@@ -1184,8 +1176,8 @@ class RelationshipCog(commands.Cog):
             )
         embed.set_footer(
             text=(
-                "Autocomplete: action/request_id/relationship_id/relationship_type/reverse_type. "
-                "Quick pickers available for debug, update_request, add_type, reset_user, remove_type, and channel settings."
+                "Autocomplete: action/relationship_type/reverse_type. "
+                "Quick pickers available for add_type, remove_type, and channel settings."
             )
         )
         return embed
@@ -1209,7 +1201,7 @@ class RelationshipCog(commands.Cog):
         if examples:
             lines.append("\nExamples:")
             lines.extend(f"- `{item}`" for item in examples)
-        if action in {"debug", "update_request", "add_type", "reset_user", "remove_type", "set_updates_channel", "set_dashboard_channel"}:
+        if action in {"add_type", "remove_type", "set_updates_channel", "set_dashboard_channel"}:
             lines.append("\nQuick picker:")
             lines.append("- Use the selector below to run this workflow without filling slash arguments.")
         return "\n".join(lines)
@@ -1244,7 +1236,7 @@ class RelationshipCog(commands.Cog):
         return None
 
     def _build_admin_quick_action_view(self, action: str) -> discord.ui.View | None:
-        if action in {"debug", "update_request", "add_type", "reset_user", "remove_type", "set_updates_channel", "set_dashboard_channel"}:
+        if action in {"add_type", "remove_type", "set_updates_channel", "set_dashboard_channel"}:
             return AdminQuickActionView(cog=self, action=action)
         return None
 
@@ -2583,10 +2575,16 @@ class RelationshipCog(commands.Cog):
     @app_commands.command(name="admin_relationship", description="Admin relationship hub.")
     @app_commands.describe(
         action="Admin action, or omit for usage help",
-        user="User target for debug/reset/update workflows",
-        request_id="Relationship request ID for debug/update",
-        attribute="Attribute to update in Action > User > Attribute flow",
-        attribute_value="Predefined value for the chosen attribute",
+        user="Primary user for create/approve actions",
+        target_user="Second user for create_for_users",
+        request_id="Relationship request ID for approve_for_user",
+        relationship_type="Type key used by add/remove actions",
+        reverse_type="Reverse type key for add_type (optional)",
+        display_name="Display name for add_type (optional)",
+        auto_accept="Whether create_for_users should immediately approve as the target user",
+        announcement_channel="Channel used by channel-setting actions",
+        template_scope="Template category for set_announcement_template",
+        template_text="Template text for set_announcement_template",
         type_preset="Preset arguments bundle for add_type",
     )
     @app_commands.autocomplete(
@@ -2603,18 +2601,6 @@ class RelationshipCog(commands.Cog):
             app_commands.Choice(name="ended", value="ended"),
             app_commands.Choice(name="member_left", value="member_left"),
         ],
-        attribute=[
-            app_commands.Choice(name="status", value="status"),
-            app_commands.Choice(name="confirmed_at", value="confirmed_at"),
-        ],
-        attribute_value=[
-            app_commands.Choice(name="pending", value="pending"),
-            app_commands.Choice(name="accepted", value="accepted"),
-            app_commands.Choice(name="rejected", value="rejected"),
-            app_commands.Choice(name="keep", value="keep"),
-            app_commands.Choice(name="set_now", value="set_now"),
-            app_commands.Choice(name="clear", value="clear"),
-        ],
         type_preset=[
             app_commands.Choice(name="Directional Default", value="directional_default"),
             app_commands.Choice(name="Reciprocal Shared", value="reciprocal_shared"),
@@ -2627,16 +2613,16 @@ class RelationshipCog(commands.Cog):
         interaction: discord.Interaction,
         action: str | None = None,
         user: discord.User | None = None,
+        target_user: discord.User | None = None,
         request_id: str | None = None,
         relationship_type: str | None = None,
         reverse_type: str | None = None,
         display_name: str | None = None,
         type_preset: str = "directional_default",
+        auto_accept: bool = True,
         announcement_channel: discord.TextChannel | None = None,
         template_scope: str | None = None,
         template_text: str | None = None,
-        attribute: str | None = None,
-        attribute_value: str | None = None,
     ) -> None:
         if not self._is_admin_user(interaction):
             await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
@@ -2647,13 +2633,13 @@ class RelationshipCog(commands.Cog):
             user_id=interaction.user.id,
             display_name=interaction.user.display_name,
         )
-        for u in [user]:
-            if u:
-                self.relationship_service.update_user_display_name(
-                    user_id=u.id,
-                    display_name=u.display_name,
-                )
-
+        for selected_user in (user, target_user):
+            if selected_user is None:
+                continue
+            self.relationship_service.update_user_display_name(
+                user_id=selected_user.id,
+                display_name=selected_user.display_name,
+            )
         if action is None:
             await interaction.response.send_message(
                 embed=self._build_admin_dashboard_embed(),
@@ -2670,20 +2656,21 @@ class RelationshipCog(commands.Cog):
             )
             return
 
-        if action == "debug":
-            await self._admin_debug_relationship(interaction, user, request_id)
-            return
-        if action == "update_request":
-            await self._admin_relationship_update_attribute(
-                interaction=interaction,
-                request_id=request_id,
-                user=user,
-                attribute=attribute,
-                attribute_value=attribute_value,
+        if action == "create_for_users":
+            await self._admin_relationship_create_for_users(
+                interaction,
+                initiator=user,
+                target=target_user,
+                relationship_type=relationship_type,
+                auto_accept=auto_accept,
             )
             return
-        if action == "reset_user":
-            await self._admin_relationship_reset_user(interaction, user)
+        if action == "approve_for_user":
+            await self._admin_relationship_approve_for_user(
+                interaction,
+                request_id=request_id,
+                approver=user,
+            )
             return
         if action == "add_type":
             if not relationship_type:
@@ -2722,6 +2709,84 @@ class RelationshipCog(commands.Cog):
             return
 
         await interaction.response.send_message("Unsupported admin action selected.", ephemeral=True)
+
+    async def _admin_relationship_create_for_users(
+        self,
+        interaction: discord.Interaction,
+        *,
+        initiator: discord.User | None,
+        target: discord.User | None,
+        relationship_type: str | None,
+        auto_accept: bool,
+    ) -> None:
+        if initiator is None or target is None or relationship_type is None:
+            await interaction.response.send_message(
+                "create_for_users requires `user`, `target_user`, and `relationship_type`.",
+                ephemeral=True,
+            )
+            return
+        create_decision = self.relationship_service.create_request(
+            subject_id=initiator.id,
+            object_id=target.id,
+            relationship_type=relationship_type,
+            metadata={
+                "guild_id": getattr(interaction.guild, "id", None),
+                "channel_id": getattr(interaction.channel, "id", None),
+                "admin_override": True,
+                "admin_override_by": interaction.user.id,
+            },
+        )
+        if not create_decision.allowed:
+            await interaction.response.send_message(
+                f"{create_decision.reason} (code: {create_decision.reason_code})",
+                ephemeral=True,
+            )
+            return
+        if not auto_accept:
+            await interaction.response.send_message(
+                (
+                    f"Created pending relationship request `{create_decision.request_id}` for "
+                    f"<@{initiator.id}> and <@{target.id}>."
+                ),
+                ephemeral=True,
+            )
+            return
+        if create_decision.request_id is None:
+            await interaction.response.send_message(
+                "Relationship request was created but request_id is missing; cannot auto-approve.",
+                ephemeral=True,
+            )
+            return
+        accept_decision = self.relationship_service.accept_request(
+            request_id=create_decision.request_id,
+            confirmer_id=target.id,
+        )
+        await interaction.response.send_message(
+            (
+                f"Created request `{create_decision.request_id}`. "
+                f"Auto-approve result: {accept_decision.reason} (code: {accept_decision.reason_code})"
+            ),
+            ephemeral=True,
+        )
+
+    async def _admin_relationship_approve_for_user(
+        self,
+        interaction: discord.Interaction,
+        *,
+        request_id: str | None,
+        approver: discord.User | None,
+    ) -> None:
+        if request_id is None:
+            await interaction.response.send_message("approve_for_user requires `request_id`.", ephemeral=True)
+            return
+        if approver is None:
+            await interaction.response.send_message("approve_for_user requires `user`.", ephemeral=True)
+            return
+        decision = self.relationship_service.accept_request(request_id=request_id, confirmer_id=approver.id)
+        await interaction.response.send_message(
+            f"{decision.reason} (code: {decision.reason_code})",
+            ephemeral=True,
+        )
 
     @app_commands.command(name="admin_relationship_request", description="Admin request workflow (view/update).")
     @app_commands.describe(
