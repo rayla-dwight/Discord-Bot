@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from unittest.mock import patch
 
 from bot.cogs.restart_cog import RestartCog
 from bot.services.restart_service import RestartDecision
@@ -67,6 +68,48 @@ def test_restart_sends_followup_when_execution_fails() -> None:
 
     interaction.followup.send.assert_awaited_once()
 
+
+def test_restart_passes_member_role_ids_to_restart_service() -> None:
+    captured_request = {"value": None}
+
+    def validate_restart_request(request):
+        captured_request["value"] = request
+        return RestartDecision(allowed=True, reason="ok")
+
+    restart_service = SimpleNamespace(
+        validate_restart_request=validate_restart_request,
+        execute_restart=AsyncMock(return_value=RestartDecision(allowed=True, reason="done", reason_code="RESTART_INITIATED")),
+    )
+    bot = SimpleNamespace(shutdown_grace_seconds=15)
+    cog = RestartCog(bot=bot, restart_service=restart_service, status_service=SimpleNamespace())
+    user = SimpleNamespace(id=1, roles=[SimpleNamespace(id=10), SimpleNamespace(id=20)])
+    interaction = DummyInteraction(guild=object(), user=user)
+
+    with patch("bot.cogs.restart_cog.discord.Member", new=type(user)):
+        asyncio.run(cog.restart.callback(cog, interaction))
+
+    assert captured_request["value"] is not None
+    assert captured_request["value"].role_ids == {10, 20}
+
+
+def test_restart_uses_empty_role_ids_for_non_member_user() -> None:
+    captured_request = {"value": None}
+
+    def validate_restart_request(request):
+        captured_request["value"] = request
+        return RestartDecision(allowed=False, reason="denied")
+
+    restart_service = SimpleNamespace(
+        validate_restart_request=validate_restart_request,
+        execute_restart=AsyncMock(),
+    )
+    cog = RestartCog(bot=SimpleNamespace(), restart_service=restart_service, status_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, roles=[SimpleNamespace(id=99)]))
+
+    asyncio.run(cog.restart.callback(cog, interaction))
+
+    assert captured_request["value"] is not None
+    assert captured_request["value"].role_ids == set()
 
 
 def test_restart_acknowledgement_is_ephemeral_and_auto_clears() -> None:
