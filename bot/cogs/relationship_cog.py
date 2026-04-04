@@ -2201,11 +2201,6 @@ class RelationshipCog(commands.Cog):
         target: discord.User | None = None,
         subject: discord.User | None = None,
         relationship_type: str | None = None,
-        object_user: discord.User | None = None,
-        status: str | None = None,
-        created_at: str | None = None,
-        confirmed_at_mode: str = "keep",
-        metadata_json: str | None = None,
     ) -> None:
         if not self._is_admin_user(interaction):
             await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
@@ -2360,11 +2355,6 @@ class RelationshipCog(commands.Cog):
         reverse_type: str | None,
         display_name: str | None = None,
         type_preset: str = "directional_default",
-        creatable: bool = True,
-        exclusive: bool = False,
-        allow_self: bool = False,
-        temporary: bool = False,
-        active: bool = True,
     ) -> None:
         if not relationship_type:
             await interaction.response.send_message(
@@ -2590,7 +2580,6 @@ class RelationshipCog(commands.Cog):
         action="Admin action, or omit for usage help",
         user="User target for debug/reset/update workflows",
         request_id="Relationship request ID for debug/update",
-        relationship_id="Relationship request ID for direct edit mode",
         attribute="Attribute to update in Action > User > Attribute flow",
         attribute_value="Predefined value for the chosen attribute",
         type_preset="Preset arguments bundle for add_type",
@@ -2598,7 +2587,6 @@ class RelationshipCog(commands.Cog):
     @app_commands.autocomplete(
         action=_admin_action_autocomplete,
         request_id=_admin_request_id_autocomplete,
-        relationship_id=_admin_request_id_autocomplete,
         relationship_type=_admin_relationship_type_autocomplete,
         reverse_type=_admin_relationship_type_autocomplete,
     )
@@ -2609,16 +2597,6 @@ class RelationshipCog(commands.Cog):
             app_commands.Choice(name="generic", value="generic"),
             app_commands.Choice(name="ended", value="ended"),
             app_commands.Choice(name="member_left", value="member_left"),
-        ],
-        status=[
-            app_commands.Choice(name="pending", value="pending"),
-            app_commands.Choice(name="accepted", value="accepted"),
-            app_commands.Choice(name="rejected", value="rejected"),
-        ],
-        confirmed_at_mode=[
-            app_commands.Choice(name="keep", value="keep"),
-            app_commands.Choice(name="set_now", value="set_now"),
-            app_commands.Choice(name="clear", value="clear"),
         ],
         attribute=[
             app_commands.Choice(name="status", value="status"),
@@ -2645,24 +2623,10 @@ class RelationshipCog(commands.Cog):
         action: str | None = None,
         user: discord.User | None = None,
         request_id: str | None = None,
-        relationship_id: str | None = None,
-        initiator: discord.User | None = None,
-        target: discord.User | None = None,
-        subject: discord.User | None = None,
         relationship_type: str | None = None,
         reverse_type: str | None = None,
-        object_user: discord.User | None = None,
-        status: str | None = None,
-        created_at: str | None = None,
-        confirmed_at_mode: str = "keep",
-        metadata_json: str | None = None,
         display_name: str | None = None,
         type_preset: str = "directional_default",
-        creatable: bool = True,
-        exclusive: bool = False,
-        allow_self: bool = False,
-        temporary: bool = False,
-        active: bool = True,
         announcement_channel: discord.TextChannel | None = None,
         template_scope: str | None = None,
         template_text: str | None = None,
@@ -2678,7 +2642,7 @@ class RelationshipCog(commands.Cog):
             user_id=interaction.user.id,
             display_name=interaction.user.display_name,
         )
-        for u in [user, initiator, target, subject, object_user]:
+        for u in [user]:
             if u:
                 self.relationship_service.update_user_display_name(
                     user_id=u.id,
@@ -2707,7 +2671,7 @@ class RelationshipCog(commands.Cog):
         if action == "update_request":
             await self._admin_relationship_update_attribute(
                 interaction=interaction,
-                request_id=request_id or relationship_id,
+                request_id=request_id,
                 user=user,
                 attribute=attribute,
                 attribute_value=attribute_value,
@@ -2730,11 +2694,6 @@ class RelationshipCog(commands.Cog):
                 reverse_type,
                 display_name=display_name,
                 type_preset=type_preset,
-                creatable=creatable,
-                exclusive=exclusive,
-                allow_self=allow_self,
-                temporary=temporary,
-                active=active,
             )
             return
         if action == "remove_type":

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -212,6 +213,24 @@ def test_relationship_view_uses_pagination_for_large_active_list() -> None:
     embed = kwargs["embed"]
     assert "Showing active relationships 1–8 of 9." in embed.description
     assert "⬅️ Page 1/2 ➡️" == embed.footer.text
+
+
+def test_admin_relationship_command_hides_legacy_edit_fields() -> None:
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=SimpleNamespace(), restart_service=SimpleNamespace())
+
+    params = set(inspect.signature(cog.admin_relationship.callback).parameters)
+
+    assert "request_id" in params
+    assert "initiator" not in params
+    assert "relationship_id" not in params
+    assert "subject" not in params
+    assert "object_user" not in params
+    assert "metadata_json" not in params
+    assert "creatable" not in params
+    assert "exclusive" not in params
+    assert "allow_self" not in params
+    assert "temporary" not in params
+    assert "active" not in params
 
 
 def test_admin_debug_relationship_denied_when_not_admin() -> None:
