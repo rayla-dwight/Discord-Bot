@@ -133,7 +133,7 @@ def test_admin_relationship_type_list_uses_readable_multiline_format() -> None:
     user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
     interaction = DummyInteraction(guild=object(), user=user)
 
-    asyncio.run(cog.admin_relationship.callback(cog, interaction, action="type_list"))
+    asyncio.run(cog.admin_relationship.callback(cog, interaction, action="list_types"))
     content = interaction.response.send_message.await_args.args[0]
     assert "Relationship types" in content
     assert "reverse: `owned_by`" in content
@@ -451,26 +451,7 @@ def test_admin_relationship_edit_rejects_invalid_metadata_json() -> None:
     user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
     interaction = DummyInteraction(guild=object(), user=user)
 
-    asyncio.run(
-        cog.admin_relationship.callback(
-            cog,
-            interaction,
-            "edit",
-            None,
-            None,
-            "REL-000001",
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            "keep",
-            "{not-json}",
-        )
-    )
+    asyncio.run(cog._admin_relationship_edit(interaction, relationship_id="REL-000001", metadata_json="{not-json}"))
     assert "valid JSON" in interaction.response.send_message.await_args.args[0]
 
 
@@ -485,23 +466,16 @@ def test_admin_relationship_edit_calls_service() -> None:
     interaction = DummyInteraction(guild=object(), user=user)
 
     asyncio.run(
-        cog.admin_relationship.callback(
-            cog,
+        cog._admin_relationship_edit(
             interaction,
-            "edit",
-            None,
-            None,
-            "REL-000001",
-            None,
-            None,
-            SimpleNamespace(id=10, display_name="User10"),
-            "owns_pet",
-            None,
-            SimpleNamespace(id=20, display_name="User20"),
-            "accepted",
-            "2026-01-01T00:00:00+00:00",
-            "set_now",
-            '{"note":"ok"}',
+            relationship_id="REL-000001",
+            subject=SimpleNamespace(id=10, display_name="User10"),
+            relationship_type="owns_pet",
+            object_user=SimpleNamespace(id=20, display_name="User20"),
+            status="accepted",
+            created_at="2026-01-01T00:00:00+00:00",
+            confirmed_at_mode="set_now",
+            metadata_json='{"note":"ok"}',
         )
     )
     assert "REQUEST_UPDATED" in interaction.response.send_message.await_args.args[0]
@@ -524,22 +498,11 @@ def test_admin_relationship_edit_can_resolve_relationship_by_users() -> None:
     interaction = DummyInteraction(guild=object(), user=user)
 
     asyncio.run(
-        cog.admin_relationship.callback(
-            cog,
+        cog._admin_relationship_edit(
             interaction,
-            "edit",
-            None,
-            None,
-            None,
-            SimpleNamespace(id=10, display_name="User10"),
-            SimpleNamespace(id=20, display_name="User20"),
-            None,
-            None,
-            None,
-            None,
-            None,
-            "keep",
-            None,
+            initiator=SimpleNamespace(id=10, display_name="User10"),
+            target=SimpleNamespace(id=20, display_name="User20"),
+            confirmed_at_mode="keep",
         )
     )
     assert "REQUEST_UPDATED" in interaction.response.send_message.await_args.args[0]
@@ -569,5 +532,10 @@ def test_admin_relationship_reset_user_calls_service() -> None:
     user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
     interaction = DummyInteraction(guild=object(), user=user)
 
-    asyncio.run(cog.admin_relationship.callback(cog, interaction, "reset_user", SimpleNamespace(id=2, display_name="User2")))
-    assert "HISTORY_RESET" in interaction.response.send_message.await_args.args[0]
+    target_user = SimpleNamespace(id=2, display_name="User2")
+    asyncio.run(cog.admin_relationship.callback(cog, interaction, "reset_user", target_user))
+    assert "about to clear all relationship history" in interaction.response.send_message.await_args.args[0]
+
+    confirmed_interaction = DummyInteraction(guild=object(), user=user)
+    asyncio.run(cog._admin_relationship_reset_user(confirmed_interaction, target_user, confirmed=True))
+    assert "HISTORY_RESET" in confirmed_interaction.response.send_message.await_args.args[0]
