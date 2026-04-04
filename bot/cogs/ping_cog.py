@@ -22,8 +22,6 @@ class PingCog(commands.Cog):
 
 async def setup(bot: commands.Bot) -> None:
     command_guild_id = getattr(bot, "command_guild_id", None)
-    if command_guild_id is not None:
-        await bot.add_cog(PingCog(bot), guild=discord.Object(id=command_guild_id))
-        return
-
-    await bot.add_cog(PingCog(bot))
+    if command_guild_id is None:
+        raise ValueError("command_guild_id is required for PingCog setup.")
+    await bot.add_cog(PingCog(bot), guild=discord.Object(id=command_guild_id))

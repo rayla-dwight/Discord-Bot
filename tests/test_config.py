@@ -36,6 +36,7 @@ def test_load_settings_parses_valid_values(monkeypatch: pytest.MonkeyPatch) -> N
 
 def test_load_settings_rejects_invalid_shutdown(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DISCORD_BOT_TOKEN", "token")
+    monkeypatch.setenv("COMMAND_GUILD_ID", "123")
     monkeypatch.setenv("SHUTDOWN_GRACE_SECONDS", "abc")
 
     with pytest.raises(ConfigError):
@@ -50,10 +51,19 @@ def test_load_settings_rejects_invalid_command_guild_id(monkeypatch: pytest.Monk
         load_settings()
 
 
+def test_load_settings_requires_command_guild_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DISCORD_BOT_TOKEN", "token")
+    monkeypatch.delenv("COMMAND_GUILD_ID", raising=False)
+
+    with pytest.raises(ConfigError):
+        load_settings()
+
+
 def test_load_settings_applies_runtime_overrides(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     override_file = tmp_path / "runtime_overrides.local.json"
     monkeypatch.setenv("BOT_RUNTIME_OVERRIDES_FILE", str(override_file))
     monkeypatch.setenv("DISCORD_BOT_TOKEN", "token")
+    monkeypatch.setenv("COMMAND_GUILD_ID", "123")
     monkeypatch.setenv("SHUTDOWN_GRACE_SECONDS", "15")
 
     save_runtime_overrides({"SHUTDOWN_GRACE_SECONDS": "30", "LOG_LEVEL": "DEBUG"})
@@ -69,6 +79,7 @@ def test_load_settings_rejects_invalid_override_file(monkeypatch: pytest.MonkeyP
     override_file.write_text(json.dumps(["bad"]), encoding="utf-8")
     monkeypatch.setenv("BOT_RUNTIME_OVERRIDES_FILE", str(override_file))
     monkeypatch.setenv("DISCORD_BOT_TOKEN", "token")
+    monkeypatch.setenv("COMMAND_GUILD_ID", "123")
 
     with pytest.raises(ConfigError):
         load_settings()
