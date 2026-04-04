@@ -117,6 +117,9 @@ def test_list_relationship_types_includes_custom_types(tmp_path):
     defaults = dict(service.list_relationship_types())
     assert "owns_pet" in defaults
     assert "significant_other" in defaults
+    assert "exclusive_significant_other" in defaults
+    assert defaults["exclusive_significant_other"].exclusive is True
+    assert "family" in defaults
     
     # Add custom type
     service.admin_upsert_relationship_type(

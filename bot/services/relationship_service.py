@@ -47,10 +47,26 @@ DEFAULT_RELATIONSHIP_TYPES: dict[str, RelationshipTypeDef] = {
     ),
     "significant_other": RelationshipTypeDef(
         reverse_type="significant_other",
-        exclusive=True,
+        exclusive=False,
         allow_self=False,
         creatable=True,
         display_name="Significant Other",
+        attributes={"temporary": False, "active": True},
+    ),
+    "exclusive_significant_other": RelationshipTypeDef(
+        reverse_type="exclusive_significant_other",
+        exclusive=True,
+        allow_self=False,
+        creatable=True,
+        display_name="Exclusive Significant Other",
+        attributes={"temporary": False, "active": True},
+    ),
+    "family": RelationshipTypeDef(
+        reverse_type="family",
+        exclusive=False,
+        allow_self=False,
+        creatable=True,
+        display_name="Family",
         attributes={"temporary": False, "active": True},
     ),
     "trial": RelationshipTypeDef(
@@ -186,6 +202,15 @@ class RelationshipService:
                         json.dumps(self._normalize_type_attributes(rel.attributes), sort_keys=True),
                     ),
                 )
+            # Migrate legacy default behavior: significant_other used to be exclusive,
+            # but should now allow multiple concurrent partners by default.
+            conn.execute(
+                """
+                UPDATE relationship_type_defs
+                SET exclusive = 0
+                WHERE relationship_type = 'significant_other'
+                """
+            )
             conn.commit()
         self.relationship_types = self._load_relationship_types()
 
