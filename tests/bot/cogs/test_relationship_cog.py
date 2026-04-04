@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -134,7 +133,7 @@ def test_admin_relationship_type_list_uses_readable_multiline_format() -> None:
     user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
     interaction = DummyInteraction(guild=object(), user=user)
 
-    asyncio.run(cog.admin_relationship.callback(cog, interaction, action="list_types"))
+    asyncio.run(cog.admin_relationship_type.callback(cog, interaction, action="list"))
     content = interaction.response.send_message.await_args.args[0]
     assert "Relationship types" in content
     assert "reverse: `owned_by`" in content
@@ -231,6 +230,13 @@ def test_admin_relationship_command_hides_legacy_edit_fields() -> None:
     assert "allow_self" not in params
     assert "temporary" not in params
     assert "active" not in params
+    assert "auto_accept" not in params
+    assert "announcement_channel" not in params
+    assert "template_scope" not in params
+    assert "template_text" not in params
+    assert "type_preset" not in params
+    assert "display_name" not in params
+    assert "reverse_type" not in params
 
 
 def test_admin_debug_relationship_denied_when_not_admin() -> None:
@@ -240,7 +246,7 @@ def test_admin_debug_relationship_denied_when_not_admin() -> None:
     user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=False))
     interaction = DummyInteraction(guild=object(), user=user)
 
-    asyncio.run(cog.admin_relationship.callback(cog, interaction, "debug", None, None))
+    asyncio.run(cog.admin_relationship_request.callback(cog, interaction, action="view"))
     assert "not authorized" in interaction.response.send_message.await_args.args[0]
 
 
@@ -283,7 +289,7 @@ def test_admin_debug_relationship_formats_recent_rows_with_attributes() -> None:
     user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
     interaction = DummyInteraction(guild=object(), user=user)
 
-    asyncio.run(cog.admin_relationship.callback(cog, interaction, "debug", None, None))
+    asyncio.run(cog.admin_relationship_request.callback(cog, interaction, action="view"))
     content = interaction.response.send_message.await_args.args[0]
     assert "most recent first" in content
     assert "**#2**" in content
@@ -412,55 +418,15 @@ def test_custom_template_auto_appends_tags_when_mentions_missing() -> None:
         assert "<@2>" in description
 
 
-def test_admin_relationship_template_set_requires_tag_tokens(tmp_path) -> None:
-    overrides_path = tmp_path / "overrides.json"
-    os.environ["BOT_RUNTIME_OVERRIDES_FILE"] = str(overrides_path)
-    try:
-        service = SimpleNamespace(update_user_display_name=lambda **_kwargs: None)
-        restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
-        cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
-        user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
-        interaction = DummyInteraction(guild=object(), user=user)
+def test_admin_relationship_rejects_configuration_actions() -> None:
+    service = SimpleNamespace(update_user_display_name=lambda **_kwargs: None)
+    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
+    interaction = DummyInteraction(guild=object(), user=user)
 
-        asyncio.run(
-            cog.admin_relationship.callback(
-                cog,
-                interaction,
-                action="set_announcement_template",
-                template_scope="pet",
-                template_text="Just vibes.",
-            )
-        )
-        assert "must include initiator and target placeholders" in interaction.response.send_message.await_args.args[0]
-    finally:
-        os.environ.pop("BOT_RUNTIME_OVERRIDES_FILE", None)
-
-
-def test_admin_relationship_template_set_saves_and_previews(tmp_path) -> None:
-    overrides_path = tmp_path / "overrides.json"
-    os.environ["BOT_RUNTIME_OVERRIDES_FILE"] = str(overrides_path)
-    try:
-        service = SimpleNamespace(update_user_display_name=lambda **_kwargs: None)
-        restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
-        cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
-        user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
-        interaction = DummyInteraction(guild=object(), user=user)
-
-        asyncio.run(
-            cog.admin_relationship.callback(
-                cog,
-                interaction,
-                action="set_announcement_template",
-                template_scope="pet",
-                template_text="💞 [[initiator]] has officially claimed [[target]]!",
-            )
-        )
-        content = interaction.response.send_message.await_args.args[0]
-        assert "Saved `pet` template" in content
-        assert "<@111>" in content and "<@222>" in content
-        assert "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_PET" in overrides_path.read_text(encoding="utf-8")
-    finally:
-        os.environ.pop("BOT_RUNTIME_OVERRIDES_FILE", None)
+    asyncio.run(cog.admin_relationship.callback(cog, interaction, action="set_announcement_template"))
+    assert "Invalid action" in interaction.response.send_message.await_args.args[0]
 
 
 def test_admin_relationship_edit_rejects_invalid_metadata_json() -> None:
@@ -534,7 +500,7 @@ def test_admin_relationship_reset_user_denied_when_not_admin() -> None:
     user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=False))
     interaction = DummyInteraction(guild=object(), user=user)
 
-    asyncio.run(cog.admin_relationship.callback(cog, interaction, "reset_user", SimpleNamespace(id=2)))
+    asyncio.run(cog.admin_relationship_user.callback(cog, interaction, action="clear_history", user=SimpleNamespace(id=2)))
     assert "not authorized" in interaction.response.send_message.await_args.args[0]
 
 
@@ -552,7 +518,7 @@ def test_admin_relationship_reset_user_calls_service() -> None:
     interaction = DummyInteraction(guild=object(), user=user)
 
     target_user = SimpleNamespace(id=2, display_name="User2")
-    asyncio.run(cog.admin_relationship.callback(cog, interaction, "reset_user", target_user))
+    asyncio.run(cog.admin_relationship_user.callback(cog, interaction, action="clear_history", user=target_user))
     assert "about to clear all relationship history" in interaction.response.send_message.await_args.args[0]
 
     confirmed_interaction = DummyInteraction(guild=object(), user=user)

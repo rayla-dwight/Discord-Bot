@@ -14,7 +14,7 @@
 - `/admin_setup` is restricted to:
   - guild administrators, or
   - actors passing restart-admin authorization checks.
-- Relationship admin workflows (`/admin_relationship`) should be limited to trusted staff roles through Discord role permissions and command governance.
+- Relationship admin workflows (`/admin_relationship`, `/admin_relationship_type`, `/admin_relationship_request`, `/admin_relationship_user`) should be limited to trusted staff roles through Discord role permissions and command governance.
 
 ## Data handling and persistence
 

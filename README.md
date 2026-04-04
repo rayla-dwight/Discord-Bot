@@ -13,7 +13,10 @@ Modular Discord bot foundation for an 18+ NSFW pet play server, implemented with
 - `/admin_setup` admin runtime configuration UI (select + modal) with persistent local overrides.
 - Relationship system:
   - `/relationship` with `action` workflow (`create`, `accept`, `reject`, `cancel_request`, `end`, `view`),
-  - `/admin_relationship` with administrative workflows (`debug`, `update_request`, `reset_user`, channel/template setup),
+  - `/admin_relationship` strictly for relationship mutation workflows (`create_for_users`, `approve_for_user`),
+  - `/admin_relationship_type` for relationship type definition management (`add`, `remove`, `list`),
+  - `/admin_relationship_request` for request inspection/update workflows (`view`, `update`),
+  - `/admin_relationship_user` for per-user relationship admin workflows (`view`, `clear_history`),
   - optional request channel posts with interactive action components (`accept`, `reject`, `report`),
   - relationship dashboard posting workflow.
 - Status channel integration with persistent status-message update behavior.
@@ -85,14 +88,9 @@ Schema compatibility note:
 
 - `RelationshipService` performs startup backfills for legacy SQLite files (for example, adding newer columns like `expires_at` when missing).
 
-## Adding new relationship types (developer workflow)
+## Adding new relationship types
 
-Relationship types are now intended to be added in code (not via a dedicated admin slash command). The primary extension point is `bot/services/relationship_service.py`:
-
-- Add entries to `DEFAULT_RELATIONSHIP_TYPES` for built-in types.
-- Or use `build_relationship_type_pair(...)` to generate consistent forward/reverse definitions and merge them into `DEFAULT_RELATIONSHIP_TYPES`.
-
-This keeps relationship behavior explicit in version-controlled code and makes review/testing straightforward.
+Relationship types can be managed by admins with `/admin_relationship_type` (`add`, `remove`, `list`) or added in code through `bot/services/relationship_service.py` defaults when needed for bootstrap/deployment defaults.
 
 Built-in note: `trial` is included as a temporary relationship type with a default 7-day expiration window. Developers can override this per request by passing `metadata={"expires_in_days": <days>}` when calling `create_request(...)`.
 
