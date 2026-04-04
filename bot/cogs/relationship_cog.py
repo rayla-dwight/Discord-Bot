@@ -2201,6 +2201,11 @@ class RelationshipCog(commands.Cog):
         target: discord.User | None = None,
         subject: discord.User | None = None,
         relationship_type: str | None = None,
+        object_user: discord.User | None = None,
+        status: str | None = None,
+        created_at: str | None = None,
+        confirmed_at_mode: str = "keep",
+        metadata_json: str | None = None,
     ) -> None:
         if not self._is_admin_user(interaction):
             await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
@@ -2383,12 +2388,12 @@ class RelationshipCog(commands.Cog):
             relationship_type=cleaned_relationship_type,
             reverse_type=resolved_reverse_type,
             display_name=display_name.strip() if display_name else None,
-            creatable=bool(preset.get("creatable", creatable)),
-            exclusive=bool(preset.get("exclusive", exclusive)),
-            allow_self=bool(preset.get("allow_self", allow_self)),
+            creatable=bool(preset.get("creatable", True)),
+            exclusive=bool(preset.get("exclusive", False)),
+            allow_self=bool(preset.get("allow_self", False)),
             attributes={
-                "temporary": bool(preset.get("temporary", temporary)),
-                "active": bool(preset.get("active", active)),
+                "temporary": bool(preset.get("temporary", False)),
+                "active": bool(preset.get("active", True)),
                 "type_preset": type_preset,
             },
         )
@@ -2766,61 +2771,6 @@ class RelationshipCog(commands.Cog):
             user=user,
             attribute=attribute,
             attribute_value=attribute_value,
-        )
-
-    @app_commands.command(name="admin_relationship_type", description="Admin relationship type workflow.")
-    @app_commands.describe(
-        action="Type action",
-        relationship_type="Type key",
-        reverse_type="Reverse type key",
-        type_preset="Preset for add action",
-    )
-    @app_commands.autocomplete(
-        relationship_type=_admin_relationship_type_autocomplete,
-        reverse_type=_admin_relationship_type_autocomplete,
-    )
-    @app_commands.choices(
-        action=[
-            app_commands.Choice(name="add", value="add"),
-            app_commands.Choice(name="remove", value="remove"),
-            app_commands.Choice(name="list", value="list"),
-        ],
-        type_preset=[
-            app_commands.Choice(name="Directional Default", value="directional_default"),
-            app_commands.Choice(name="Reciprocal Shared", value="reciprocal_shared"),
-            app_commands.Choice(name="Exclusive Pair", value="exclusive_pair"),
-            app_commands.Choice(name="Temporary Directional", value="temporary_directional"),
-        ],
-    )
-    async def admin_relationship_type(
-        self,
-        interaction: discord.Interaction,
-        action: str,
-        relationship_type: str | None = None,
-        reverse_type: str | None = None,
-        type_preset: str = "directional_default",
-    ) -> None:
-        if not self._is_admin_user(interaction):
-            await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
-            return
-        if action == "list":
-            await self._admin_relationship_type_list(interaction)
-            return
-        if action == "remove":
-            await self._admin_relationship_type_remove(interaction, relationship_type)
-            return
-        if relationship_type is None:
-            await interaction.response.send_message(
-                self._build_admin_action_guidance_text("add_type"),
-                ephemeral=True,
-                view=AdminQuickActionView(cog=self, action="add_type"),
-            )
-            return
-        await self._admin_relationship_type_upsert(
-            interaction=interaction,
-            relationship_type=relationship_type,
-            reverse_type=reverse_type,
-            type_preset=type_preset,
         )
 
     @app_commands.command(name="admin_relationship_user", description="Admin user relationship workflow.")

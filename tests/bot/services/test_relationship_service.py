@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import datetime, timedelta, timezone
 
 from bot.services.relationship_service import RelationshipService
 
@@ -535,3 +536,82 @@ def test_cleanup_expired_relationships_removes_expired(tmp_path) -> None:
     # Check no relationships left
     rows = service.list_relationships(user_id=10, status=None)
     assert len(rows) == 0
+
+
+def test_trial_relationship_defaults_to_7_day_expiration(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    decision = service.create_request(subject_id=1, relationship_type="trial", object_id=2)
+
+    assert decision.allowed is True
+    rows = service.debug_relationships(request_id=decision.request_id)
+    assert len(rows) == 2
+    expected_min = datetime.now(timezone.utc) + timedelta(days=6, hours=23)
+    expected_max = datetime.now(timezone.utc) + timedelta(days=7, hours=1)
+    for row in rows:
+        assert row.expires_at is not None
+        expires_at = datetime.fromisoformat(row.expires_at)
+        assert expected_min <= expires_at <= expected_max
+
+
+def test_trial_relationship_allows_expiration_override(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    decision = service.create_request(
+        subject_id=1,
+        relationship_type="trial",
+        object_id=3,
+        metadata={"expires_in_days": 10},
+    )
+
+    assert decision.allowed is True
+    rows = service.debug_relationships(request_id=decision.request_id)
+    assert len(rows) == 2
+    expected_min = datetime.now(timezone.utc) + timedelta(days=9, hours=23)
+    expected_max = datetime.now(timezone.utc) + timedelta(days=10, hours=1)
+    for row in rows:
+        assert row.expires_at is not None
+        expires_at = datetime.fromisoformat(row.expires_at)
+        assert expected_min <= expires_at <= expected_max
+
+
+def test_trial_relationship_invalid_override_falls_back_to_7_days(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    decision = service.create_request(
+        subject_id=1,
+        relationship_type="trial",
+        object_id=4,
+        metadata={"expires_in_days": "not-a-number"},
+    )
+
+    assert decision.allowed is True
+    rows = service.debug_relationships(request_id=decision.request_id)
+    assert len(rows) == 2
+    expected_min = datetime.now(timezone.utc) + timedelta(days=6, hours=23)
+    expected_max = datetime.now(timezone.utc) + timedelta(days=7, hours=1)
+    for row in rows:
+        assert row.expires_at is not None
+        expires_at = datetime.fromisoformat(row.expires_at)
+        assert expected_min <= expires_at <= expected_max
+
+
+def test_temporary_non_trial_relationship_uses_30_day_default(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    decision = service.create_request(
+        subject_id=10,
+        relationship_type="owns_pet",
+        object_id=11,
+        metadata={"attributes": {"temporary": True}},
+    )
+
+    assert decision.allowed is True
+    rows = service.debug_relationships(request_id=decision.request_id)
+    assert len(rows) == 2
+    expected_min = datetime.now(timezone.utc) + timedelta(days=29, hours=23)
+    expected_max = datetime.now(timezone.utc) + timedelta(days=30, hours=1)
+    for row in rows:
+        assert row.expires_at is not None
+        expires_at = datetime.fromisoformat(row.expires_at)
+        assert expected_min <= expires_at <= expected_max

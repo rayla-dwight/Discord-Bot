@@ -5,7 +5,7 @@ import logging
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -53,7 +53,49 @@ DEFAULT_RELATIONSHIP_TYPES: dict[str, RelationshipTypeDef] = {
         display_name="Significant Other",
         attributes={"temporary": False, "active": True},
     ),
+    "trial": RelationshipTypeDef(
+        reverse_type="trial",
+        exclusive=False,
+        allow_self=False,
+        creatable=True,
+        display_name="Trial",
+        attributes={"temporary": True, "active": True},
+    ),
 }
+
+DEFAULT_TEMPORARY_EXPIRATION_DAYS = 30
+DEFAULT_TRIAL_EXPIRATION_DAYS = 7
+
+
+def build_relationship_type_pair(
+    *,
+    forward_type: str,
+    reverse_type: str,
+    display_name: str | None = None,
+    creatable: bool = True,
+    exclusive: bool = False,
+    allow_self: bool = False,
+    attributes: dict[str, bool] | None = None,
+) -> dict[str, RelationshipTypeDef]:
+    """Build a forward/reverse pair that can be merged into DEFAULT_RELATIONSHIP_TYPES."""
+    return {
+        forward_type: RelationshipTypeDef(
+            reverse_type=reverse_type,
+            creatable=creatable,
+            exclusive=exclusive,
+            allow_self=allow_self,
+            display_name=display_name,
+            attributes=attributes,
+        ),
+        reverse_type: RelationshipTypeDef(
+            reverse_type=forward_type,
+            creatable=False if forward_type != reverse_type else creatable,
+            exclusive=exclusive,
+            allow_self=allow_self,
+            display_name=display_name,
+            attributes=attributes,
+        ),
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -353,8 +395,11 @@ class RelationshipService:
             # Calculate expiration for temporary relationships
             expires_at = None
             if base_metadata["attributes"].get("temporary"):
-                from datetime import timedelta
-                expires_at = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+                expiration_days = self._resolve_expiration_days(
+                    relationship_type=relationship_type,
+                    metadata=base_metadata,
+                )
+                expires_at = (datetime.now(timezone.utc) + timedelta(days=expiration_days)).isoformat()
 
             conn.execute(
                 """
@@ -374,6 +419,17 @@ class RelationshipService:
             )
             conn.commit()
             return RelationshipDecision(True, "Relationship request created.", "REQUEST_CREATED", request_id=request_id)
+
+    def _resolve_expiration_days(self, *, relationship_type: str, metadata: dict[str, Any]) -> int:
+        default_days = DEFAULT_TRIAL_EXPIRATION_DAYS if relationship_type == "trial" else DEFAULT_TEMPORARY_EXPIRATION_DAYS
+        raw_days = metadata.get("expires_in_days")
+        if raw_days is None:
+            return default_days
+        try:
+            value = int(raw_days)
+        except (TypeError, ValueError):
+            return default_days
+        return value if value > 0 else default_days
 
     def accept_request(self, *, request_id: str, confirmer_id: int) -> RelationshipDecision:
         return self._finalize_request(request_id=request_id, confirmer_id=confirmer_id, decision="accepted")
