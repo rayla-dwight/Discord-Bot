@@ -2,11 +2,12 @@
 
 > Framework target: **latest `discord.py` app-command architecture**.
 
-## Current snapshot (as of 2026-04-03)
+## Current snapshot (as of 2026-04-04)
 
 - **Core commands live:** `/ping`, `/restart`, `/admin_setup`, `/relationship`, `/admin_relationship`.
 - **Architecture state:** Cog/service/util separation is established and covered by tests.
 - **Operational state:** Supervisor-compatible restart flow and runtime override controls are in place.
+- **Command registration policy:** Slash commands are intended to be registered directly to the configured guild via `COMMAND_GUILD_ID`, not synced globally.
 - **Domain state:** Relationship workflows include request lifecycle, admin controls, and channel-based interaction support.
 - **Quality state:** Full test suite is currently **not green** (constructor/signature drift in `tests/bot/test_main.py` and assertion drift in select cog tests).
 
@@ -17,7 +18,7 @@
 ### Bot bootstrap (`bot/main.py`)
 
 - Loads config and logging.
-- Loads cogs and syncs commands to the configured guild (`COMMAND_GUILD_ID`).
+- Loads cogs and syncs commands only to the configured guild (`COMMAND_GUILD_ID`).
 - Handles lifecycle events and restart-aware process exit behavior.
 
 ### Cogs layer (`bot/cogs/`)
@@ -74,14 +75,16 @@ Admin slash command overhaul planning is tracked separately in [ADMIN_SLASH_COMM
 2. **[DONE]** Status message lifecycle behavior.
 3. **[DONE]** Production operations runbook.
 4. **[DONE]** Security notes and threat model.
-5. **[TODO]** Additional chaos-style restart and Discord API failure simulations.
-6. **[IN_PROGRESS]** Test harness drift cleanup: align `AdoptionBot` tests with current constructor contract (`settings` requirement) and restart-cog response assertions.
+5. **[DONE]** Guild-scoped slash command registration contract (`COMMAND_GUILD_ID`) with no intentional global sync path.
+6. **[TODO]** Additional chaos-style restart and Discord API failure simulations.
+7. **[IN_PROGRESS]** Test harness drift cleanup: align `AdoptionBot` tests with current constructor contract (`settings` requirement) and restart-cog response assertions.
 
 ---
 
 ## 3) Next priorities (ordered)
 
-1. **[IN_PROGRESS]** Restore green test suite and coverage margin: resolve failures in `tests/bot/test_main.py`, `tests/bot/cogs/test_restart_cog.py`, and `tests/bot/cogs/test_relationship_cog.py`.
-2. **[TODO]** Expanded moderation/report escalation workflow: connect request-channel `report` interactions to a staff-review path (channel/webhook/log pipeline) with traceable audit metadata.
-3. **[TODO]** Family tree visualization system: implement `/family_tree` in `bot/cogs/relationship_cog.py` with traversal logic in `bot/services/relationship_service.py`.
-4. **[TODO]** Chaos-style resilience simulations: add restart/Discord API fault-injection coverage to validate graceful degradation behavior.
+1. **[IN_PROGRESS]** Restore green test suite and coverage margin: resolve remaining failures and drift in the targeted bot/cog test modules.
+2. **[TODO]** Add regression coverage proving every slash-command cog continues to register only to `COMMAND_GUILD_ID` and never sync globally.
+3. **[TODO]** Expanded moderation/report escalation workflow: connect request-channel `report` interactions to a staff-review path (channel/webhook/log pipeline) with traceable audit metadata.
+4. **[TODO]** Family tree visualization system: implement `/family_tree` in `bot/cogs/relationship_cog.py` with traversal logic in `bot/services/relationship_service.py`.
+5. **[TODO]** Chaos-style resilience simulations: add restart/Discord API fault-injection coverage to validate graceful degradation behavior.

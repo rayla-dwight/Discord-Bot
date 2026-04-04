@@ -85,6 +85,32 @@ def test_setup_hook_loads_extensions_and_syncs_once(tmp_path: Path) -> None:
     assert first_sync_call.kwargs["guild"].id == command_guild_id
 
 
+def test_setup_hook_never_uses_global_command_sync(tmp_path: Path) -> None:
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=StatusService(),
+        status_channel_id=None,
+        command_guild_id=77,
+        shutdown_grace_seconds=15,
+        relationship_service=_relationship_service_for_test(tmp_path),
+        relationship_requests_channel_id=None,
+    )
+    bot.load_extension = AsyncMock()
+    bot.tree.clear_commands = Mock()
+    bot.tree.remove_command = Mock()
+    bot.tree.sync = AsyncMock()
+
+    asyncio.run(bot.setup_hook())
+
+    for call in bot.tree.clear_commands.call_args_list:
+        assert "guild" in call.kwargs
+        assert isinstance(call.kwargs["guild"], discord.Object)
+
+    for call in bot.tree.sync.call_args_list:
+        assert "guild" in call.kwargs
+        assert isinstance(call.kwargs["guild"], discord.Object)
+
+
 def test_setup_hook_requires_command_guild_id(tmp_path: Path) -> None:
     bot = main.AdoptionBot(
         restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
