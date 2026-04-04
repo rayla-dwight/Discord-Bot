@@ -68,6 +68,24 @@ def test_restart_sends_followup_when_execution_fails() -> None:
     interaction.followup.send.assert_awaited_once()
 
 
+
+def test_restart_acknowledgement_is_ephemeral_and_auto_clears() -> None:
+    restart_service = SimpleNamespace(
+        validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"),
+        execute_restart=AsyncMock(return_value=RestartDecision(allowed=True, reason="done", reason_code="RESTART_INITIATED")),
+    )
+    bot = SimpleNamespace(shutdown_grace_seconds=20)
+    cog = RestartCog(bot=bot, restart_service=restart_service, status_service=SimpleNamespace())
+    user = SimpleNamespace(id=1, roles=[])
+    interaction = DummyInteraction(guild=object(), user=user)
+
+    asyncio.run(cog.restart.callback(cog, interaction))
+
+    kwargs = interaction.response.send_message.await_args.kwargs
+    assert kwargs["ephemeral"] is True
+    assert kwargs["delete_after"] == 50
+
+
 def test_announce_restart_and_shutdown_paths() -> None:
     status_service = SimpleNamespace(report_shutdown_start=AsyncMock())
     bot = SimpleNamespace(status_channel_id=5, get_channel=lambda _id: object(), shutdown_grace_seconds=9)

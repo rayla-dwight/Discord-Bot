@@ -57,7 +57,8 @@ class RestartCog(commands.Cog):
             description="Starting graceful shutdown...",
             color=discord.Color.orange(),
         )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        clear_after_seconds = max(30, int(getattr(self.bot, "shutdown_grace_seconds", 15)) + 30)
+        await interaction.response.send_message(embed=embed, ephemeral=True, delete_after=clear_after_seconds)
         execution = await self.restart_service.execute_restart(
             request=RestartRequest(user_id=interaction.user.id, role_ids=role_ids),
             announce_restart=self._announce_restart,
