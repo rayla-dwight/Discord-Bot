@@ -91,15 +91,20 @@ TYPE_UPSERT_PRESETS: dict[str, dict[str, object]] = {
 }
 
 ADMIN_ACTION_CHOICES: tuple[tuple[str, str, str], ...] = (
-    ("debug", "Debug", "Inspect relationship rows for one user or request ID."),
-    ("edit", "Edit", "Update a relationship request with only the fields you provide."),
-    ("reset_user", "Reset User", "Delete all relationship history for a specific user."),
-    ("type_upsert", "Type Upsert", "Create or update a relationship type definition."),
-    ("type_remove", "Type Remove", "Delete a relationship type definition by key."),
-    ("type_list", "Type List", "List all relationship type definitions."),
+    ("debug", "View User Relationships", "Inspect relationship rows for one user or request ID."),
+    ("update_request", "Update Request", "Action > User > Attribute workflow for request updates."),
+    ("reset_user", "Clear User History", "Delete all relationship history for a specific user."),
+    ("add_type", "Add Type", "Create or update a relationship type definition."),
+    ("remove_type", "Remove Type", "Delete a relationship type definition by key."),
+    ("list_types", "View Types", "List all relationship type definitions."),
     ("set_updates_channel", "Set Updates Channel", "Choose where relationship updates are posted."),
     ("set_dashboard_channel", "Set Dashboard Channel", "Choose where the static dashboard lives."),
     ("set_announcement_template", "Set Announcement Template", "Customize relationship announcement templates."),
+)
+
+ADMIN_REQUEST_ATTRIBUTE_CHOICES: tuple[tuple[str, str], ...] = (
+    ("status", "Status"),
+    ("confirmed_at", "Confirmation Time"),
 )
 
 ADMIN_ACTION_GUIDANCE: dict[str, dict[str, object]] = {
@@ -111,15 +116,12 @@ ADMIN_ACTION_GUIDANCE: dict[str, dict[str, object]] = {
             "/admin_relationship action:debug request_id:REL-000123",
         ],
     },
-    "edit": {
-        "required": ["`relationship_id` OR both `initiator` + `target`"],
-        "optional": [
-            "`subject`, `relationship_type`, `object_user`, `status`",
-            "`created_at`, `confirmed_at_mode`, `metadata_json`",
-        ],
+    "update_request": {
+        "required": ["`request_id`, `user`, `attribute`, `attribute_value`"],
+        "optional": [],
         "examples": [
-            "/admin_relationship action:edit relationship_id:REL-000123 status:accepted confirmed_at_mode:set_now",
-            "/admin_relationship action:edit initiator:@user1 target:@user2 status:rejected",
+            "/admin_relationship action:update_request request_id:REL-000123 user:@member attribute:status attribute_value:accepted",
+            "/admin_relationship action:update_request request_id:REL-000123 user:@member attribute:confirmed_at attribute_value:set_now",
         ],
     },
     "reset_user": {
@@ -127,22 +129,22 @@ ADMIN_ACTION_GUIDANCE: dict[str, dict[str, object]] = {
         "optional": [],
         "examples": ["/admin_relationship action:reset_user user:@member"],
     },
-    "type_upsert": {
+    "add_type": {
         "required": ["`relationship_type`, `type_preset`"],
         "optional": ["`display_name`, `reverse_type`"],
         "examples": [
-            "/admin_relationship action:type_upsert relationship_type:caretaker type_preset:directional_default",
+            "/admin_relationship action:add_type relationship_type:caretaker type_preset:directional_default",
         ],
     },
-    "type_remove": {
+    "remove_type": {
         "required": ["`relationship_type`"],
         "optional": [],
-        "examples": ["/admin_relationship action:type_remove relationship_type:caretaker"],
+        "examples": ["/admin_relationship action:remove_type relationship_type:caretaker"],
     },
-    "type_list": {
+    "list_types": {
         "required": [],
         "optional": [],
-        "examples": ["/admin_relationship action:type_list"],
+        "examples": ["/admin_relationship action:list_types"],
     },
     "set_updates_channel": {
         "required": ["`announcement_channel`"],
@@ -790,12 +792,291 @@ class AdminQuickChannelSelect(discord.ui.ChannelSelect):
 class AdminQuickActionView(discord.ui.View):
     def __init__(self, *, cog: "RelationshipCog", action: str) -> None:
         super().__init__(timeout=240)
+        self.relationship_type: str | None = None
+        self.type_preset: str = "directional_default"
+        self.creatable: bool = True
+        self.exclusive: bool = False
+        self.allow_self: bool = False
+        self.temporary: bool = False
+        self.active: bool = True
+        self.selected_user: discord.User | discord.Member | None = None
+        self.attribute: str | None = None
+        self.attribute_value: str | None = None
         if action in {"debug", "reset_user"}:
             self.add_item(AdminQuickUserSelect(cog=cog, action=action))
-        elif action == "type_remove":
+        elif action == "update_request":
+            self.add_item(AdminQuickUpdateUserSelect(cog=cog))
+            self.add_item(AdminQuickUpdateAttributeSelect(cog=cog))
+            self.add_item(AdminQuickUpdateValueSelect(cog=cog))
+            self.add_item(AdminQuickUpdateSubmitButton(cog=cog))
+        elif action == "remove_type":
             self.add_item(AdminQuickTypeSelect(cog=cog))
         elif action in {"set_updates_channel", "set_dashboard_channel"}:
             self.add_item(AdminQuickChannelSelect(cog=cog, action=action))
+        elif action == "add_type":
+            self.add_item(AdminQuickAddTypeTypeSelect(cog=cog))
+            self.add_item(AdminQuickAddTypePresetSelect(cog=cog))
+            self.add_item(AdminQuickAddTypeAttributesSelect(cog=cog))
+            self.add_item(AdminQuickAddTypeSubmitButton(cog=cog))
+
+
+class AdminQuickUpdateUserSelect(discord.ui.UserSelect):
+    def __init__(self, *, cog: "RelationshipCog") -> None:
+        self.cog = cog
+        super().__init__(placeholder="Step 1: choose user...", min_values=1, max_values=1)
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        view = self.view
+        if isinstance(view, AdminQuickActionView):
+            selected_user = self.values[0]
+            view.selected_user = selected_user
+            self.cog.relationship_service.update_user_display_name(
+                user_id=selected_user.id,
+                display_name=selected_user.display_name,
+            )
+        await interaction.response.defer()
+
+
+class AdminQuickUpdateAttributeSelect(discord.ui.Select):
+    def __init__(self, *, cog: "RelationshipCog") -> None:
+        self.cog = cog
+        options = [
+            discord.SelectOption(label="Status", value="status"),
+            discord.SelectOption(label="Confirmation Time", value="confirmed_at"),
+        ]
+        super().__init__(
+            placeholder="Step 2: choose attribute...",
+            min_values=1,
+            max_values=1,
+            options=options,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        view = self.view
+        if isinstance(view, AdminQuickActionView):
+            view.attribute = self.values[0]
+        await interaction.response.defer()
+
+
+class AdminQuickUpdateValueSelect(discord.ui.Select):
+    def __init__(self, *, cog: "RelationshipCog") -> None:
+        self.cog = cog
+        options = [
+            discord.SelectOption(label="Pending", value="pending"),
+            discord.SelectOption(label="Accepted", value="accepted"),
+            discord.SelectOption(label="Rejected", value="rejected"),
+            discord.SelectOption(label="Keep Current", value="keep"),
+            discord.SelectOption(label="Set to Now", value="set_now"),
+            discord.SelectOption(label="Clear Value", value="clear"),
+        ]
+        super().__init__(
+            placeholder="Step 3: choose value...",
+            min_values=1,
+            max_values=1,
+            options=options,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        view = self.view
+        if isinstance(view, AdminQuickActionView):
+            view.attribute_value = self.values[0]
+        await interaction.response.defer()
+
+
+class AdminQuickUpdateSubmitButton(discord.ui.Button):
+    def __init__(self, *, cog: "RelationshipCog") -> None:
+        self.cog = cog
+        super().__init__(label="Apply Update", style=discord.ButtonStyle.primary)
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        view = self.view
+        if not isinstance(view, AdminQuickActionView):
+            await interaction.response.send_message("Update workflow is unavailable.", ephemeral=True)
+            return
+        selected_user = getattr(view, "selected_user", None)
+        attribute = getattr(view, "attribute", None)
+        attribute_value = getattr(view, "attribute_value", None)
+        if selected_user is None:
+            await interaction.response.send_message("Please select a user first.", ephemeral=True)
+            return
+        request_id = self.cog._latest_request_id_for_user(selected_user.id)
+        if request_id is None:
+            await interaction.response.send_message("No request found for that user.", ephemeral=True)
+            return
+        await self.cog._admin_relationship_update_attribute(
+            interaction=interaction,
+            request_id=request_id,
+            user=selected_user,
+            attribute=attribute,
+            attribute_value=attribute_value,
+        )
+
+
+class AdminQuickAddTypeTypeSelect(discord.ui.Select):
+    COMMON_TYPE_CHOICES: tuple[tuple[str, str], ...] = (
+        ("owner", "Owner"),
+        ("pet", "Pet"),
+        ("handler", "Handler"),
+        ("trainer", "Trainer"),
+        ("alpha", "Alpha"),
+        ("beta", "Beta"),
+        ("packmate", "Packmate"),
+        ("mate", "Mate"),
+    )
+
+    def __init__(self, *, cog: "RelationshipCog") -> None:
+        self.cog = cog
+        existing = [relationship_type for relationship_type, _definition in cog.relationship_service.list_relationship_types()]
+        options: list[discord.SelectOption] = []
+        for key, label in self.COMMON_TYPE_CHOICES:
+            options.append(discord.SelectOption(label=label, value=key, description=f"Type key: {key}"[:100]))
+        for relationship_type in existing:
+            if relationship_type not in {value for value, _ in self.COMMON_TYPE_CHOICES}:
+                options.append(
+                    discord.SelectOption(
+                        label=relationship_type[:100],
+                        value=relationship_type,
+                        description="Existing type key",
+                    )
+                )
+            if len(options) >= 25:
+                break
+
+        super().__init__(
+            placeholder="Step 1: choose relationship type...",
+            min_values=1,
+            max_values=1,
+            options=options[:25],
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        view = self.view
+        if isinstance(view, AdminQuickActionView):
+            view.relationship_type = self.values[0]
+        await interaction.response.defer()
+
+
+class AdminQuickAddTypePresetSelect(discord.ui.Select):
+    def __init__(self, *, cog: "RelationshipCog") -> None:
+        self.cog = cog
+        options = [
+            discord.SelectOption(label=label, value=value)
+            for value, label in (
+                ("directional_default", "Directional Default"),
+                ("reciprocal_shared", "Reciprocal Shared"),
+                ("exclusive_pair", "Exclusive Pair"),
+                ("temporary_directional", "Temporary Directional"),
+            )
+        ]
+        super().__init__(
+            placeholder="Step 2: choose add-type preset...",
+            min_values=1,
+            max_values=1,
+            options=options,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        view = self.view
+        if isinstance(view, AdminQuickActionView):
+            selected_preset = self.values[0]
+            view.type_preset = selected_preset
+            preset_values = TYPE_UPSERT_PRESETS.get(selected_preset, {})
+            view.creatable = bool(preset_values.get("creatable", True))
+            view.exclusive = bool(preset_values.get("exclusive", False))
+            view.allow_self = bool(preset_values.get("allow_self", False))
+            view.temporary = bool(preset_values.get("temporary", False))
+            view.active = bool(preset_values.get("active", True))
+        await interaction.response.defer()
+
+
+class AdminQuickAddTypeAttributesSelect(discord.ui.Select):
+    def __init__(self, *, cog: "RelationshipCog") -> None:
+        self.cog = cog
+        options = [
+            discord.SelectOption(label="Creatable", value="creatable", default=True),
+            discord.SelectOption(label="Exclusive", value="exclusive", default=False),
+            discord.SelectOption(label="Allow Self", value="allow_self", default=False),
+            discord.SelectOption(label="Temporary", value="temporary", default=False),
+            discord.SelectOption(label="Active", value="active", default=True),
+        ]
+        super().__init__(
+            placeholder="Step 3: choose relationship attributes...",
+            min_values=0,
+            max_values=len(options),
+            options=options,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        view = self.view
+        if isinstance(view, AdminQuickActionView):
+            chosen = set(self.values)
+            view.creatable = "creatable" in chosen
+            view.exclusive = "exclusive" in chosen
+            view.allow_self = "allow_self" in chosen
+            view.temporary = "temporary" in chosen
+            view.active = "active" in chosen
+        await interaction.response.defer()
+
+
+class AdminQuickAddTypeSubmitButton(discord.ui.Button):
+    def __init__(self, *, cog: "RelationshipCog") -> None:
+        self.cog = cog
+        super().__init__(label="Create / Update Type", style=discord.ButtonStyle.success)
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        view = self.view
+        if not isinstance(view, AdminQuickActionView):
+            await interaction.response.send_message("Add type workflow is unavailable.", ephemeral=True)
+            return
+        relationship_type = getattr(view, "relationship_type", None)
+        type_preset = getattr(view, "type_preset", "directional_default")
+        if not relationship_type:
+            await interaction.response.send_message(
+                "Please select a relationship type first.",
+                ephemeral=True,
+            )
+            return
+        await self.cog._admin_relationship_type_upsert(
+            interaction,
+            relationship_type=relationship_type,
+            reverse_type=None,
+            type_preset=type_preset,
+            creatable=getattr(view, "creatable", True),
+            exclusive=getattr(view, "exclusive", False),
+            allow_self=getattr(view, "allow_self", False),
+            temporary=getattr(view, "temporary", False),
+            active=getattr(view, "active", True),
+        )
+
+
+class AdminConfirmResetUserView(discord.ui.View):
+    def __init__(self, *, cog: "RelationshipCog", user: discord.User) -> None:
+        super().__init__(timeout=120)
+        self.cog = cog
+        self.user = user
+
+    @discord.ui.button(label="Confirm Reset", style=discord.ButtonStyle.danger)
+    async def confirm(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await self.cog._admin_relationship_reset_user(interaction, self.user, confirmed=True)
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await interaction.response.send_message("Reset cancelled.", ephemeral=True)
+
+
+class AdminConfirmRemoveTypeView(discord.ui.View):
+    def __init__(self, *, cog: "RelationshipCog", relationship_type: str) -> None:
+        super().__init__(timeout=120)
+        self.cog = cog
+        self.relationship_type = relationship_type
+
+    @discord.ui.button(label="Confirm Remove Type", style=discord.ButtonStyle.danger)
+    async def confirm(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await self.cog._admin_relationship_type_remove(interaction, self.relationship_type, confirmed=True)
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await interaction.response.send_message("Type removal cancelled.", ephemeral=True)
 
 
 class RelationshipCog(commands.Cog):
@@ -904,7 +1185,7 @@ class RelationshipCog(commands.Cog):
         embed.set_footer(
             text=(
                 "Autocomplete: action/request_id/relationship_id/relationship_type/reverse_type. "
-                "Quick pickers available for debug, reset_user, type_remove, and channel settings."
+                "Quick pickers available for debug, update_request, add_type, reset_user, remove_type, and channel settings."
             )
         )
         return embed
@@ -928,7 +1209,7 @@ class RelationshipCog(commands.Cog):
         if examples:
             lines.append("\nExamples:")
             lines.extend(f"- `{item}`" for item in examples)
-        if action in {"debug", "reset_user", "type_remove", "set_updates_channel", "set_dashboard_channel"}:
+        if action in {"debug", "update_request", "add_type", "reset_user", "remove_type", "set_updates_channel", "set_dashboard_channel"}:
             lines.append("\nQuick picker:")
             lines.append("- Use the selector below to run this workflow without filling slash arguments.")
         return "\n".join(lines)
@@ -949,8 +1230,21 @@ class RelationshipCog(commands.Cog):
                 break
         return request_ids
 
+    def _latest_request_id_for_user(self, user_id: int) -> str | None:
+        rows = self.relationship_service.debug_relationships(user_id=user_id, request_id=None)
+        if not rows:
+            return None
+        rows_by_recent = sorted(rows, key=lambda row: row.created_at, reverse=True)
+        for row in rows_by_recent:
+            metadata = getattr(row, "metadata", {})
+            if isinstance(metadata, dict):
+                request_id = metadata.get("request_id")
+                if isinstance(request_id, str):
+                    return request_id
+        return None
+
     def _build_admin_quick_action_view(self, action: str) -> discord.ui.View | None:
-        if action in {"debug", "reset_user", "type_remove", "set_updates_channel", "set_dashboard_channel"}:
+        if action in {"debug", "update_request", "add_type", "reset_user", "remove_type", "set_updates_channel", "set_dashboard_channel"}:
             return AdminQuickActionView(cog=self, action=action)
         return None
 
@@ -1984,9 +2278,74 @@ class RelationshipCog(commands.Cog):
             ephemeral=True,
         )
 
-    async def _admin_relationship_reset_user(self, interaction: discord.Interaction, user: discord.User | None) -> None:
+    async def _admin_relationship_update_attribute(
+        self,
+        interaction: discord.Interaction,
+        request_id: str | None,
+        user: discord.User | None,
+        attribute: str | None,
+        attribute_value: str | None,
+    ) -> None:
+        if request_id is None:
+            await interaction.response.send_message("update_request requires `request_id`.", ephemeral=True)
+            return
+        if user is None:
+            await interaction.response.send_message("update_request requires `user`.", ephemeral=True)
+            return
+        valid_attributes = {value for value, _label in ADMIN_REQUEST_ATTRIBUTE_CHOICES}
+        if attribute not in valid_attributes:
+            await interaction.response.send_message("update_request requires a valid `attribute`.", ephemeral=True)
+            return
+
+        if attribute == "status":
+            if attribute_value not in {"pending", "accepted", "rejected"}:
+                await interaction.response.send_message(
+                    "For `status`, choose `pending`, `accepted`, or `rejected`.",
+                    ephemeral=True,
+                )
+                return
+            await self._admin_relationship_edit(
+                interaction=interaction,
+                relationship_id=request_id,
+                status=attribute_value,
+            )
+            return
+
+        if attribute == "confirmed_at":
+            if attribute_value not in {"keep", "set_now", "clear"}:
+                await interaction.response.send_message(
+                    "For `confirmed_at`, choose `keep`, `set_now`, or `clear`.",
+                    ephemeral=True,
+                )
+                return
+            await self._admin_relationship_edit(
+                interaction=interaction,
+                relationship_id=request_id,
+                confirmed_at_mode=attribute_value,
+            )
+            return
+
+        await interaction.response.send_message("Unsupported attribute selected.", ephemeral=True)
+
+    async def _admin_relationship_reset_user(
+        self,
+        interaction: discord.Interaction,
+        user: discord.User | None,
+        *,
+        confirmed: bool = False,
+    ) -> None:
         if user is None:
             await interaction.response.send_message("Reset requires `user`.", ephemeral=True)
+            return
+        if not confirmed:
+            await interaction.response.send_message(
+                (
+                    f"⚠️ You are about to clear all relationship history for <@{user.id}>.\n"
+                    "This cannot be undone. Confirm below."
+                ),
+                ephemeral=True,
+                view=AdminConfirmResetUserView(cog=self, user=user),
+            )
             return
         decision = self.relationship_service.admin_reset_relationship_history_for_user(user_id=user.id)
         await interaction.response.send_message(
@@ -2049,10 +2408,25 @@ class RelationshipCog(commands.Cog):
         )
 
     async def _admin_relationship_type_remove(
-        self, interaction: discord.Interaction, relationship_type: str | None
+        self,
+        interaction: discord.Interaction,
+        relationship_type: str | None,
+        *,
+        confirmed: bool = False,
     ) -> None:
         if not relationship_type:
-            await interaction.response.send_message("type_remove requires `relationship_type`.", ephemeral=True)
+            await interaction.response.send_message("remove_type requires `relationship_type`.", ephemeral=True)
+            return
+        if not confirmed:
+            cleaned = relationship_type.strip()
+            await interaction.response.send_message(
+                (
+                    f"⚠️ You are about to remove relationship type `{cleaned}`.\n"
+                    "Existing data using this type may be impacted. Confirm below."
+                ),
+                ephemeral=True,
+                view=AdminConfirmRemoveTypeView(cog=self, relationship_type=cleaned),
+            )
             return
         decision = self.relationship_service.admin_remove_relationship_type(
             relationship_type=relationship_type.strip(),
@@ -2214,10 +2588,12 @@ class RelationshipCog(commands.Cog):
     @app_commands.command(name="admin_relationship", description="Admin relationship hub.")
     @app_commands.describe(
         action="Admin action, or omit for usage help",
-        user="User target for debug/reset/edit workflows",
-        request_id="Relationship request ID for debug/edit",
-        relationship_id="Relationship request ID for edit",
-        type_preset="Preset arguments bundle for type_upsert",
+        user="User target for debug/reset/update workflows",
+        request_id="Relationship request ID for debug/update",
+        relationship_id="Relationship request ID for direct edit mode",
+        attribute="Attribute to update in Action > User > Attribute flow",
+        attribute_value="Predefined value for the chosen attribute",
+        type_preset="Preset arguments bundle for add_type",
     )
     @app_commands.autocomplete(
         action=_admin_action_autocomplete,
@@ -2240,6 +2616,18 @@ class RelationshipCog(commands.Cog):
             app_commands.Choice(name="rejected", value="rejected"),
         ],
         confirmed_at_mode=[
+            app_commands.Choice(name="keep", value="keep"),
+            app_commands.Choice(name="set_now", value="set_now"),
+            app_commands.Choice(name="clear", value="clear"),
+        ],
+        attribute=[
+            app_commands.Choice(name="status", value="status"),
+            app_commands.Choice(name="confirmed_at", value="confirmed_at"),
+        ],
+        attribute_value=[
+            app_commands.Choice(name="pending", value="pending"),
+            app_commands.Choice(name="accepted", value="accepted"),
+            app_commands.Choice(name="rejected", value="rejected"),
             app_commands.Choice(name="keep", value="keep"),
             app_commands.Choice(name="set_now", value="set_now"),
             app_commands.Choice(name="clear", value="clear"),
@@ -2278,6 +2666,8 @@ class RelationshipCog(commands.Cog):
         announcement_channel: discord.TextChannel | None = None,
         template_scope: str | None = None,
         template_text: str | None = None,
+        attribute: str | None = None,
+        attribute_value: str | None = None,
     ) -> None:
         if not self._is_admin_user(interaction):
             await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
@@ -2314,25 +2704,26 @@ class RelationshipCog(commands.Cog):
         if action == "debug":
             await self._admin_debug_relationship(interaction, user, request_id)
             return
-        if action == "edit":
-            await self._admin_relationship_edit(
+        if action == "update_request":
+            await self._admin_relationship_update_attribute(
                 interaction=interaction,
-                relationship_id=relationship_id,
-                initiator=initiator,
-                target=target,
-                subject=subject,
-                relationship_type=relationship_type,
-                object_user=object_user,
-                status=status,
-                created_at=created_at,
-                confirmed_at_mode=confirmed_at_mode,
-                metadata_json=metadata_json,
+                request_id=request_id or relationship_id,
+                user=user,
+                attribute=attribute,
+                attribute_value=attribute_value,
             )
             return
         if action == "reset_user":
             await self._admin_relationship_reset_user(interaction, user)
             return
-        if action == "type_upsert":
+        if action == "add_type":
+            if not relationship_type:
+                await interaction.response.send_message(
+                    self._build_admin_action_guidance_text("add_type"),
+                    ephemeral=True,
+                    view=AdminQuickActionView(cog=self, action="add_type"),
+                )
+                return
             await self._admin_relationship_type_upsert(
                 interaction,
                 relationship_type,
@@ -2346,10 +2737,10 @@ class RelationshipCog(commands.Cog):
                 active=active,
             )
             return
-        if action == "type_remove":
+        if action == "remove_type":
             await self._admin_relationship_type_remove(interaction, relationship_type)
             return
-        if action == "type_list":
+        if action == "list_types":
             await self._admin_relationship_type_list(interaction)
             return
         if action == "set_updates_channel":
@@ -2367,6 +2758,136 @@ class RelationshipCog(commands.Cog):
             return
 
         await interaction.response.send_message("Unsupported admin action selected.", ephemeral=True)
+
+    @app_commands.command(name="admin_relationship_request", description="Admin request workflow (view/update).")
+    @app_commands.describe(
+        action="Request action",
+        user="User target for request actions",
+        request_id="Request ID to update (optional for update; latest request for user will be used)",
+        attribute="Attribute to update",
+        attribute_value="Predefined value for selected attribute",
+    )
+    @app_commands.choices(
+        action=[
+            app_commands.Choice(name="view", value="view"),
+            app_commands.Choice(name="update", value="update"),
+        ],
+        attribute=[
+            app_commands.Choice(name="status", value="status"),
+            app_commands.Choice(name="confirmed_at", value="confirmed_at"),
+        ],
+        attribute_value=[
+            app_commands.Choice(name="pending", value="pending"),
+            app_commands.Choice(name="accepted", value="accepted"),
+            app_commands.Choice(name="rejected", value="rejected"),
+            app_commands.Choice(name="keep", value="keep"),
+            app_commands.Choice(name="set_now", value="set_now"),
+            app_commands.Choice(name="clear", value="clear"),
+        ],
+    )
+    async def admin_relationship_request(
+        self,
+        interaction: discord.Interaction,
+        action: str,
+        user: discord.User | None = None,
+        request_id: str | None = None,
+        attribute: str | None = None,
+        attribute_value: str | None = None,
+    ) -> None:
+        if not self._is_admin_user(interaction):
+            await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
+            return
+        if action == "view":
+            await self._admin_debug_relationship(interaction, user=user, request_id=request_id)
+            return
+        resolved_request_id = request_id or (self._latest_request_id_for_user(user.id) if user else None)
+        await self._admin_relationship_update_attribute(
+            interaction=interaction,
+            request_id=resolved_request_id,
+            user=user,
+            attribute=attribute,
+            attribute_value=attribute_value,
+        )
+
+    @app_commands.command(name="admin_relationship_type", description="Admin relationship type workflow.")
+    @app_commands.describe(
+        action="Type action",
+        relationship_type="Type key",
+        reverse_type="Reverse type key",
+        type_preset="Preset for add action",
+    )
+    @app_commands.autocomplete(
+        relationship_type=_admin_relationship_type_autocomplete,
+        reverse_type=_admin_relationship_type_autocomplete,
+    )
+    @app_commands.choices(
+        action=[
+            app_commands.Choice(name="add", value="add"),
+            app_commands.Choice(name="remove", value="remove"),
+            app_commands.Choice(name="list", value="list"),
+        ],
+        type_preset=[
+            app_commands.Choice(name="Directional Default", value="directional_default"),
+            app_commands.Choice(name="Reciprocal Shared", value="reciprocal_shared"),
+            app_commands.Choice(name="Exclusive Pair", value="exclusive_pair"),
+            app_commands.Choice(name="Temporary Directional", value="temporary_directional"),
+        ],
+    )
+    async def admin_relationship_type(
+        self,
+        interaction: discord.Interaction,
+        action: str,
+        relationship_type: str | None = None,
+        reverse_type: str | None = None,
+        type_preset: str = "directional_default",
+    ) -> None:
+        if not self._is_admin_user(interaction):
+            await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
+            return
+        if action == "list":
+            await self._admin_relationship_type_list(interaction)
+            return
+        if action == "remove":
+            await self._admin_relationship_type_remove(interaction, relationship_type)
+            return
+        if relationship_type is None:
+            await interaction.response.send_message(
+                self._build_admin_action_guidance_text("add_type"),
+                ephemeral=True,
+                view=AdminQuickActionView(cog=self, action="add_type"),
+            )
+            return
+        await self._admin_relationship_type_upsert(
+            interaction=interaction,
+            relationship_type=relationship_type,
+            reverse_type=reverse_type,
+            type_preset=type_preset,
+        )
+
+    @app_commands.command(name="admin_relationship_user", description="Admin user relationship workflow.")
+    @app_commands.describe(
+        action="User action",
+        user="Target user",
+    )
+    @app_commands.choices(
+        action=[
+            app_commands.Choice(name="clear_history", value="clear_history"),
+            app_commands.Choice(name="view", value="view"),
+        ],
+    )
+    async def admin_relationship_user(
+        self,
+        interaction: discord.Interaction,
+        action: str,
+        user: discord.User,
+    ) -> None:
+        if not self._is_admin_user(interaction):
+            await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
+            return
+        if action == "view":
+            await self._admin_debug_relationship(interaction, user=user, request_id=None)
+            return
+        await self._admin_relationship_reset_user(interaction, user=user)
 
 
 class _SafeTemplateValues(dict[str, object]):
