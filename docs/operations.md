@@ -2,8 +2,8 @@
 
 ## Deploy checklist
 
-1. Confirm required environment values exist: `DISCORD_BOT_TOKEN`, `RESTART_ADMIN_USER_IDS`, `RESTART_ADMIN_ROLE_IDS`.
-2. Confirm command-sync target (`COMMAND_GUILD_ID` set for dev guild sync, unset for global).
+1. Confirm required environment values exist: `DISCORD_BOT_TOKEN`, `COMMAND_GUILD_ID`, `RESTART_ADMIN_USER_IDS`, `RESTART_ADMIN_ROLE_IDS`.
+2. Confirm `COMMAND_GUILD_ID` points to the private server where slash commands should be registered.
 3. Review `runtime_overrides.local.json` (or `BOT_RUNTIME_OVERRIDES_FILE`) and remove stale emergency overrides.
 4. Restart the process manager unit and verify clean startup logs.
 5. Confirm `/ping` responds from an expected guild context.

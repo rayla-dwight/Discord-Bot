@@ -17,7 +17,7 @@
 ### Bot bootstrap (`bot/main.py`)
 
 - Loads config and logging.
-- Loads cogs and syncs commands (guild or global).
+- Loads cogs and syncs commands to the configured guild (`COMMAND_GUILD_ID`).
 - Handles lifecycle events and restart-aware process exit behavior.
 
 ### Cogs layer (`bot/cogs/`)

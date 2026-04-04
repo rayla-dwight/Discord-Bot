@@ -225,14 +225,14 @@ def load_settings() -> Settings:
     logger.info("STATUS_CHANNEL_ID raw value: %s", status_channel_id_raw if status_channel_id_raw else "<unset>")
 
     command_guild_id_raw = config_values.get("COMMAND_GUILD_ID")
-    if command_guild_id_raw:
-        try:
-            command_guild_id = int(command_guild_id_raw)
-        except ValueError as exc:
-            logger.error("COMMAND_GUILD_ID must be an integer, got: %s", command_guild_id_raw)
-            raise ConfigError(f"Invalid COMMAND_GUILD_ID: {command_guild_id_raw}") from exc
-    else:
-        command_guild_id = None
+    if not command_guild_id_raw:
+        logger.error("Missing required env var COMMAND_GUILD_ID for guild-scoped command sync.")
+        raise ConfigError("COMMAND_GUILD_ID is required.")
+    try:
+        command_guild_id = int(command_guild_id_raw)
+    except ValueError as exc:
+        logger.error("COMMAND_GUILD_ID must be an integer, got: %s", command_guild_id_raw)
+        raise ConfigError(f"Invalid COMMAND_GUILD_ID: {command_guild_id_raw}") from exc
     logger.info("COMMAND_GUILD_ID raw value: %s", command_guild_id_raw if command_guild_id_raw else "<unset>")
 
     restart_admin_user_ids_raw = config_values.get("RESTART_ADMIN_USER_IDS")

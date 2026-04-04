@@ -26,10 +26,10 @@ Modular Discord bot foundation for an 18+ NSFW pet play server, implemented with
    - `pip install -e .[dev]`
 3. Configure required environment variables:
    - `DISCORD_BOT_TOKEN`
+   - `COMMAND_GUILD_ID`
    - `RESTART_ADMIN_USER_IDS`
    - `RESTART_ADMIN_ROLE_IDS`
 4. Optional environment variables:
-   - `COMMAND_GUILD_ID`
    - `STATUS_CHANNEL_ID`
    - `LOG_LEVEL`
    - `SHUTDOWN_GRACE_SECONDS`
@@ -56,8 +56,8 @@ Modular Discord bot foundation for an 18+ NSFW pet play server, implemented with
 
 ## Slash command registration
 
-- If `COMMAND_GUILD_ID` is set, commands sync to that guild for faster development iteration.
-- If unset, commands are synced globally.
+- Commands are always synced to the guild identified by `COMMAND_GUILD_ID`.
+- Global command sync is intentionally disabled for the current private-bot deployment model.
 
 ## Runtime overrides
 

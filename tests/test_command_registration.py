@@ -37,7 +37,7 @@ def test_cog_setup_registers_to_specific_guild_when_command_guild_id_is_set(rela
         assert guild.id == 123456789
 
 
-def test_cog_setup_registers_globally_when_command_guild_id_not_set(relationship_service) -> None:
+def test_cog_setup_requires_command_guild_id(relationship_service) -> None:
     bot = SimpleNamespace(
         command_guild_id=None,
         add_cog=AsyncMock(),
@@ -46,11 +46,11 @@ def test_cog_setup_registers_globally_when_command_guild_id_not_set(relationship
         relationship_service=relationship_service,
     )
 
-    asyncio.run(ping_cog.setup(bot))
-    asyncio.run(restart_cog.setup(bot))
-    asyncio.run(admin_setup_cog.setup(bot))
-    asyncio.run(relationship_cog.setup(bot))
-
-    assert bot.add_cog.await_count == 4
-    for call in bot.add_cog.await_args_list:
-        assert "guild" not in call.kwargs
+    with pytest.raises(ValueError):
+        asyncio.run(ping_cog.setup(bot))
+    with pytest.raises(ValueError):
+        asyncio.run(restart_cog.setup(bot))
+    with pytest.raises(ValueError):
+        asyncio.run(admin_setup_cog.setup(bot))
+    with pytest.raises(ValueError):
+        asyncio.run(relationship_cog.setup(bot))

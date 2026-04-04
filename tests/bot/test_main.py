@@ -52,8 +52,8 @@ def test_create_bot_maps_settings(tmp_path: Path) -> None:
     assert bot.relationship_updates_channel_id == 66
 
 
-@pytest.mark.parametrize("command_guild_id", [None, 77])
-def test_setup_hook_loads_extensions_and_syncs_once(command_guild_id: int | None, tmp_path: Path) -> None:
+def test_setup_hook_loads_extensions_and_syncs_once(tmp_path: Path) -> None:
+    command_guild_id = 77
     bot = main.AdoptionBot(
         restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
         status_service=StatusService(),
@@ -71,27 +71,34 @@ def test_setup_hook_loads_extensions_and_syncs_once(command_guild_id: int | None
     asyncio.run(bot.setup_hook())
 
     assert bot.load_extension.await_count == 8
-    expected_sync_calls = 1 if command_guild_id is None else 3
-    assert bot.tree.sync.await_count == expected_sync_calls
-    if command_guild_id is None:
-        assert bot.tree.clear_commands.call_count == 2
-        for call in bot.tree.clear_commands.call_args_list:
-            assert call.kwargs == {"guild": None}
-    else:
-        assert bot.tree.clear_commands.call_count == 4
-        first_call = bot.tree.clear_commands.call_args_list[0]
-        second_call = bot.tree.clear_commands.call_args_list[1]
-        assert first_call.kwargs == {"guild": None}
-        assert isinstance(second_call.kwargs["guild"], discord.Object)
-        assert second_call.kwargs["guild"].id == command_guild_id
+    assert bot.tree.sync.await_count == 1
+    assert bot.tree.clear_commands.call_count == 2
+    for call in bot.tree.clear_commands.call_args_list:
+        guild = call.kwargs["guild"]
+        assert isinstance(guild, discord.Object)
+        assert guild.id == command_guild_id
 
-        first_sync_call = bot.tree.sync.call_args_list[0]
-        second_sync_call = bot.tree.sync.call_args_list[1]
-        third_sync_call = bot.tree.sync.call_args_list[2]
-        assert first_sync_call.kwargs == {"guild": None}
-        assert isinstance(second_sync_call.kwargs["guild"], discord.Object)
-        assert second_sync_call.kwargs["guild"].id == command_guild_id
-        assert third_sync_call.kwargs == {"guild": None}
+    first_sync_call = bot.tree.sync.call_args_list[0]
+    assert isinstance(first_sync_call.kwargs["guild"], discord.Object)
+    assert first_sync_call.kwargs["guild"].id == command_guild_id
+
+
+def test_setup_hook_requires_command_guild_id(tmp_path: Path) -> None:
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=StatusService(),
+        status_channel_id=None,
+        command_guild_id=None,
+        shutdown_grace_seconds=15,
+        relationship_service=_relationship_service_for_test(tmp_path),
+        relationship_requests_channel_id=None,
+    )
+    bot.load_extension = AsyncMock()
+    bot.tree.clear_commands = Mock()
+    bot.tree.sync = AsyncMock()
+
+    with pytest.raises(main.ConfigError):
+        asyncio.run(bot.setup_hook())
 
 
 def test_on_ready_reports_online_when_channel_present(tmp_path: Path) -> None:
@@ -228,6 +235,7 @@ def test_on_ready_skips_when_status_channel_missing(tmp_path: Path) -> None:
 def test_run_skips_discord_connection_in_codex_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CODEX", "TRUE")
     monkeypatch.setenv("DISCORD_BOT_TOKEN", "token")
+    monkeypatch.setenv("COMMAND_GUILD_ID", "123")
     monkeypatch.setattr(main, "configure_logging", lambda *_args, **_kwargs: None)
     run_called = {"called": False}
 
@@ -243,6 +251,7 @@ def test_run_skips_discord_connection_in_codex_mode(monkeypatch: pytest.MonkeyPa
 def test_run_calls_bot_run_when_not_test_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CODEX", raising=False)
     monkeypatch.setenv("DISCORD_BOT_TOKEN", "token")
+    monkeypatch.setenv("COMMAND_GUILD_ID", "123")
     monkeypatch.setattr(main, "configure_logging", lambda *_args, **_kwargs: None)
     run_called = {"token": None}
 
@@ -265,6 +274,7 @@ def test_run_calls_bot_run_when_not_test_mode(monkeypatch: pytest.MonkeyPatch) -
 def test_run_exits_with_restart_code_when_requested(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CODEX", raising=False)
     monkeypatch.setenv("DISCORD_BOT_TOKEN", "token")
+    monkeypatch.setenv("COMMAND_GUILD_ID", "123")
     monkeypatch.setattr(main, "configure_logging", lambda *_args, **_kwargs: None)
 
     class FakeRestartService:

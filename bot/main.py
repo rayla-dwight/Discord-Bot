@@ -66,14 +66,9 @@ class AdoptionBot(commands.Bot):
 
     async def setup_hook(self) -> None:
         command_guild = self._command_scope_guild()
-        # Always clear globally-scoped app commands first to avoid stale duplicate entries
-        # when moving between global and guild-scoped command registration.
-        self.tree.clear_commands(guild=None)
-        if command_guild is not None:
-            # Explicitly sync the now-empty global tree so stale global commands are removed
-            # from Discord when we operate in guild-scoped mode.
-            await self.tree.sync(guild=None)
-            self.tree.clear_commands(guild=command_guild)
+        if command_guild is None:
+            raise ConfigError("COMMAND_GUILD_ID is required for guild-scoped slash command registration.")
+        self.tree.clear_commands(guild=command_guild)
 
         await self.load_extension("bot.cogs.ping_cog")
         await self.load_extension("bot.cogs.restart_cog")
@@ -84,15 +79,9 @@ class AdoptionBot(commands.Bot):
             logger.info("Slash commands already synced; skipping duplicate sync.")
             return
 
-        if command_guild is not None:
-            await self.tree.sync(guild=command_guild)
-            self._commands_synced = True
-            logger.info("Synced slash commands once to guild_id=%s", self.command_guild_id)
-            return
-
-        await self.tree.sync()
+        await self.tree.sync(guild=command_guild)
         self._commands_synced = True
-        logger.info("Synced slash commands globally")
+        logger.info("Synced slash commands once to guild_id=%s", self.command_guild_id)
 
     async def on_ready(self) -> None:
         logger.info("Logged in as %s (%s)", self.user, getattr(self.user, "id", None))
