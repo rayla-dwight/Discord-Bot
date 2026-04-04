@@ -14,6 +14,7 @@ class DummyInteraction:
         self.user = user
         self.response = SimpleNamespace(send_message=AsyncMock())
         self.followup = SimpleNamespace(send=AsyncMock())
+        self.delete_original_response = AsyncMock()
 
 
 def test_admin_restart_rejects_unauthorized() -> None:
@@ -27,6 +28,7 @@ def test_admin_restart_rejects_unauthorized() -> None:
     )
     bot = SimpleNamespace(status_service=SimpleNamespace(), shutdown_grace_seconds=15)
     cog = AdminCog(bot=bot, restart_service=restart_service)
+    cog._shutdown_bot = AsyncMock()
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, roles=[]))
 
     asyncio.run(cog.admin_restart.callback(cog, interaction))
@@ -35,6 +37,30 @@ def test_admin_restart_rejects_unauthorized() -> None:
     assert embed.title == "Restart Denied"
     assert "Reason Code: NOT_AUTHORIZED" in embed.footer.text
     restart_service.execute_restart.assert_not_called()
+
+
+def test_admin_restart_clears_acknowledgement_on_success() -> None:
+    async def fake_execute_restart(*, request, announce_restart, shutdown):
+        await shutdown()
+        return RestartDecision(allowed=True, reason="done", reason_code="RESTART_INITIATED")
+
+    restart_service = SimpleNamespace(
+        validate_restart_request=lambda _req: RestartDecision(
+            allowed=True,
+            reason="ok",
+            reason_code="AUTHORIZED",
+        ),
+        execute_restart=AsyncMock(side_effect=fake_execute_restart),
+    )
+    bot = SimpleNamespace(status_service=SimpleNamespace(), shutdown_grace_seconds=15)
+    cog = AdminCog(bot=bot, restart_service=restart_service)
+    cog._shutdown_bot = AsyncMock()
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, roles=[]))
+
+    asyncio.run(cog.admin_restart.callback(cog, interaction))
+
+    interaction.delete_original_response.assert_awaited_once()
+    restart_service.execute_restart.assert_awaited_once()
 
 
 def test_admin_config_view_opens_selector(monkeypatch) -> None:

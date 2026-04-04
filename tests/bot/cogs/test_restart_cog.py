@@ -15,6 +15,7 @@ class DummyInteraction:
         self.user = user
         self.response = SimpleNamespace(send_message=AsyncMock())
         self.followup = SimpleNamespace(send=AsyncMock())
+        self.delete_original_response = AsyncMock()
 
 
 def test_restart_rejects_dm() -> None:
@@ -34,6 +35,7 @@ def test_restart_rejects_unauthorized() -> None:
         execute_restart=AsyncMock(),
     )
     cog = RestartCog(bot=SimpleNamespace(), restart_service=restart_service, status_service=SimpleNamespace())
+    cog._shutdown_bot = AsyncMock()
     user = SimpleNamespace(id=1, roles=[])
     interaction = DummyInteraction(guild=object(), user=user)
 
@@ -47,11 +49,16 @@ def test_restart_rejects_unauthorized() -> None:
 
 
 def test_restart_executes_when_authorized() -> None:
+    async def fake_execute_restart(*, request, announce_restart, shutdown):
+        await shutdown()
+        return RestartDecision(allowed=True, reason="done", reason_code="RESTART_INITIATED")
+
     restart_service = SimpleNamespace(
         validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"),
-        execute_restart=AsyncMock(return_value=RestartDecision(allowed=True, reason="done", reason_code="RESTART_INITIATED")),
+        execute_restart=AsyncMock(side_effect=fake_execute_restart),
     )
     cog = RestartCog(bot=SimpleNamespace(), restart_service=restart_service, status_service=SimpleNamespace())
+    cog._shutdown_bot = AsyncMock()
     user = SimpleNamespace(id=1, roles=[])
     interaction = DummyInteraction(guild=object(), user=user)
 
@@ -59,6 +66,7 @@ def test_restart_executes_when_authorized() -> None:
 
     restart_service.execute_restart.assert_awaited_once()
     interaction.followup.send.assert_not_called()
+    interaction.delete_original_response.assert_awaited_once()
     embed = interaction.response.send_message.await_args.kwargs["embed"]
     assert embed.title == "Restart Authorized"
     assert "Audit ID" in embed.footer.text
