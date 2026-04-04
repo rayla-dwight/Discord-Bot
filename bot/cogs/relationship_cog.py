@@ -91,14 +91,8 @@ TYPE_UPSERT_PRESETS: dict[str, dict[str, object]] = {
 }
 
 ADMIN_ACTION_CHOICES: tuple[tuple[str, str, str], ...] = (
-    ("create_for_users", "Create For Users", "Create a relationship between two users (optionally auto-approve)."),
+    ("create_for_users", "Create For Users", "Create and approve a relationship between two users."),
     ("approve_for_user", "Approve For User", "Approve a pending relationship request on behalf of a selected user."),
-    ("add_type", "Add Type", "Create or update a relationship type definition."),
-    ("remove_type", "Remove Type", "Delete a relationship type definition by key."),
-    ("list_types", "View Types", "List all relationship type definitions."),
-    ("set_updates_channel", "Set Updates Channel", "Choose where relationship updates are posted."),
-    ("set_dashboard_channel", "Set Dashboard Channel", "Choose where the static dashboard lives."),
-    ("set_announcement_template", "Set Announcement Template", "Customize relationship announcement templates."),
 )
 
 ADMIN_REQUEST_ATTRIBUTE_CHOICES: tuple[tuple[str, str], ...] = (
@@ -109,9 +103,9 @@ ADMIN_REQUEST_ATTRIBUTE_CHOICES: tuple[tuple[str, str], ...] = (
 ADMIN_ACTION_GUIDANCE: dict[str, dict[str, object]] = {
     "create_for_users": {
         "required": ["`user`, `target_user`, `relationship_type`"],
-        "optional": ["`auto_accept` (defaults to true)"],
+        "optional": [],
         "examples": [
-            "/admin_relationship action:create_for_users user:@handler target_user:@pet relationship_type:owns_pet auto_accept:true",
+            "/admin_relationship action:create_for_users user:@handler target_user:@pet relationship_type:owns_pet",
         ],
     },
     "approve_for_user": {
@@ -119,40 +113,6 @@ ADMIN_ACTION_GUIDANCE: dict[str, dict[str, object]] = {
         "optional": [],
         "examples": [
             "/admin_relationship action:approve_for_user request_id:REL-000123 user:@pet",
-        ],
-    },
-    "add_type": {
-        "required": ["`relationship_type`, `type_preset`"],
-        "optional": ["`display_name`, `reverse_type`"],
-        "examples": [
-            "/admin_relationship action:add_type relationship_type:caretaker type_preset:directional_default",
-        ],
-    },
-    "remove_type": {
-        "required": ["`relationship_type`"],
-        "optional": [],
-        "examples": ["/admin_relationship action:remove_type relationship_type:caretaker"],
-    },
-    "list_types": {
-        "required": [],
-        "optional": [],
-        "examples": ["/admin_relationship action:list_types"],
-    },
-    "set_updates_channel": {
-        "required": ["`announcement_channel`"],
-        "optional": [],
-        "examples": ["/admin_relationship action:set_updates_channel announcement_channel:#updates"],
-    },
-    "set_dashboard_channel": {
-        "required": ["`announcement_channel`"],
-        "optional": [],
-        "examples": ["/admin_relationship action:set_dashboard_channel announcement_channel:#dashboard"],
-    },
-    "set_announcement_template": {
-        "required": ["`template_scope`, `template_text`"],
-        "optional": [],
-        "examples": [
-            "/admin_relationship action:set_announcement_template template_scope:pet template_text:[[initiator]] adopted [[target]]!",
         ],
     },
 }
@@ -1177,7 +1137,7 @@ class RelationshipCog(commands.Cog):
         embed.set_footer(
             text=(
                 "Autocomplete: action/relationship_type/reverse_type. "
-                "Quick pickers available for add_type, remove_type, and channel settings."
+                "Use /admin_relationship_type for relationship-type management."
             )
         )
         return embed
@@ -1236,8 +1196,6 @@ class RelationshipCog(commands.Cog):
         return None
 
     def _build_admin_quick_action_view(self, action: str) -> discord.ui.View | None:
-        if action in {"add_type", "remove_type", "set_updates_channel", "set_dashboard_channel"}:
-            return AdminQuickActionView(cog=self, action=action)
         return None
 
     def _relationship_display_name(self, relationship_type: str) -> str:
@@ -2578,35 +2536,12 @@ class RelationshipCog(commands.Cog):
         user="Primary user for create/approve actions",
         target_user="Second user for create_for_users",
         request_id="Relationship request ID for approve_for_user",
-        relationship_type="Type key used by add/remove actions",
-        reverse_type="Reverse type key for add_type (optional)",
-        display_name="Display name for add_type (optional)",
-        auto_accept="Whether create_for_users should immediately approve as the target user",
-        announcement_channel="Channel used by channel-setting actions",
-        template_scope="Template category for set_announcement_template",
-        template_text="Template text for set_announcement_template",
-        type_preset="Preset arguments bundle for add_type",
+        relationship_type="Type key used by create_for_users",
     )
     @app_commands.autocomplete(
         action=_admin_action_autocomplete,
         request_id=_admin_request_id_autocomplete,
         relationship_type=_admin_relationship_type_autocomplete,
-        reverse_type=_admin_relationship_type_autocomplete,
-    )
-    @app_commands.choices(
-        template_scope=[
-            app_commands.Choice(name="pet", value="pet"),
-            app_commands.Choice(name="partner", value="partner"),
-            app_commands.Choice(name="generic", value="generic"),
-            app_commands.Choice(name="ended", value="ended"),
-            app_commands.Choice(name="member_left", value="member_left"),
-        ],
-        type_preset=[
-            app_commands.Choice(name="Directional Default", value="directional_default"),
-            app_commands.Choice(name="Reciprocal Shared", value="reciprocal_shared"),
-            app_commands.Choice(name="Exclusive Pair", value="exclusive_pair"),
-            app_commands.Choice(name="Temporary Directional", value="temporary_directional"),
-        ],
     )
     async def admin_relationship(
         self,
@@ -2616,13 +2551,6 @@ class RelationshipCog(commands.Cog):
         target_user: discord.User | None = None,
         request_id: str | None = None,
         relationship_type: str | None = None,
-        reverse_type: str | None = None,
-        display_name: str | None = None,
-        type_preset: str = "directional_default",
-        auto_accept: bool = True,
-        announcement_channel: discord.TextChannel | None = None,
-        template_scope: str | None = None,
-        template_text: str | None = None,
     ) -> None:
         if not self._is_admin_user(interaction):
             await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
@@ -2662,7 +2590,6 @@ class RelationshipCog(commands.Cog):
                 initiator=user,
                 target=target_user,
                 relationship_type=relationship_type,
-                auto_accept=auto_accept,
             )
             return
         if action == "approve_for_user":
@@ -2672,13 +2599,49 @@ class RelationshipCog(commands.Cog):
                 approver=user,
             )
             return
-        if action == "add_type":
+
+        await interaction.response.send_message("Unsupported admin action selected.", ephemeral=True)
+
+    @app_commands.command(name="admin_relationship_type", description="Admin relationship type management.")
+    @app_commands.describe(
+        action="Type management action",
+        relationship_type="Type key for add/remove actions",
+        reverse_type="Reverse type key for add action (optional)",
+        display_name="Display name for add action (optional)",
+        type_preset="Preset arguments bundle for add action",
+    )
+    @app_commands.autocomplete(
+        relationship_type=_admin_relationship_type_autocomplete,
+        reverse_type=_admin_relationship_type_autocomplete,
+    )
+    @app_commands.choices(
+        action=[
+            app_commands.Choice(name="add", value="add"),
+            app_commands.Choice(name="remove", value="remove"),
+            app_commands.Choice(name="list", value="list"),
+        ],
+        type_preset=[
+            app_commands.Choice(name="Directional Default", value="directional_default"),
+            app_commands.Choice(name="Reciprocal Shared", value="reciprocal_shared"),
+            app_commands.Choice(name="Exclusive Pair", value="exclusive_pair"),
+            app_commands.Choice(name="Temporary Directional", value="temporary_directional"),
+        ],
+    )
+    async def admin_relationship_type(
+        self,
+        interaction: discord.Interaction,
+        action: str,
+        relationship_type: str | None = None,
+        reverse_type: str | None = None,
+        display_name: str | None = None,
+        type_preset: str = "directional_default",
+    ) -> None:
+        if not self._is_admin_user(interaction):
+            await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
+            return
+        if action == "add":
             if not relationship_type:
-                await interaction.response.send_message(
-                    self._build_admin_action_guidance_text("add_type"),
-                    ephemeral=True,
-                    view=AdminQuickActionView(cog=self, action="add_type"),
-                )
+                await interaction.response.send_message("add requires `relationship_type`.", ephemeral=True)
                 return
             await self._admin_relationship_type_upsert(
                 interaction,
@@ -2688,27 +2651,10 @@ class RelationshipCog(commands.Cog):
                 type_preset=type_preset,
             )
             return
-        if action == "remove_type":
+        if action == "remove":
             await self._admin_relationship_type_remove(interaction, relationship_type)
             return
-        if action == "list_types":
-            await self._admin_relationship_type_list(interaction)
-            return
-        if action == "set_updates_channel":
-            await self._admin_updates_channel_set(interaction, announcement_channel)
-            return
-        if action == "set_dashboard_channel":
-            await self._admin_dashboard_channel_set(interaction, announcement_channel)
-            return
-        if action == "set_announcement_template":
-            await self._admin_announcement_template_set(
-                interaction,
-                template_scope=template_scope,
-                template_text=template_text,
-            )
-            return
-
-        await interaction.response.send_message("Unsupported admin action selected.", ephemeral=True)
+        await self._admin_relationship_type_list(interaction)
 
     async def _admin_relationship_create_for_users(
         self,
@@ -2717,7 +2663,6 @@ class RelationshipCog(commands.Cog):
         initiator: discord.User | None,
         target: discord.User | None,
         relationship_type: str | None,
-        auto_accept: bool,
     ) -> None:
         if initiator is None or target is None or relationship_type is None:
             await interaction.response.send_message(
@@ -2742,18 +2687,9 @@ class RelationshipCog(commands.Cog):
                 ephemeral=True,
             )
             return
-        if not auto_accept:
-            await interaction.response.send_message(
-                (
-                    f"Created pending relationship request `{create_decision.request_id}` for "
-                    f"<@{initiator.id}> and <@{target.id}>."
-                ),
-                ephemeral=True,
-            )
-            return
         if create_decision.request_id is None:
             await interaction.response.send_message(
-                "Relationship request was created but request_id is missing; cannot auto-approve.",
+                "Relationship request was created but request_id is missing; cannot approve.",
                 ephemeral=True,
             )
             return
