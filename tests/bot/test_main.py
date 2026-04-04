@@ -214,6 +214,59 @@ def test_close_reports_shutdown_complete_when_status_channel_present(
     close_mock.assert_awaited_once()
 
 
+
+
+def test_close_deregisters_commands_when_restart_requested(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    restart_service = SimpleNamespace(restart_requested=True)
+    status_service = SimpleNamespace(report_shutdown_complete=AsyncMock())
+    bot = main.AdoptionBot(
+        restart_service=restart_service,
+        status_service=status_service,
+        status_channel_id=None,
+        command_guild_id=42,
+        shutdown_grace_seconds=15,
+        relationship_service=_relationship_service_for_test(tmp_path),
+        relationship_requests_channel_id=None,
+    )
+    bot.tree.clear_commands = Mock()
+    bot.tree.sync = AsyncMock()
+    close_mock = AsyncMock()
+    monkeypatch.setattr(commands.Bot, "close", close_mock)
+
+    asyncio.run(bot.close())
+
+    bot.tree.clear_commands.assert_called_once()
+    bot.tree.sync.assert_awaited_once()
+    assert bot._commands_synced is False
+
+
+def test_close_skips_deregister_without_restart_request(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    restart_service = SimpleNamespace(restart_requested=False)
+    status_service = SimpleNamespace(report_shutdown_complete=AsyncMock())
+    bot = main.AdoptionBot(
+        restart_service=restart_service,
+        status_service=status_service,
+        status_channel_id=None,
+        command_guild_id=42,
+        shutdown_grace_seconds=15,
+        relationship_service=_relationship_service_for_test(tmp_path),
+        relationship_requests_channel_id=None,
+    )
+    bot.tree.clear_commands = Mock()
+    bot.tree.sync = AsyncMock()
+    close_mock = AsyncMock()
+    monkeypatch.setattr(commands.Bot, "close", close_mock)
+
+    asyncio.run(bot.close())
+
+    bot.tree.clear_commands.assert_not_called()
+    bot.tree.sync.assert_not_called()
 def test_on_ready_skips_when_status_channel_missing(tmp_path: Path) -> None:
     status_service = SimpleNamespace(report_online=AsyncMock())
     bot = main.AdoptionBot(

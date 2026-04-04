@@ -59,6 +59,17 @@ class AdoptionBot(commands.Bot):
         self._shutdown_status_reported = False
         self.tree.on_error = self.on_app_command_error
 
+    async def _deregister_commands_for_restart(self) -> None:
+        command_guild = self._command_scope_guild()
+        if command_guild is None:
+            logger.warning("Skipping command deregistration during restart; command guild is not configured.")
+            return
+
+        self.tree.clear_commands(guild=command_guild)
+        await self.tree.sync(guild=command_guild)
+        self._commands_synced = False
+        logger.info("Deregistered slash commands for restart in guild_id=%s", self.command_guild_id)
+
     def _command_scope_guild(self) -> discord.Object | None:
         if self.command_guild_id is None:
             return None
@@ -123,6 +134,12 @@ class AdoptionBot(commands.Bot):
         await interaction.response.send_message(message, ephemeral=True)
 
     async def close(self) -> None:
+        if self.restart_service.restart_requested:
+            try:
+                await self._deregister_commands_for_restart()
+            except Exception:
+                logger.warning("Failed to deregister slash commands during restart.", exc_info=True)
+
         if not self._shutdown_status_reported and self.status_channel_id is not None:
             channel = self.get_channel(self.status_channel_id)
             if channel is not None:
