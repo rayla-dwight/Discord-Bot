@@ -2111,6 +2111,32 @@ class RelationshipCog(commands.Cog):
         )
         return decision.allowed
 
+    async def _send_admin_embed_response(
+        self,
+        interaction: discord.Interaction,
+        *,
+        title: str,
+        description: str,
+        action: str,
+        reason_code: str,
+        style: str = "info",
+        next_step: str | None = None,
+        view: discord.ui.View | None = None,
+    ) -> None:
+        await interaction.response.send_message(
+            embed=build_admin_embed(
+                title=title,
+                description=description,
+                style=style,
+                action=action,
+                reason_code=reason_code,
+                audit_id=generate_admin_audit_id(prefix="RELADM"),
+                next_step=next_step,
+            ),
+            ephemeral=True,
+            view=view,
+        )
+
     async def _admin_debug_relationship(
         self, interaction: discord.Interaction, user: discord.User | None, request_id: str | None
     ) -> None:
@@ -2119,7 +2145,15 @@ class RelationshipCog(commands.Cog):
             request_id=request_id,
         )
         if not rows:
-            await interaction.response.send_message("No relationship rows found.", ephemeral=True)
+            await self._send_admin_embed_response(
+                interaction,
+                title="No Relationship Rows",
+                description="No relationship rows were found for that query.",
+                action="admin.relationship.request-view",
+                reason_code="NO_RELATIONSHIP_ROWS",
+                style="info",
+                next_step="Try a different user or provide a specific request ID.",
+            )
             return
 
         rows_by_recent = sorted(rows, key=lambda row: row.created_at, reverse=True)
@@ -2159,7 +2193,14 @@ class RelationshipCog(commands.Cog):
         metadata_json: str | None = None,
     ) -> None:
         if not self._is_admin_user(interaction):
-            await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
+            await self._send_admin_embed_response(
+                interaction,
+                title="Not Authorized",
+                description="You are not authorized to use this command.",
+                action="admin.relationship.request-update",
+                reason_code="NOT_AUTHORIZED",
+                style="error",
+            )
             return
 
         resolved_relationship_id = relationship_id
@@ -2169,30 +2210,50 @@ class RelationshipCog(commands.Cog):
                 target_id=target.id,
             )
             if pair_decision.reason_code == "PENDING_REQUEST_NOT_FOUND":
-                await interaction.response.send_message(
-                    "No pending relationship request was found for that initiator/target pair.",
-                    ephemeral=True,
+                await self._send_admin_embed_response(
+                    interaction,
+                    title="Request Not Found",
+                    description="No pending relationship request was found for that initiator/target pair.",
+                    action="admin.relationship.request-update",
+                    reason_code="PENDING_REQUEST_NOT_FOUND",
+                    style="error",
+                    next_step="Provide a request ID directly or verify the initiator and target pair.",
                 )
                 return
             if pair_decision.reason_code == "MULTIPLE_PENDING_REQUESTS":
-                await interaction.response.send_message(
-                    "Multiple pending relationship requests were found for that initiator/target pair. "
-                    "Please provide relationship_id.",
-                    ephemeral=True,
+                await self._send_admin_embed_response(
+                    interaction,
+                    title="Multiple Requests Found",
+                    description=(
+                        "Multiple pending relationship requests were found for that initiator/target pair. "
+                        "Please provide `relationship_id`."
+                    ),
+                    action="admin.relationship.request-update",
+                    reason_code="MULTIPLE_PENDING_REQUESTS",
+                    style="error",
+                    next_step="Re-run the command with a specific request ID.",
                 )
                 return
             if pair_decision.request_id is None:
-                await interaction.response.send_message(
-                    "Could not resolve a relationship ID for that initiator/target pair.",
-                    ephemeral=True,
+                await self._send_admin_embed_response(
+                    interaction,
+                    title="Request Resolution Failed",
+                    description="Could not resolve a relationship ID for that initiator/target pair.",
+                    action="admin.relationship.request-update",
+                    reason_code="REQUEST_ID_RESOLUTION_FAILED",
+                    style="error",
                 )
                 return
             resolved_relationship_id = pair_decision.request_id
 
         if resolved_relationship_id is None:
-            await interaction.response.send_message(
-                "Provide relationship_id, or provide both initiator and target to select by user.",
-                ephemeral=True,
+            await self._send_admin_embed_response(
+                interaction,
+                title="Missing Request Selection",
+                description="Provide `relationship_id`, or provide both `initiator` and `target` to select by user.",
+                action="admin.relationship.request-update",
+                reason_code="MISSING_REQUEST_SELECTION",
+                style="error",
             )
             return
 
@@ -2201,10 +2262,24 @@ class RelationshipCog(commands.Cog):
             try:
                 parsed = json.loads(metadata_json)
             except json.JSONDecodeError:
-                await interaction.response.send_message("metadata_json must be valid JSON.", ephemeral=True)
+                await self._send_admin_embed_response(
+                    interaction,
+                    title="Invalid Metadata JSON",
+                    description="`metadata_json` must be valid JSON.",
+                    action="admin.relationship.request-update",
+                    reason_code="INVALID_METADATA_JSON",
+                    style="error",
+                )
                 return
             if not isinstance(parsed, dict):
-                await interaction.response.send_message("metadata_json must decode to a JSON object.", ephemeral=True)
+                await self._send_admin_embed_response(
+                    interaction,
+                    title="Invalid Metadata JSON",
+                    description="`metadata_json` must decode to a JSON object.",
+                    action="admin.relationship.request-update",
+                    reason_code="METADATA_JSON_NOT_OBJECT",
+                    style="error",
+                )
                 return
             metadata = parsed
 
@@ -2224,9 +2299,13 @@ class RelationshipCog(commands.Cog):
             confirmed_at=confirmed_at,
             metadata=metadata,
         )
-        await interaction.response.send_message(
-            f"{decision.reason} (code: {decision.reason_code})",
-            ephemeral=True,
+        await self._send_admin_embed_response(
+            interaction,
+            title="Relationship Request Updated" if decision.reason_code == "REQUEST_UPDATED" else "Request Update Result",
+            description=decision.reason,
+            action="admin.relationship.request-update",
+            reason_code=decision.reason_code,
+            style="success" if getattr(decision, "allowed", True) else "error",
         )
 
     async def _admin_relationship_update_attribute(
@@ -2238,21 +2317,46 @@ class RelationshipCog(commands.Cog):
         attribute_value: str | None,
     ) -> None:
         if request_id is None:
-            await interaction.response.send_message("update_request requires `request_id`.", ephemeral=True)
+            await self._send_admin_embed_response(
+                interaction,
+                title="Missing Required Input",
+                description="`update_request` requires `request_id`.",
+                action="admin.relationship.request-update",
+                reason_code="MISSING_REQUEST_ID",
+                style="error",
+            )
             return
         if user is None:
-            await interaction.response.send_message("update_request requires `user`.", ephemeral=True)
+            await self._send_admin_embed_response(
+                interaction,
+                title="Missing Required Input",
+                description="`update_request` requires `user`.",
+                action="admin.relationship.request-update",
+                reason_code="MISSING_USER",
+                style="error",
+            )
             return
         valid_attributes = {value for value, _label in ADMIN_REQUEST_ATTRIBUTE_CHOICES}
         if attribute not in valid_attributes:
-            await interaction.response.send_message("update_request requires a valid `attribute`.", ephemeral=True)
+            await self._send_admin_embed_response(
+                interaction,
+                title="Invalid Attribute",
+                description="`update_request` requires a valid `attribute`.",
+                action="admin.relationship.request-update",
+                reason_code="INVALID_ATTRIBUTE",
+                style="error",
+            )
             return
 
         if attribute == "status":
             if attribute_value not in {"pending", "accepted", "rejected"}:
-                await interaction.response.send_message(
-                    "For `status`, choose `pending`, `accepted`, or `rejected`.",
-                    ephemeral=True,
+                await self._send_admin_embed_response(
+                    interaction,
+                    title="Invalid Status Value",
+                    description="For `status`, choose `pending`, `accepted`, or `rejected`.",
+                    action="admin.relationship.request-update",
+                    reason_code="INVALID_STATUS_VALUE",
+                    style="error",
                 )
                 return
             await self._admin_relationship_edit(
@@ -2264,9 +2368,13 @@ class RelationshipCog(commands.Cog):
 
         if attribute == "confirmed_at":
             if attribute_value not in {"keep", "set_now", "clear"}:
-                await interaction.response.send_message(
-                    "For `confirmed_at`, choose `keep`, `set_now`, or `clear`.",
-                    ephemeral=True,
+                await self._send_admin_embed_response(
+                    interaction,
+                    title="Invalid Confirmation Value",
+                    description="For `confirmed_at`, choose `keep`, `set_now`, or `clear`.",
+                    action="admin.relationship.request-update",
+                    reason_code="INVALID_CONFIRMED_AT_VALUE",
+                    style="error",
                 )
                 return
             await self._admin_relationship_edit(
@@ -2276,7 +2384,14 @@ class RelationshipCog(commands.Cog):
             )
             return
 
-        await interaction.response.send_message("Unsupported attribute selected.", ephemeral=True)
+        await self._send_admin_embed_response(
+            interaction,
+            title="Unsupported Attribute",
+            description="Unsupported attribute selected.",
+            action="admin.relationship.request-update",
+            reason_code="UNSUPPORTED_ATTRIBUTE",
+            style="error",
+        )
 
     async def _admin_relationship_reset_user(
         self,
@@ -2286,22 +2401,38 @@ class RelationshipCog(commands.Cog):
         confirmed: bool = False,
     ) -> None:
         if user is None:
-            await interaction.response.send_message("Reset requires `user`.", ephemeral=True)
+            await self._send_admin_embed_response(
+                interaction,
+                title="Missing Required Input",
+                description="Reset requires `user`.",
+                action="admin.relationship.user-clear-history",
+                reason_code="MISSING_USER",
+                style="error",
+            )
             return
         if not confirmed:
-            await interaction.response.send_message(
-                (
-                    f"⚠️ You are about to clear all relationship history for <@{user.id}>.\n"
-                    "This cannot be undone. Confirm below."
+            await self._send_admin_embed_response(
+                interaction,
+                title="Confirm History Reset",
+                description=(
+                    f"You are about to clear all relationship history for <@{user.id}>.\n"
+                    "This cannot be undone."
                 ),
-                ephemeral=True,
+                action="admin.relationship.user-clear-history",
+                reason_code="CONFIRMATION_REQUIRED",
+                style="warning",
+                next_step="Use the confirmation buttons below to continue or cancel.",
                 view=AdminConfirmResetUserView(cog=self, user=user),
             )
             return
         decision = self.relationship_service.admin_reset_relationship_history_for_user(user_id=user.id)
-        await interaction.response.send_message(
-            f"{decision.reason} (code: {decision.reason_code})",
-            ephemeral=True,
+        await self._send_admin_embed_response(
+            interaction,
+            title="Relationship History Reset" if decision.reason_code == "HISTORY_RESET" else "History Reset Result",
+            description=decision.reason,
+            action="admin.relationship.user-clear-history",
+            reason_code=decision.reason_code,
+            style="success" if getattr(decision, "allowed", True) else "error",
         )
 
     async def _admin_relationship_type_upsert(
@@ -2313,16 +2444,24 @@ class RelationshipCog(commands.Cog):
         type_preset: str = "directional_default",
     ) -> None:
         if not relationship_type:
-            await interaction.response.send_message(
-                "type_upsert requires `relationship_type`.",
-                ephemeral=True,
+            await self._send_admin_embed_response(
+                interaction,
+                title="Missing Required Input",
+                description="`type_upsert` requires `relationship_type`.",
+                action="admin.relationship-type.add",
+                reason_code="MISSING_RELATIONSHIP_TYPE",
+                style="error",
             )
             return
         preset = TYPE_UPSERT_PRESETS.get(type_preset)
         if preset is None:
-            await interaction.response.send_message(
-                "type_upsert requires a valid `type_preset`.",
-                ephemeral=True,
+            await self._send_admin_embed_response(
+                interaction,
+                title="Invalid Type Preset",
+                description="`type_upsert` requires a valid `type_preset`.",
+                action="admin.relationship-type.add",
+                reason_code="INVALID_TYPE_PRESET",
+                style="error",
             )
             return
 
@@ -2348,9 +2487,13 @@ class RelationshipCog(commands.Cog):
                 "type_preset": type_preset,
             },
         )
-        await interaction.response.send_message(
-            f"{decision.reason} (code: {decision.reason_code})",
-            ephemeral=True,
+        await self._send_admin_embed_response(
+            interaction,
+            title="Relationship Type Saved" if decision.reason_code == "RELATIONSHIP_TYPE_SAVED" else "Relationship Type Result",
+            description=decision.reason,
+            action="admin.relationship-type.add",
+            reason_code=decision.reason_code,
+            style="success" if getattr(decision, "allowed", True) else "error",
         )
 
     async def _admin_relationship_type_remove(
@@ -2361,31 +2504,54 @@ class RelationshipCog(commands.Cog):
         confirmed: bool = False,
     ) -> None:
         if not relationship_type:
-            await interaction.response.send_message("remove_type requires `relationship_type`.", ephemeral=True)
+            await self._send_admin_embed_response(
+                interaction,
+                title="Missing Required Input",
+                description="`remove_type` requires `relationship_type`.",
+                action="admin.relationship-type.remove",
+                reason_code="MISSING_RELATIONSHIP_TYPE",
+                style="error",
+            )
             return
         if not confirmed:
             cleaned = relationship_type.strip()
-            await interaction.response.send_message(
-                (
-                    f"⚠️ You are about to remove relationship type `{cleaned}`.\n"
-                    "Existing data using this type may be impacted. Confirm below."
+            await self._send_admin_embed_response(
+                interaction,
+                title="Confirm Relationship Type Removal",
+                description=(
+                    f"You are about to remove relationship type `{cleaned}`.\n"
+                    "Existing data using this type may be impacted."
                 ),
-                ephemeral=True,
+                action="admin.relationship-type.remove",
+                reason_code="CONFIRMATION_REQUIRED",
+                style="warning",
+                next_step="Use the confirmation buttons below to continue or cancel.",
                 view=AdminConfirmRemoveTypeView(cog=self, relationship_type=cleaned),
             )
             return
         decision = self.relationship_service.admin_remove_relationship_type(
             relationship_type=relationship_type.strip(),
         )
-        await interaction.response.send_message(
-            f"{decision.reason} (code: {decision.reason_code})",
-            ephemeral=True,
+        await self._send_admin_embed_response(
+            interaction,
+            title="Relationship Type Removed" if decision.reason_code == "RELATIONSHIP_TYPE_REMOVED" else "Relationship Type Result",
+            description=decision.reason,
+            action="admin.relationship-type.remove",
+            reason_code=decision.reason_code,
+            style="success" if getattr(decision, "allowed", True) else "error",
         )
 
     async def _admin_relationship_type_list(self, interaction: discord.Interaction) -> None:
         definitions = self.relationship_service.list_relationship_types()
         if not definitions:
-            await interaction.response.send_message("No relationship types configured.", ephemeral=True)
+            await self._send_admin_embed_response(
+                interaction,
+                title="No Relationship Types",
+                description="No relationship types are configured.",
+                action="admin.relationship-type.list",
+                reason_code="NO_RELATIONSHIP_TYPES",
+                style="info",
+            )
             return
 
         lines = ["### Relationship types"]
@@ -2706,9 +2872,13 @@ class RelationshipCog(commands.Cog):
         relationship_type: str | None,
     ) -> None:
         if initiator is None or target is None or relationship_type is None:
-            await interaction.response.send_message(
-                "create_for_users requires `user`, `target_user`, and `relationship_type`.",
-                ephemeral=True,
+            await self._send_admin_embed_response(
+                interaction,
+                title="Missing Required Input",
+                description="`create_for_users` requires `user`, `target_user`, and `relationship_type`.",
+                action="admin.relationship.create",
+                reason_code="MISSING_CREATE_INPUT",
+                style="error",
             )
             return
         create_decision = self.relationship_service.create_request(
@@ -2723,27 +2893,39 @@ class RelationshipCog(commands.Cog):
             },
         )
         if not create_decision.allowed:
-            await interaction.response.send_message(
-                f"{create_decision.reason} (code: {create_decision.reason_code})",
-                ephemeral=True,
+            await self._send_admin_embed_response(
+                interaction,
+                title="Relationship Create Failed",
+                description=create_decision.reason,
+                action="admin.relationship.create",
+                reason_code=create_decision.reason_code,
+                style="error",
             )
             return
         if create_decision.request_id is None:
-            await interaction.response.send_message(
-                "Relationship request was created but request_id is missing; cannot approve.",
-                ephemeral=True,
+            await self._send_admin_embed_response(
+                interaction,
+                title="Request ID Missing",
+                description="Relationship request was created but request_id is missing; cannot approve.",
+                action="admin.relationship.create",
+                reason_code="REQUEST_ID_MISSING",
+                style="error",
             )
             return
         accept_decision = self.relationship_service.accept_request(
             request_id=create_decision.request_id,
             confirmer_id=target.id,
         )
-        await interaction.response.send_message(
-            (
+        await self._send_admin_embed_response(
+            interaction,
+            title="Relationship Created",
+            description=(
                 f"Created request `{create_decision.request_id}`. "
-                f"Auto-approve result: {accept_decision.reason} (code: {accept_decision.reason_code})"
+                f"Auto-approve result: {accept_decision.reason}"
             ),
-            ephemeral=True,
+            action="admin.relationship.create",
+            reason_code=accept_decision.reason_code,
+            style="success" if getattr(accept_decision, "allowed", True) else "error",
         )
 
     async def _admin_relationship_approve_for_user(
@@ -2754,15 +2936,33 @@ class RelationshipCog(commands.Cog):
         approver: discord.User | None,
     ) -> None:
         if request_id is None:
-            await interaction.response.send_message("approve_for_user requires `request_id`.", ephemeral=True)
+            await self._send_admin_embed_response(
+                interaction,
+                title="Missing Required Input",
+                description="`approve_for_user` requires `request_id`.",
+                action="admin.relationship.approve",
+                reason_code="MISSING_REQUEST_ID",
+                style="error",
+            )
             return
         if approver is None:
-            await interaction.response.send_message("approve_for_user requires `user`.", ephemeral=True)
+            await self._send_admin_embed_response(
+                interaction,
+                title="Missing Required Input",
+                description="`approve_for_user` requires `user`.",
+                action="admin.relationship.approve",
+                reason_code="MISSING_USER",
+                style="error",
+            )
             return
         decision = self.relationship_service.accept_request(request_id=request_id, confirmer_id=approver.id)
-        await interaction.response.send_message(
-            f"{decision.reason} (code: {decision.reason_code})",
-            ephemeral=True,
+        await self._send_admin_embed_response(
+            interaction,
+            title="Relationship Request Approved" if decision.reason_code == "REQUEST_FINALIZED" else "Approval Result",
+            description=decision.reason,
+            action="admin.relationship.approve",
+            reason_code=decision.reason_code,
+            style="success" if getattr(decision, "allowed", True) else "error",
         )
 
     @app_commands.command(name="admin_relationship_request", description="Admin request workflow (view/update).")
@@ -2875,3 +3075,5 @@ async def setup(bot: commands.Bot) -> None:
     if command_guild_id is None:
         raise ValueError("command_guild_id is required for RelationshipCog setup.")
     await bot.add_cog(RelationshipCog(bot, service, restart_service), guild=discord.Object(id=command_guild_id))
+
+

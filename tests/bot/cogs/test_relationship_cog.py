@@ -442,7 +442,9 @@ def test_admin_relationship_edit_rejects_invalid_metadata_json() -> None:
     interaction = DummyInteraction(guild=object(), user=user)
 
     asyncio.run(cog._admin_relationship_edit(interaction, relationship_id="REL-000001", metadata_json="{not-json}"))
-    assert "valid JSON" in interaction.response.send_message.await_args.args[0]
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert "valid JSON" in embed.description
+    assert "Reason Code: INVALID_METADATA_JSON" in embed.footer.text
 
 
 def test_admin_relationship_edit_calls_service() -> None:
@@ -468,7 +470,9 @@ def test_admin_relationship_edit_calls_service() -> None:
             metadata_json='{"note":"ok"}',
         )
     )
-    assert "REQUEST_UPDATED" in interaction.response.send_message.await_args.args[0]
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert embed.title == "Relationship Request Updated"
+    assert "Reason Code: REQUEST_UPDATED" in embed.footer.text
 
 
 def test_admin_relationship_edit_can_resolve_relationship_by_users() -> None:
@@ -495,7 +499,9 @@ def test_admin_relationship_edit_can_resolve_relationship_by_users() -> None:
             confirmed_at_mode="keep",
         )
     )
-    assert "REQUEST_UPDATED" in interaction.response.send_message.await_args.args[0]
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert embed.title == "Relationship Request Updated"
+    assert "Reason Code: REQUEST_UPDATED" in embed.footer.text
 
 
 def test_admin_relationship_reset_user_denied_when_not_admin() -> None:
@@ -526,8 +532,38 @@ def test_admin_relationship_reset_user_calls_service() -> None:
 
     target_user = SimpleNamespace(id=2, display_name="User2")
     asyncio.run(cog.admin_relationship_user.callback(cog, interaction, action="clear_history", user=target_user))
-    assert "about to clear all relationship history" in interaction.response.send_message.await_args.args[0]
+    prompt_embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert prompt_embed.title == "Confirm History Reset"
+    assert "about to clear all relationship history" in prompt_embed.description
+    assert "Reason Code: CONFIRMATION_REQUIRED" in prompt_embed.footer.text
+    assert interaction.response.send_message.await_args.kwargs["view"] is not None
 
     confirmed_interaction = DummyInteraction(guild=object(), user=user)
     asyncio.run(cog._admin_relationship_reset_user(confirmed_interaction, target_user, confirmed=True))
-    assert "HISTORY_RESET" in confirmed_interaction.response.send_message.await_args.args[0]
+    embed = confirmed_interaction.response.send_message.await_args.kwargs["embed"]
+    assert "Reason Code: HISTORY_RESET" in embed.footer.text
+    assert embed.title == "Relationship History Reset"
+
+
+def test_admin_relationship_type_remove_prompts_with_embed() -> None:
+    service = SimpleNamespace(
+        list_relationship_types=lambda: [],
+        admin_remove_relationship_type=lambda **_kwargs: SimpleNamespace(
+            reason="Relationship type removed.",
+            reason_code="RELATIONSHIP_TYPE_REMOVED",
+        ),
+        update_user_display_name=lambda **_kwargs: None,
+    )
+    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+    interaction = DummyInteraction(
+        guild=object(),
+        user=SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser"),
+    )
+
+    asyncio.run(cog._admin_relationship_type_remove(interaction, relationship_type="owns_pet"))
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert embed.title == "Confirm Relationship Type Removal"
+    assert "remove relationship type" in embed.description
+    assert "Reason Code: CONFIRMATION_REQUIRED" in embed.footer.text
+    assert interaction.response.send_message.await_args.kwargs["view"] is not None

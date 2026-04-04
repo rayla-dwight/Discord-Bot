@@ -41,13 +41,16 @@ Current implementation spans:
 - The bot now uses a unified `/admin ...` command tree as the active admin surface.
 - Legacy admin command names are no longer registered at runtime.
 - Entry-point permission-denied and top-level validation responses are more consistent than before.
+- Downstream relationship-admin result and confirmation responses are largely normalized to the shared embed/audit format.
+- `/admin relationship guide` now includes guided user, relationship-type, and request-ID-specific flows for common moderator actions.
 
 ### What is still incomplete
 
-- Many downstream admin success/error responses still come from older helper methods and return plain text.
-- Guided flows are still thin; most admin work still relies on raw slash parameters.
+- Some downstream admin success/error responses may still come from older helper methods and should be audited to ensure they all use the shared contract.
+- Guided flows are improving, but some admin work still relies on raw slash parameters instead of fully guided previews.
 - Destructive actions are not consistently using preflight previews plus explicit confirmation.
 - Config UX is still env-var-first instead of moderator-task-first.
+- Legacy admin implementation code still exists behind the new runtime surface and needs explicit cleanup once replacements are complete.
 
 ---
 
@@ -113,37 +116,48 @@ Current implementation spans:
   - `/admin relationship-type add|remove|list`
 - [x] Retire legacy admin command names from runtime registration.
 - [ ] Add command-level cooldowns where spam could be disruptive (especially restart/config).
+- [ ] Remove obsolete legacy admin command decorators and dead compatibility scaffolding once the replacement flows are complete.
 
 ## Phase 2 - Interaction model and guided flows
 
 - [ ] Implement real guided views for admin workflows in the new `/admin ...` surface.
+- [x] Add guided selectors for common relationship admin tasks:
+  - user-based view/clear flows
+  - relationship-type removal flow
+  - latest-request approve/update flows
+  - request-ID-specific view/update/approve flows
 - [ ] Decide whether to complete or remove the older `_build_admin_quick_action_view` path.
 - [ ] Build reusable component toolkit:
   - user picker select
   - relationship type select
-  - request ID picker (scoped by user)
+  - request ID picker
   - confirmation view with `Confirm` / `Cancel`
 - [ ] Add preflight validation screens before write actions:
   - show parsed inputs
   - show expected side effects
   - show fallback/cancel path
 - [ ] Make all destructive actions require explicit confirmation.
+- [ ] Add a moderator-facing in-app help surface for the `/admin ...` tree:
+  - `/admin help`, or
+  - equivalent embedded help/empty-state guidance built into the command flows
 
 ## Phase 3 - Response quality and consistency
 
 - [x] Add shared admin response helpers.
-- [ ] Standardize downstream admin helper responses to embeds with the shared helper.
+- [x] Standardize the main downstream relationship-admin helper responses to embeds with the shared helper.
 - [ ] Ensure every admin response includes:
   - action key
   - reason code
   - audit token
 - [ ] Add next suggested command hints in error states.
 - [ ] Add empty-state UX for view commands.
+- [ ] Define which destructive actions should emit staff-visible audit log messages and what fields those messages include.
 
 ## Phase 4 - Autocomplete, defaults, and smart parameter handling
 
 - [ ] Add autocomplete for every string parameter that maps to known enums or IDs.
 - [ ] Ensure request-id autocomplete can scope by selected user and recent context.
+- [ ] Add abuse/performance guardrails for autocomplete-heavy admin flows where request or user history can grow large.
 - [ ] Add safer defaults:
   - hide advanced options unless needed
   - infer sensible defaults only when unambiguous
@@ -173,6 +187,7 @@ Current implementation spans:
 - [ ] Add metrics hooks (command usage, failures by reason code, aborts at confirmation).
 - [ ] Add optional dual-control mode for high-risk commands.
 - [ ] Add cooldowns and throttling for `/admin restart` and `/admin config set`.
+- [ ] Define an operational audit trail destination and retention expectation for moderator-facing admin events.
 
 ## Phase 7 - Accessibility and clarity polish
 
@@ -186,6 +201,26 @@ Current implementation spans:
 - [ ] Update `README.md` to document the new `/admin ...` command tree.
 - [ ] Add operator migration notes for moderators.
 - [ ] Add release notes / changelog entry for the admin command migration.
+- [ ] Add a permissions matrix for `/admin ...` subcommands to the project docs.
+- [ ] Add a short rollback plan in case moderator adoption of the new `/admin ...` UX causes operational friction.
+
+## Phase 9 - Testing and codebase cleanup
+
+- [ ] Add focused tests for every `/admin ...` subcommand entrypoint:
+  - allow/deny behavior
+  - validation behavior
+  - destructive confirmation behavior
+  - autocomplete behavior
+- [ ] Add registration tests proving legacy admin commands are no longer synced.
+- [ ] Add integration coverage for the new admin command tree in bot startup/setup.
+- [ ] Define final ownership boundaries between:
+  - `bot/cogs/admin_cog.py`
+  - `bot/cogs/admin_setup_cog.py`
+  - `bot/cogs/relationship_cog.py`
+  - shared utilities/services
+- [ ] Remove or move leftover admin-only logic from `relationship_cog.py` once the new `/admin ...` handlers own the UX fully.
+- [ ] Remove or repurpose `admin_setup_cog.py` after the replacement config UX is complete.
+- [ ] Add a short non-goals section so the overhaul does not expand into unrelated moderation-platform work.
 
 ---
 
@@ -197,6 +232,7 @@ Current implementation spans:
 - [ ] Refactor existing admin handlers in `bot/cogs/relationship_cog.py` into smaller service-bound handlers or move them into `admin_cog.py`.
 - [ ] Refactor `bot/cogs/admin_setup_cog.py` into moderator-facing config workflows instead of env-var-first flows.
 - [ ] Add shared confirmation/preflight components for destructive admin actions.
+- [ ] Add tests specifically for `bot/cogs/admin_cog.py` coverage beyond the current basic entrypoint checks.
 
 ---
 
@@ -215,7 +251,8 @@ Current implementation spans:
 These are the highest-value next steps from the current state:
 
 - [ ] Normalize downstream relationship-admin responses in `bot/cogs/relationship_cog.py` to the shared admin embed/audit format.
-- [ ] Add guided selectors and confirmation views to `/admin relationship ...` flows instead of relying only on raw slash parameters.
+- [ ] Finish auditing the remaining admin helper responses for shared embed/audit coverage.
+- [ ] Expand guided selectors and confirmation views across the remaining `/admin relationship ...` workflows that still rely on raw slash parameters.
 - [ ] Add preflight preview + mandatory confirmation for destructive actions:
   - `/admin relationship user-clear-history`
   - `/admin relationship-type remove`
@@ -223,6 +260,7 @@ These are the highest-value next steps from the current state:
 - [ ] Refactor `/admin config ...` away from env-var naming toward moderator-facing categories.
 - [ ] Add cooldowns and/or throttling for `/admin restart` and `/admin config set`.
 - [ ] Update `README.md` with the new `/admin ...` command tree.
+- [ ] Plan the final cleanup pass that removes old admin-only logic from `relationship_cog.py` and replaces `admin_setup_cog.py`.
 
 ---
 
@@ -232,9 +270,10 @@ Use this as the immediate engineering queue so the plan turns into code quickly.
 
 - [x] PR-1: Add shared admin response helpers (embed factory + error/success schemas + audit ID generator).
 - [x] PR-2: Introduce `/admin` command group as the active admin surface and retire legacy admin command registration.
-- [ ] PR-3: Normalize downstream relationship-admin responses to the shared admin embed/audit format.
-- [ ] PR-4: Implement guided component views for `/admin relationship ...` actions and retire the old no-op quick-action path.
+- [x] PR-3: Normalize the main downstream relationship-admin responses and destructive confirmations to the shared admin embed/audit format.
+- [ ] PR-4: Implement guided component views for `/admin relationship ...` actions, including request-ID-specific flows, and retire the old no-op quick-action path.
 - [ ] PR-5: Add mandatory confirmation view + preflight preview for destructive operations.
 - [ ] PR-6: Refactor config admin UX into moderator-facing categories and add validate-only mode.
 - [ ] PR-7: Add telemetry hooks, throttles, and structured moderation log events for admin actions.
 - [ ] PR-8: Ship updated operator docs for the new `/admin ...` command tree.
+- [ ] PR-9: Remove leftover legacy admin-only code paths and finalize ownership boundaries across admin cogs/services.

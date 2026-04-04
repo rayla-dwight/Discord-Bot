@@ -75,3 +75,328 @@ def test_admin_relationship_create_delegates_to_relationship_cog(monkeypatch) ->
     )
 
     relationship_cog._admin_relationship_create_for_users.assert_awaited_once()
+
+
+def test_admin_relationship_create_returns_embedded_result(monkeypatch) -> None:
+    async def fake_create(interaction, *, initiator, target, relationship_type):
+        await interaction.response.send_message(
+            embed=SimpleNamespace(
+                title="Relationship Created",
+                description="Created request `REL-1`. Auto-approve result: Relationship accepted.",
+                footer=SimpleNamespace(text="Reason Code: REQUEST_FINALIZED | Action: admin.relationship.create | Audit ID: RELADM-12345678"),
+            ),
+            ephemeral=True,
+        )
+
+    relationship_cog = SimpleNamespace(
+        _admin_relationship_create_for_users=fake_create,
+        relationship_service=SimpleNamespace(update_user_display_name=lambda **_kwargs: None),
+    )
+    bot = SimpleNamespace(get_cog=lambda name: relationship_cog if name == "RelationshipCog" else None)
+    cog = AdminCog(bot=bot, restart_service=SimpleNamespace())
+    monkeypatch.setattr(cog, "_is_admin_user", lambda _i: True)
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
+
+    asyncio.run(
+        cog.relationship_create.callback(
+            cog,
+            interaction,
+            user=SimpleNamespace(id=2, display_name="User2"),
+            target_user=SimpleNamespace(id=3, display_name="User3"),
+            relationship_type="owns_pet",
+        )
+    )
+
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert embed.title == "Relationship Created"
+    assert "REQUEST_FINALIZED" in embed.footer.text
+
+
+def test_admin_relationship_approve_returns_embedded_result(monkeypatch) -> None:
+    async def fake_approve(interaction, *, request_id, approver):
+        await interaction.response.send_message(
+            embed=SimpleNamespace(
+                title="Relationship Request Approved",
+                description="Relationship accepted.",
+                footer=SimpleNamespace(text="Reason Code: REQUEST_FINALIZED | Action: admin.relationship.approve | Audit ID: RELADM-12345678"),
+            ),
+            ephemeral=True,
+        )
+
+    relationship_cog = SimpleNamespace(
+        _admin_relationship_approve_for_user=fake_approve,
+        relationship_service=SimpleNamespace(update_user_display_name=lambda **_kwargs: None),
+    )
+    bot = SimpleNamespace(get_cog=lambda name: relationship_cog if name == "RelationshipCog" else None)
+    cog = AdminCog(bot=bot, restart_service=SimpleNamespace())
+    monkeypatch.setattr(cog, "_is_admin_user", lambda _i: True)
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
+
+    asyncio.run(
+        cog.relationship_approve.callback(
+            cog,
+            interaction,
+            request_id="REL-1",
+            user=SimpleNamespace(id=2, display_name="User2"),
+        )
+    )
+
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert embed.title == "Relationship Request Approved"
+    assert "REQUEST_FINALIZED" in embed.footer.text
+
+
+def test_admin_relationship_guide_opens_guided_view(monkeypatch) -> None:
+    cog = AdminCog(bot=SimpleNamespace(), restart_service=SimpleNamespace())
+    monkeypatch.setattr(cog, "_is_admin_user", lambda _i: True)
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
+
+    asyncio.run(cog.relationship_guide.callback(cog, interaction))
+
+    kwargs = interaction.response.send_message.await_args.kwargs
+    assert kwargs["view"] is not None
+    assert kwargs["embed"].title == "Relationship Admin Guide"
+
+
+def test_admin_relationship_guide_user_picker_delegates(monkeypatch) -> None:
+    relationship_cog = SimpleNamespace(
+        _admin_debug_relationship=AsyncMock(),
+        relationship_service=SimpleNamespace(update_user_display_name=lambda **_kwargs: None),
+    )
+    bot = SimpleNamespace(get_cog=lambda name: relationship_cog if name == "RelationshipCog" else None)
+    cog = AdminCog(bot=bot, restart_service=SimpleNamespace())
+    picker_view = __import__("bot.cogs.admin_cog", fromlist=["AdminRelationshipUserPickerView"]).AdminRelationshipUserPickerView(
+        cog=cog,
+        mode="view",
+    )
+    picker = picker_view.children[0]
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
+    picker._values = [SimpleNamespace(id=2, display_name="User2")]
+
+    asyncio.run(picker.callback(interaction))
+
+    relationship_cog._admin_debug_relationship.assert_awaited_once()
+
+
+def test_admin_relationship_type_picker_delegates(monkeypatch) -> None:
+    relationship_cog = SimpleNamespace(
+        _admin_relationship_type_remove=AsyncMock(),
+        relationship_service=SimpleNamespace(
+            list_relationship_types=lambda: [("owns_pet", SimpleNamespace(display_name="Pet/Owner"))]
+        ),
+    )
+    bot = SimpleNamespace(get_cog=lambda name: relationship_cog if name == "RelationshipCog" else None)
+    cog = AdminCog(bot=bot, restart_service=SimpleNamespace())
+    picker_view = __import__("bot.cogs.admin_cog", fromlist=["AdminRelationshipTypePickerView"]).AdminRelationshipTypePickerView(
+        cog=cog
+    )
+    picker = picker_view.children[0]
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
+    picker._values = ["owns_pet"]
+
+    asyncio.run(picker.callback(interaction))
+
+    relationship_cog._admin_relationship_type_remove.assert_awaited_once()
+
+
+def test_admin_relationship_guide_request_view_picker_delegates() -> None:
+    relationship_cog = SimpleNamespace(
+        _admin_debug_relationship=AsyncMock(),
+        relationship_service=SimpleNamespace(update_user_display_name=lambda **_kwargs: None),
+    )
+    bot = SimpleNamespace(get_cog=lambda name: relationship_cog if name == "RelationshipCog" else None)
+    cog = AdminCog(bot=bot, restart_service=SimpleNamespace())
+    picker_view = __import__("bot.cogs.admin_cog", fromlist=["AdminRelationshipUserPickerView"]).AdminRelationshipUserPickerView(
+        cog=cog,
+        mode="request_view",
+    )
+    picker = picker_view.children[0]
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
+    picker._values = [SimpleNamespace(id=2, display_name="User2")]
+
+    asyncio.run(picker.callback(interaction))
+
+    relationship_cog._admin_debug_relationship.assert_awaited_once()
+
+
+def test_admin_relationship_guide_approve_latest_picker_delegates() -> None:
+    relationship_cog = SimpleNamespace(
+        _latest_request_id_for_user=lambda _user_id: "REL-1",
+        _admin_relationship_approve_for_user=AsyncMock(),
+        relationship_service=SimpleNamespace(update_user_display_name=lambda **_kwargs: None),
+    )
+    bot = SimpleNamespace(get_cog=lambda name: relationship_cog if name == "RelationshipCog" else None)
+    cog = AdminCog(bot=bot, restart_service=SimpleNamespace())
+    picker_view = __import__("bot.cogs.admin_cog", fromlist=["AdminRelationshipUserPickerView"]).AdminRelationshipUserPickerView(
+        cog=cog,
+        mode="approve_latest",
+    )
+    picker = picker_view.children[0]
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
+    selected_user = SimpleNamespace(id=2, display_name="User2")
+    picker._values = [selected_user]
+
+    asyncio.run(picker.callback(interaction))
+
+    relationship_cog._admin_relationship_approve_for_user.assert_awaited_once()
+
+
+def test_admin_relationship_guide_request_update_picker_opens_update_view() -> None:
+    relationship_cog = SimpleNamespace(
+        relationship_service=SimpleNamespace(update_user_display_name=lambda **_kwargs: None),
+    )
+    bot = SimpleNamespace(get_cog=lambda name: relationship_cog if name == "RelationshipCog" else None)
+    cog = AdminCog(bot=bot, restart_service=SimpleNamespace())
+    picker_view = __import__("bot.cogs.admin_cog", fromlist=["AdminRelationshipUserPickerView"]).AdminRelationshipUserPickerView(
+        cog=cog,
+        mode="request_update",
+    )
+    picker = picker_view.children[0]
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
+    selected_user = SimpleNamespace(id=2, display_name="User2")
+    picker._values = [selected_user]
+    interaction.response.edit_message = AsyncMock()
+
+    asyncio.run(picker.callback(interaction))
+
+    kwargs = interaction.response.edit_message.await_args.kwargs
+    assert kwargs["view"] is not None
+    assert kwargs["embed"].title == "Update Latest Request"
+
+
+def test_admin_relationship_request_update_view_buttons_delegate() -> None:
+    relationship_cog = SimpleNamespace(
+        _latest_request_id_for_user=lambda _user_id: "REL-1",
+        _admin_relationship_update_attribute=AsyncMock(),
+    )
+    bot = SimpleNamespace(get_cog=lambda name: relationship_cog if name == "RelationshipCog" else None)
+    cog = AdminCog(bot=bot, restart_service=SimpleNamespace())
+    update_view = __import__("bot.cogs.admin_cog", fromlist=["AdminRelationshipRequestUpdateView"]).AdminRelationshipRequestUpdateView(
+        cog=cog,
+        user=SimpleNamespace(id=2, display_name="User2"),
+    )
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
+
+    asyncio.run(update_view._run_update(interaction, attribute="status", attribute_value="accepted"))
+
+    relationship_cog._admin_relationship_update_attribute.assert_awaited_once()
+
+
+def test_admin_relationship_request_picker_view_by_id_delegates() -> None:
+    relationship_cog = SimpleNamespace(
+        _admin_debug_relationship=AsyncMock(),
+        relationship_service=SimpleNamespace(
+            debug_relationships=lambda request_id=None: [
+                SimpleNamespace(
+                    subject_id=2,
+                    object_id=3,
+                    created_at="2026-04-04T12:00:00+00:00",
+                    metadata={"request_id": "REL-1", "initiator_id": 2},
+                )
+            ],
+            get_user_display_name=lambda user_id: {2: "User2", 3: "User3"}.get(user_id),
+        ),
+    )
+    bot = SimpleNamespace(get_cog=lambda name: relationship_cog if name == "RelationshipCog" else None)
+    cog = AdminCog(bot=bot, restart_service=SimpleNamespace())
+    picker_view = __import__("bot.cogs.admin_cog", fromlist=["AdminRelationshipRequestPickerView"]).AdminRelationshipRequestPickerView(
+        cog=cog,
+        mode="request_view_specific",
+    )
+    picker = picker_view.children[0]
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
+    picker._values = ["REL-1"]
+
+    asyncio.run(picker.callback(interaction))
+
+    relationship_cog._admin_debug_relationship.assert_awaited_once_with(interaction, user=None, request_id="REL-1")
+
+
+def test_admin_relationship_request_picker_update_by_id_opens_specific_view() -> None:
+    relationship_cog = SimpleNamespace(
+        relationship_service=SimpleNamespace(
+            debug_relationships=lambda request_id=None: [
+                SimpleNamespace(
+                    subject_id=2,
+                    object_id=3,
+                    created_at="2026-04-04T12:00:00+00:00",
+                    metadata={"request_id": "REL-1", "initiator_id": 2},
+                )
+            ],
+            get_user_display_name=lambda user_id: {2: "User2", 3: "User3"}.get(user_id),
+        ),
+    )
+    bot = SimpleNamespace(get_cog=lambda name: relationship_cog if name == "RelationshipCog" else None)
+    cog = AdminCog(bot=bot, restart_service=SimpleNamespace())
+    picker_view = __import__("bot.cogs.admin_cog", fromlist=["AdminRelationshipRequestPickerView"]).AdminRelationshipRequestPickerView(
+        cog=cog,
+        mode="request_update_specific",
+    )
+    picker = picker_view.children[0]
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
+    interaction.response.edit_message = AsyncMock()
+    picker._values = ["REL-1"]
+
+    asyncio.run(picker.callback(interaction))
+
+    kwargs = interaction.response.edit_message.await_args.kwargs
+    assert kwargs["embed"].title == "Update Request `REL-1`"
+    assert kwargs["view"] is not None
+
+
+def test_admin_relationship_specific_request_update_view_delegates_exact_request() -> None:
+    relationship_cog = SimpleNamespace(
+        _admin_relationship_update_attribute=AsyncMock(),
+    )
+    bot = SimpleNamespace(get_cog=lambda name: relationship_cog if name == "RelationshipCog" else None)
+    cog = AdminCog(bot=bot, restart_service=SimpleNamespace())
+    update_view = __import__(
+        "bot.cogs.admin_cog", fromlist=["AdminRelationshipSpecificRequestUpdateView"]
+    ).AdminRelationshipSpecificRequestUpdateView(
+        cog=cog,
+        request_id="REL-9",
+        user=SimpleNamespace(id=2, display_name="User2"),
+    )
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
+
+    asyncio.run(update_view._run_update(interaction, attribute="confirmed_at", attribute_value="clear"))
+
+    relationship_cog._admin_relationship_update_attribute.assert_awaited_once_with(
+        interaction=interaction,
+        request_id="REL-9",
+        user=update_view.user,
+        attribute="confirmed_at",
+        attribute_value="clear",
+    )
+
+
+def test_admin_relationship_request_picker_approve_by_id_delegates() -> None:
+    relationship_cog = SimpleNamespace(
+        _admin_relationship_approve_for_user=AsyncMock(),
+        relationship_service=SimpleNamespace(
+            debug_relationships=lambda request_id=None: [
+                SimpleNamespace(
+                    subject_id=2,
+                    object_id=3,
+                    created_at="2026-04-04T12:00:00+00:00",
+                    metadata={"request_id": "REL-1", "initiator_id": 2},
+                )
+            ],
+            get_user_display_name=lambda user_id: {2: "User2", 3: "User3"}.get(user_id),
+        ),
+    )
+    bot = SimpleNamespace(get_cog=lambda name: relationship_cog if name == "RelationshipCog" else None)
+    cog = AdminCog(bot=bot, restart_service=SimpleNamespace())
+    picker_view = __import__("bot.cogs.admin_cog", fromlist=["AdminRelationshipRequestPickerView"]).AdminRelationshipRequestPickerView(
+        cog=cog,
+        mode="approve_specific",
+    )
+    picker = picker_view.children[0]
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
+    picker._values = ["REL-1"]
+
+    asyncio.run(picker.callback(interaction))
+
+    kwargs = relationship_cog._admin_relationship_approve_for_user.await_args.kwargs
+    assert kwargs["request_id"] == "REL-1"
+    assert kwargs["approver"].id == 3
