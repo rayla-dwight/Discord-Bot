@@ -7,6 +7,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot.services.restart_service import RestartRequest, RestartService
+from bot.utils.admin_ui import build_admin_embed, generate_admin_audit_id
 from bot.utils.config import (
     ADMIN_SETUP_VISIBLE_ENV_VARS,
     ConfigError,
@@ -35,6 +36,7 @@ class OverrideValueModal(discord.ui.Modal, title="Update configuration value"):
         self.add_item(self.value)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        audit_id = generate_admin_audit_id(prefix="CFG")
         raw_value = str(self.value.value).strip()
 
         if raw_value:
@@ -42,17 +44,21 @@ class OverrideValueModal(discord.ui.Modal, title="Update configuration value"):
                 validate_override_value(self.key, raw_value)
             except ConfigError as exc:
                 logger.info(
-                    "audit.command.admin_setup.override_validation_failed user_id=%s key=%s reason_code=%s",
+                    "audit.command.admin_setup.override_validation_failed user_id=%s key=%s reason_code=%s audit_id=%s",
                     interaction.user.id,
                     self.key,
                     exc.reason_code,
+                    audit_id,
                 )
-                embed = discord.Embed(
-                    title="❌ Validation Failed",
+                embed = build_admin_embed(
+                    title="Validation Failed",
                     description=f"Invalid value: {exc}",
-                    color=discord.Color.red(),
+                    style="error",
+                    action="config.set",
+                    reason_code=exc.reason_code,
+                    audit_id=audit_id,
+                    next_step="Adjust the value and submit again, or clear it to remove the override.",
                 )
-                embed.set_footer(text=f"Code: {exc.reason_code}")
                 await interaction.response.send_message(embed=embed, ephemeral=True)
                 return
 
@@ -63,12 +69,16 @@ class OverrideValueModal(discord.ui.Modal, title="Update configuration value"):
             overrides.pop(self.key, None)
 
         path = save_runtime_overrides(overrides)
-        embed = discord.Embed(
-            title="✅ Override Saved",
+        embed = build_admin_embed(
+            title="Override Saved",
             description=f"Saved override for `{self.key}`. Empty value removes the override.",
-            color=discord.Color.green(),
+            style="success",
+            action="config.set",
+            reason_code="OVERRIDE_SAVED",
+            audit_id=audit_id,
+            next_step="Run `/restart` if this setting requires a fresh startup to take effect.",
         )
-        embed.set_footer(text=f"Config file: {path}")
+        embed.add_field(name="Config File", value=str(path)[:1024], inline=False)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
@@ -123,39 +133,52 @@ class AdminSetupCog(commands.Cog):
 
     @app_commands.command(name="admin_setup", description="Admin-only runtime configuration overrides.")
     async def admin_setup(self, interaction: discord.Interaction) -> None:
+        audit_id = generate_admin_audit_id(prefix="CFG")
         if interaction.guild is None:
-            embed = discord.Embed(
-                title="❌ Access Denied",
+            embed = build_admin_embed(
+                title="Access Denied",
                 description="This command is only available in servers.",
-                color=discord.Color.red(),
+                style="error",
+                action="config.view",
+                reason_code="GUILD_ONLY",
+                audit_id=audit_id,
             )
             await interaction.response.send_message(embed=embed, ephemeral=True)
             return
 
         if not self._is_admin_user(interaction):
             logger.info(
-                "audit.command.admin_setup.denied user_id=%s guild_id=%s reason_code=%s",
+                "audit.command.admin_setup.denied user_id=%s guild_id=%s reason_code=%s audit_id=%s",
                 interaction.user.id,
                 getattr(interaction.guild, "id", None),
                 "NOT_AUTHORIZED",
+                audit_id,
             )
-            embed = discord.Embed(
-                title="❌ Not Authorized",
+            embed = build_admin_embed(
+                title="Not Authorized",
                 description="You are not authorized to use /admin_setup.",
-                color=discord.Color.red(),
+                style="error",
+                action="config.view",
+                reason_code="NOT_AUTHORIZED",
+                audit_id=audit_id,
+                next_step="Ask a server administrator or allowed staff role to run this command.",
             )
             await interaction.response.send_message(embed=embed, ephemeral=True)
             return
 
         logger.info(
-            "audit.command.admin_setup.opened user_id=%s guild_id=%s",
+            "audit.command.admin_setup.opened user_id=%s guild_id=%s audit_id=%s",
             interaction.user.id,
             getattr(interaction.guild, "id", None),
+            audit_id,
         )
-        embed = discord.Embed(
-            title="⚙️ Admin Setup",
+        embed = build_admin_embed(
+            title="Admin Setup",
             description="Select a variable to override. Submit an empty value to remove an override.",
-            color=discord.Color.blue(),
+            style="info",
+            action="config.view",
+            reason_code="CONFIG_MENU_OPENED",
+            audit_id=audit_id,
         )
         await interaction.response.send_message(
             embed=embed,

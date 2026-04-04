@@ -23,6 +23,9 @@ def test_restart_rejects_dm() -> None:
 
     asyncio.run(cog.restart.callback(cog, interaction))
     interaction.response.send_message.assert_awaited_once()
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert "only available in servers" in embed.description
+    assert "Reason Code: GUILD_ONLY" in embed.footer.text
 
 
 def test_restart_rejects_unauthorized() -> None:
@@ -37,7 +40,10 @@ def test_restart_rejects_unauthorized() -> None:
     asyncio.run(cog.restart.callback(cog, interaction))
 
     restart_service.execute_restart.assert_not_called()
-    assert "denied" in interaction.response.send_message.await_args.args[0]
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert "denied" in embed.description
+    assert "Reason Code" in embed.footer.text
+    assert "Audit ID" in embed.footer.text
 
 
 def test_restart_executes_when_authorized() -> None:
@@ -53,6 +59,9 @@ def test_restart_executes_when_authorized() -> None:
 
     restart_service.execute_restart.assert_awaited_once()
     interaction.followup.send.assert_not_called()
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert embed.title == "Restart Authorized"
+    assert "Audit ID" in embed.footer.text
 
 
 def test_restart_sends_followup_when_execution_fails() -> None:
@@ -67,6 +76,9 @@ def test_restart_sends_followup_when_execution_fails() -> None:
     asyncio.run(cog.restart.callback(cog, interaction))
 
     interaction.followup.send.assert_awaited_once()
+    embed = interaction.followup.send.await_args.kwargs["embed"]
+    assert embed.title == "Restart Failed"
+    assert "Reason Code: SHUTDOWN_FAILED" in embed.footer.text
 
 
 def test_restart_passes_member_role_ids_to_restart_service() -> None:
@@ -127,6 +139,7 @@ def test_restart_acknowledgement_is_ephemeral_and_auto_clears() -> None:
     kwargs = interaction.response.send_message.await_args.kwargs
     assert kwargs["ephemeral"] is True
     assert kwargs["delete_after"] == 50
+    assert "Audit ID" in kwargs["embed"].footer.text
 
 
 def test_announce_restart_and_shutdown_paths() -> None:

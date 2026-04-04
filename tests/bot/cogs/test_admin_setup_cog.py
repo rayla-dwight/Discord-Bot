@@ -40,6 +40,8 @@ def test_admin_setup_denied_and_success() -> None:
     kwargs = interaction.response.send_message.await_args.kwargs
     embed = kwargs["embed"]
     assert "not authorized" in embed.description.lower()
+    assert "Reason Code: NOT_AUTHORIZED" in embed.footer.text
+    assert "Audit ID" in embed.footer.text
 
 
 def test_admin_setup_in_guild_success(monkeypatch) -> None:
@@ -50,6 +52,7 @@ def test_admin_setup_in_guild_success(monkeypatch) -> None:
     kwargs = interaction.response.send_message.await_args.kwargs
     embed = kwargs["embed"]
     assert "Select a variable" in embed.description
+    assert "Reason Code: CONFIG_MENU_OPENED" in embed.footer.text
 
 
 def test_get_current_value_and_get_overrides(monkeypatch) -> None:
@@ -88,6 +91,9 @@ def test_variable_select_and_modal_submit(monkeypatch) -> None:
     submit_interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
     asyncio.run(modal.on_submit(submit_interaction))
     submit_interaction.response.send_message.assert_awaited_once()
+    embed = submit_interaction.response.send_message.await_args.kwargs["embed"]
+    assert "Reason Code: OVERRIDE_SAVED" in embed.footer.text
+    assert any(field.name == "Config File" for field in embed.fields)
 
 
 def test_modal_rejects_invalid_value(monkeypatch) -> None:
@@ -99,6 +105,8 @@ def test_modal_rejects_invalid_value(monkeypatch) -> None:
     kwargs = interaction.response.send_message.await_args.kwargs
     embed = kwargs["embed"]
     assert "Invalid value" in embed.description
+    assert "Reason Code" in embed.footer.text
+    assert "Audit ID" in embed.footer.text
 
 
 def test_variable_select_view_contains_selector() -> None:

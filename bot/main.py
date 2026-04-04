@@ -75,6 +75,17 @@ class AdoptionBot(commands.Bot):
             return None
         return discord.Object(id=self.command_guild_id)
 
+    def _remove_legacy_admin_commands(self, *, guild: discord.Object) -> None:
+        for command_name in (
+            "restart",
+            "admin_setup",
+            "admin_relationship",
+            "admin_relationship_type",
+            "admin_relationship_request",
+            "admin_relationship_user",
+        ):
+            self.tree.remove_command(command_name, guild=guild)
+
     async def setup_hook(self) -> None:
         command_guild = self._command_scope_guild()
         if command_guild is None:
@@ -82,9 +93,9 @@ class AdoptionBot(commands.Bot):
         self.tree.clear_commands(guild=command_guild)
 
         await self.load_extension("bot.cogs.ping_cog")
-        await self.load_extension("bot.cogs.restart_cog")
-        await self.load_extension("bot.cogs.admin_setup_cog")
         await self.load_extension("bot.cogs.relationship_cog")
+        await self.load_extension("bot.cogs.admin_cog")
+        self._remove_legacy_admin_commands(guild=command_guild)
 
         if self._commands_synced:
             logger.info("Slash commands already synced; skipping duplicate sync.")

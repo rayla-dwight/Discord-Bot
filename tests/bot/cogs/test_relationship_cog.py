@@ -247,7 +247,9 @@ def test_admin_debug_relationship_denied_when_not_admin() -> None:
     interaction = DummyInteraction(guild=object(), user=user)
 
     asyncio.run(cog.admin_relationship_request.callback(cog, interaction, action="view"))
-    assert "not authorized" in interaction.response.send_message.await_args.args[0]
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert "not authorized" in embed.description.lower()
+    assert "Reason Code: NOT_AUTHORIZED" in embed.footer.text
 
 
 def test_admin_debug_relationship_formats_recent_rows_with_attributes() -> None:
@@ -426,7 +428,10 @@ def test_admin_relationship_rejects_configuration_actions() -> None:
     interaction = DummyInteraction(guild=object(), user=user)
 
     asyncio.run(cog.admin_relationship.callback(cog, interaction, action="set_announcement_template"))
-    assert "Invalid action" in interaction.response.send_message.await_args.args[0]
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert embed.title == "Invalid Action"
+    assert "valid admin workflow" in embed.description
+    assert "Reason Code: INVALID_ACTION" in embed.footer.text
 
 
 def test_admin_relationship_edit_rejects_invalid_metadata_json() -> None:
@@ -501,7 +506,9 @@ def test_admin_relationship_reset_user_denied_when_not_admin() -> None:
     interaction = DummyInteraction(guild=object(), user=user)
 
     asyncio.run(cog.admin_relationship_user.callback(cog, interaction, action="clear_history", user=SimpleNamespace(id=2)))
-    assert "not authorized" in interaction.response.send_message.await_args.args[0]
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert "not authorized" in embed.description.lower()
+    assert "Reason Code: NOT_AUTHORIZED" in embed.footer.text
 
 
 def test_admin_relationship_reset_user_calls_service() -> None:

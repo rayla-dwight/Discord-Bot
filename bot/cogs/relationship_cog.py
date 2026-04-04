@@ -10,6 +10,7 @@ from discord.ext import commands
 
 from bot.services.relationship_service import RelationshipService
 from bot.services.restart_service import RestartRequest, RestartService
+from bot.utils.admin_ui import build_admin_embed, generate_admin_audit_id
 from bot.utils.config import load_runtime_overrides, save_runtime_overrides
 from bot.utils.permissions import (
     check_relationship_accept_permission,
@@ -2552,8 +2553,19 @@ class RelationshipCog(commands.Cog):
         request_id: str | None = None,
         relationship_type: str | None = None,
     ) -> None:
+        audit_id = generate_admin_audit_id(prefix="RELADM")
         if not self._is_admin_user(interaction):
-            await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=build_admin_embed(
+                    title="Not Authorized",
+                    description="You are not authorized to use this command.",
+                    style="error",
+                    action="relationship.admin",
+                    reason_code="NOT_AUTHORIZED",
+                    audit_id=audit_id,
+                ),
+                ephemeral=True,
+            )
             return
 
         # Update display name cache
@@ -2579,7 +2591,15 @@ class RelationshipCog(commands.Cog):
         valid_admin_actions = {value for value, _label, _description in ADMIN_ACTION_CHOICES}
         if action not in valid_admin_actions:
             await interaction.response.send_message(
-                "Invalid action. Use action autocomplete to choose a valid admin workflow.",
+                embed=build_admin_embed(
+                    title="Invalid Action",
+                    description="Use action autocomplete to choose a valid admin workflow.",
+                    style="error",
+                    action="relationship.admin",
+                    reason_code="INVALID_ACTION",
+                    audit_id=audit_id,
+                    next_step="Re-run `/admin_relationship` and choose an action from autocomplete.",
+                ),
                 ephemeral=True,
             )
             return
@@ -2636,12 +2656,33 @@ class RelationshipCog(commands.Cog):
         display_name: str | None = None,
         type_preset: str = "directional_default",
     ) -> None:
+        audit_id = generate_admin_audit_id(prefix="RELTYPE")
         if not self._is_admin_user(interaction):
-            await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=build_admin_embed(
+                    title="Not Authorized",
+                    description="You are not authorized to use this command.",
+                    style="error",
+                    action="relationship-type",
+                    reason_code="NOT_AUTHORIZED",
+                    audit_id=audit_id,
+                ),
+                ephemeral=True,
+            )
             return
         if action == "add":
             if not relationship_type:
-                await interaction.response.send_message("add requires `relationship_type`.", ephemeral=True)
+                await interaction.response.send_message(
+                    embed=build_admin_embed(
+                        title="Missing Required Input",
+                        description="add requires `relationship_type`.",
+                        style="error",
+                        action="relationship-type.add",
+                        reason_code="MISSING_RELATIONSHIP_TYPE",
+                        audit_id=audit_id,
+                    ),
+                    ephemeral=True,
+                )
                 return
             await self._admin_relationship_type_upsert(
                 interaction,
@@ -2759,8 +2800,19 @@ class RelationshipCog(commands.Cog):
         attribute: str | None = None,
         attribute_value: str | None = None,
     ) -> None:
+        audit_id = generate_admin_audit_id(prefix="RELREQ")
         if not self._is_admin_user(interaction):
-            await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=build_admin_embed(
+                    title="Not Authorized",
+                    description="You are not authorized to use this command.",
+                    style="error",
+                    action="relationship.request",
+                    reason_code="NOT_AUTHORIZED",
+                    audit_id=audit_id,
+                ),
+                ephemeral=True,
+            )
             return
         if action == "view":
             await self._admin_debug_relationship(interaction, user=user, request_id=request_id)
@@ -2791,8 +2843,19 @@ class RelationshipCog(commands.Cog):
         action: str,
         user: discord.User,
     ) -> None:
+        audit_id = generate_admin_audit_id(prefix="RELUSER")
         if not self._is_admin_user(interaction):
-            await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=build_admin_embed(
+                    title="Not Authorized",
+                    description="You are not authorized to use this command.",
+                    style="error",
+                    action="relationship.user",
+                    reason_code="NOT_AUTHORIZED",
+                    audit_id=audit_id,
+                ),
+                ephemeral=True,
+            )
             return
         if action == "view":
             await self._admin_debug_relationship(interaction, user=user, request_id=None)

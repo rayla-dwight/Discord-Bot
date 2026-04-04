@@ -44,6 +44,8 @@
 
 Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 
+Admin slash command overhaul planning is tracked separately in [ADMIN_SLASH_COMMANDS_OVERHAUL_TODO.md](/c:/Users/Meowlyn/adoption_bot/ADMIN_SLASH_COMMANDS_OVERHAUL_TODO.md) and is intentionally not duplicated in this file.
+
 ### A) Platform foundation
 
 1. **[DONE]** Package structure and module boundaries.
@@ -56,7 +58,6 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 1. **[DONE]** `/ping` command boundary.
 2. **[DONE]** Shared app-command error boundary.
 3. **[DONE]** Restart governance and audit semantics.
-4. **[DONE]** Runtime override management command (`/admin_setup`).
 
 ### C) Relationship domain
 

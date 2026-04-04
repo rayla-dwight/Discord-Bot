@@ -65,14 +65,16 @@ def test_setup_hook_loads_extensions_and_syncs_once(tmp_path: Path) -> None:
     )
     bot.load_extension = AsyncMock()
     bot.tree.clear_commands = Mock()
+    bot.tree.remove_command = Mock()
     bot.tree.sync = AsyncMock()
 
     asyncio.run(bot.setup_hook())
     asyncio.run(bot.setup_hook())
 
-    assert bot.load_extension.await_count == 8
+    assert bot.load_extension.await_count == 6
     assert bot.tree.sync.await_count == 1
     assert bot.tree.clear_commands.call_count == 2
+    assert bot.tree.remove_command.call_count == 12
     for call in bot.tree.clear_commands.call_args_list:
         guild = call.kwargs["guild"]
         assert isinstance(guild, discord.Object)
@@ -95,6 +97,7 @@ def test_setup_hook_requires_command_guild_id(tmp_path: Path) -> None:
     )
     bot.load_extension = AsyncMock()
     bot.tree.clear_commands = Mock()
+    bot.tree.remove_command = Mock()
     bot.tree.sync = AsyncMock()
 
     with pytest.raises(main.ConfigError):

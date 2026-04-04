@@ -8,6 +8,7 @@ from discord.ext import commands
 
 from bot.services.restart_service import RestartRequest, RestartService
 from bot.services.status_service import StatusService
+from bot.utils.admin_ui import build_admin_embed, generate_admin_audit_id
 from bot.utils.shutdown import graceful_shutdown
 
 logger = logging.getLogger(__name__)
@@ -21,8 +22,19 @@ class RestartCog(commands.Cog):
 
     @app_commands.command(name="restart", description="Admin-only graceful restart.")
     async def restart(self, interaction: discord.Interaction) -> None:
+        audit_id = generate_admin_audit_id(prefix="RST")
         if interaction.guild is None:
-            await interaction.response.send_message("This command is only available in servers.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=build_admin_embed(
+                    title="Access Denied",
+                    description="This command is only available in servers.",
+                    style="error",
+                    action="restart",
+                    reason_code="GUILD_ONLY",
+                    audit_id=audit_id,
+                ),
+                ephemeral=True,
+            )
             return
 
         role_ids = {role.id for role in interaction.user.roles} if isinstance(interaction.user, discord.Member) else set()
@@ -32,30 +44,38 @@ class RestartCog(commands.Cog):
 
         if not decision.allowed:
             logger.info(
-                "audit.command.restart.denied user_id=%s guild_id=%s reason_code=%s",
+                "audit.command.restart.denied user_id=%s guild_id=%s reason_code=%s audit_id=%s",
                 interaction.user.id,
                 getattr(interaction.guild, "id", None),
                 decision.reason_code,
+                audit_id,
             )
-            embed = discord.Embed(
-                title="❌ Restart Denied",
-                description=f"{decision.reason}",
-                color=discord.Color.red(),
+            embed = build_admin_embed(
+                title="Restart Denied",
+                description=decision.reason,
+                style="error",
+                action="restart",
+                reason_code=decision.reason_code,
+                audit_id=audit_id,
+                next_step="Verify your admin allowlist or role access, then retry.",
             )
-            embed.set_footer(text=f"Code: {decision.reason_code}")
-            await interaction.response.send_message(f"{decision.reason}", embed=embed, ephemeral=True)
+            await interaction.response.send_message(embed=embed, ephemeral=True)
             return
 
         logger.info(
-            "audit.command.restart.approved user_id=%s guild_id=%s reason_code=%s",
+            "audit.command.restart.approved user_id=%s guild_id=%s reason_code=%s audit_id=%s",
             interaction.user.id,
             getattr(interaction.guild, "id", None),
             decision.reason_code,
+            audit_id,
         )
-        embed = discord.Embed(
-            title="🔄 Restart Authorized",
+        embed = build_admin_embed(
+            title="Restart Authorized",
             description="Starting graceful shutdown...",
-            color=discord.Color.orange(),
+            style="warning",
+            action="restart",
+            reason_code=decision.reason_code,
+            audit_id=audit_id,
         )
         clear_after_seconds = max(30, int(getattr(self.bot, "shutdown_grace_seconds", 15)) + 30)
         await interaction.response.send_message(embed=embed, ephemeral=True, delete_after=clear_after_seconds)
@@ -65,19 +85,23 @@ class RestartCog(commands.Cog):
             shutdown=self._shutdown_bot,
         )
         logger.info(
-            "audit.command.restart.execution user_id=%s guild_id=%s allowed=%s reason_code=%s",
+            "audit.command.restart.execution user_id=%s guild_id=%s allowed=%s reason_code=%s audit_id=%s",
             interaction.user.id,
             getattr(interaction.guild, "id", None),
             execution.allowed,
             execution.reason_code,
+            audit_id,
         )
         if not execution.allowed:
-            embed = discord.Embed(
-                title="❌ Restart Failed",
-                description=f"{execution.reason}",
-                color=discord.Color.red(),
+            embed = build_admin_embed(
+                title="Restart Failed",
+                description=execution.reason,
+                style="error",
+                action="restart",
+                reason_code=execution.reason_code,
+                audit_id=audit_id,
+                next_step="Check bot logs and restart prerequisites before trying again.",
             )
-            embed.set_footer(text=f"Code: {execution.reason_code}")
             await interaction.followup.send(embed=embed, ephemeral=True)
 
     async def _announce_restart(self, user_id: int) -> None:
