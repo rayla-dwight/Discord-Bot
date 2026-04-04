@@ -592,7 +592,6 @@ class AdminCog(commands.Cog):
             decision.reason_code,
             audit_id,
         )
-        clear_after_seconds = max(30, int(getattr(self.bot, "shutdown_grace_seconds", 15)) + 30)
         await interaction.response.send_message(
             embed=build_admin_embed(
                 title="Restart Authorized",
@@ -603,12 +602,19 @@ class AdminCog(commands.Cog):
                 audit_id=audit_id,
             ),
             ephemeral=True,
-            delete_after=clear_after_seconds,
         )
+        record_pending_restart_ack = getattr(self.bot.status_service, "record_pending_restart_ack", None)  # type: ignore[attr-defined]
+        if callable(record_pending_restart_ack):
+            record_pending_restart_ack(
+                application_id=interaction.application_id,
+                interaction_token=interaction.token,
+                action="admin.restart",
+                audit_id=audit_id,
+            )
         execution = await self.restart_service.execute_restart(
             request=RestartRequest(user_id=interaction.user.id, role_ids=role_ids),
             announce_restart=self._announce_restart,
-            shutdown=lambda: self._shutdown_with_ack_cleanup(interaction),
+            shutdown=self._shutdown_bot,
         )
         logger.info(
             "audit.command.admin.restart.execution user_id=%s guild_id=%s allowed=%s reason_code=%s audit_id=%s",
@@ -619,6 +625,9 @@ class AdminCog(commands.Cog):
             audit_id,
         )
         if not execution.allowed:
+            clear_pending_restart_ack = getattr(self.bot.status_service, "clear_pending_restart_ack", None)  # type: ignore[attr-defined]
+            if callable(clear_pending_restart_ack):
+                clear_pending_restart_ack()
             await interaction.followup.send(
                 embed=build_admin_embed(
                     title="Restart Failed",
@@ -631,12 +640,6 @@ class AdminCog(commands.Cog):
                 ),
                 ephemeral=True,
             )
-
-    async def _clear_restart_acknowledgement(self, interaction: discord.Interaction) -> None:
-        try:
-            await interaction.delete_original_response()
-        except (AttributeError, discord.HTTPException):
-            logger.debug("Unable to clear admin restart acknowledgement message.", exc_info=True)
 
     async def _announce_restart(self, user_id: int) -> None:
         status_channel_id = getattr(self.bot, "status_channel_id", None)
@@ -656,10 +659,6 @@ class AdminCog(commands.Cog):
     async def _shutdown_bot(self) -> None:
         shutdown_grace_seconds = int(getattr(self.bot, "shutdown_grace_seconds", 15))
         await graceful_shutdown(self.bot, timeout_seconds=shutdown_grace_seconds)
-
-    async def _shutdown_with_ack_cleanup(self, interaction: discord.Interaction) -> None:
-        await self._clear_restart_acknowledgement(interaction)
-        await self._shutdown_bot()
 
     @config_group.command(name="view", description="View and edit runtime override settings.")
     async def config_view(self, interaction: discord.Interaction) -> None:

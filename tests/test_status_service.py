@@ -1,4 +1,6 @@
 import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import discord
 
@@ -149,3 +151,69 @@ def test_update_status_returns_none_when_replacement_send_exhausts_retries(tmp_p
     result = asyncio.run(service.update_status(channel, "🔄 Bot is restarting…"))
 
     assert result is None
+
+
+def test_record_pending_restart_ack_and_clear(tmp_path) -> None:
+    runtime_state_file = tmp_path / "status_runtime_state.json"
+    service = StatusService(runtime_state_file=str(runtime_state_file))
+
+    service.record_pending_restart_ack(
+        application_id=123,
+        interaction_token="token-123",
+        action="admin.restart",
+        audit_id="RST-12345678",
+    )
+
+    assert service.has_pending_restart_ack() is True
+    payload = runtime_state_file.read_text(encoding="utf-8")
+    assert "pending_restart_application_id" in payload
+    assert "token-123" in payload
+
+    service.clear_pending_restart_ack()
+
+    assert service.has_pending_restart_ack() is False
+
+
+def test_report_pending_restart_success_clears_state(tmp_path, monkeypatch) -> None:
+    runtime_state_file = tmp_path / "status_runtime_state.json"
+    service = StatusService(runtime_state_file=str(runtime_state_file))
+    service.record_pending_restart_ack(
+        application_id=123,
+        interaction_token="token-123",
+        action="restart",
+        audit_id="RST-12345678",
+    )
+
+    editor = AsyncMock(return_value=True)
+    monkeypatch.setattr(service, "_edit_pending_restart_response", editor)
+
+    result = asyncio.run(service.report_pending_restart_success(SimpleNamespace()))
+
+    assert result is True
+    assert service.has_pending_restart_ack() is False
+    kwargs = editor.await_args.kwargs
+    assert kwargs["title"] == "Restart Complete"
+    assert kwargs["reason_code"] == "RESTART_COMPLETED"
+
+
+def test_report_pending_restart_failure_includes_last_error(tmp_path, monkeypatch) -> None:
+    runtime_state_file = tmp_path / "status_runtime_state.json"
+    service = StatusService(runtime_state_file=str(runtime_state_file))
+    service.record_pending_restart_ack(
+        application_id=123,
+        interaction_token="token-123",
+        action="restart",
+        audit_id="RST-12345678",
+    )
+    service.record_runtime_error("Boot exploded")
+
+    editor = AsyncMock(return_value=True)
+    monkeypatch.setattr(service, "_edit_pending_restart_response", editor)
+
+    result = asyncio.run(service.report_pending_restart_failure(SimpleNamespace(), reason="The bot did not come back."))
+
+    assert result is True
+    assert service.has_pending_restart_ack() is False
+    kwargs = editor.await_args.kwargs
+    assert kwargs["title"] == "Restart Failed"
+    assert "Boot exploded" in kwargs["description"]

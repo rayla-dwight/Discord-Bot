@@ -77,12 +77,19 @@ class RestartCog(commands.Cog):
             reason_code=decision.reason_code,
             audit_id=audit_id,
         )
-        clear_after_seconds = max(30, int(getattr(self.bot, "shutdown_grace_seconds", 15)) + 30)
-        await interaction.response.send_message(embed=embed, ephemeral=True, delete_after=clear_after_seconds)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+        record_pending_restart_ack = getattr(self.status_service, "record_pending_restart_ack", None)
+        if callable(record_pending_restart_ack):
+            record_pending_restart_ack(
+                application_id=interaction.application_id,
+                interaction_token=interaction.token,
+                action="restart",
+                audit_id=audit_id,
+            )
         execution = await self.restart_service.execute_restart(
             request=RestartRequest(user_id=interaction.user.id, role_ids=role_ids),
             announce_restart=self._announce_restart,
-            shutdown=lambda: self._shutdown_with_ack_cleanup(interaction),
+            shutdown=self._shutdown_bot,
         )
         logger.info(
             "audit.command.restart.execution user_id=%s guild_id=%s allowed=%s reason_code=%s audit_id=%s",
@@ -102,13 +109,10 @@ class RestartCog(commands.Cog):
                 audit_id=audit_id,
                 next_step="Check bot logs and restart prerequisites before trying again.",
             )
+            clear_pending_restart_ack = getattr(self.status_service, "clear_pending_restart_ack", None)
+            if callable(clear_pending_restart_ack):
+                clear_pending_restart_ack()
             await interaction.followup.send(embed=embed, ephemeral=True)
-
-    async def _clear_restart_acknowledgement(self, interaction: discord.Interaction) -> None:
-        try:
-            await interaction.delete_original_response()
-        except (AttributeError, discord.HTTPException):
-            logger.debug("Unable to clear restart acknowledgement message.", exc_info=True)
 
     async def _announce_restart(self, user_id: int) -> None:
         status_channel_id = getattr(self.bot, "status_channel_id", None)
@@ -128,10 +132,6 @@ class RestartCog(commands.Cog):
     async def _shutdown_bot(self) -> None:
         shutdown_grace_seconds = int(getattr(self.bot, "shutdown_grace_seconds", 15))
         await graceful_shutdown(self.bot, timeout_seconds=shutdown_grace_seconds)
-
-    async def _shutdown_with_ack_cleanup(self, interaction: discord.Interaction) -> None:
-        await self._clear_restart_acknowledgement(interaction)
-        await self._shutdown_bot()
 
 
 async def setup(bot: commands.Bot) -> None:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import discord
@@ -13,6 +14,7 @@ from bot.utils.logger import configure_logging
 
 logger = logging.getLogger(__name__)
 RESTART_REQUESTED_EXIT_CODE = 85
+RESTART_BOOT_TIMEOUT_SECONDS = 15
 
 
 class AdoptionBot(commands.Bot):
@@ -57,6 +59,7 @@ class AdoptionBot(commands.Bot):
         self.relationship_dashboard_message_id = relationship_dashboard_message_id
         self._commands_synced = False
         self._shutdown_status_reported = False
+        self._restart_status_watchdog: asyncio.Task[None] | None = None
         self.tree.on_error = self.on_app_command_error
 
     async def _deregister_commands_for_restart(self) -> None:
@@ -104,9 +107,27 @@ class AdoptionBot(commands.Bot):
         await self.tree.sync(guild=command_guild)
         self._commands_synced = True
         logger.info("Synced slash commands once to guild_id=%s", self.command_guild_id)
+        has_pending_restart_ack = getattr(self.status_service, "has_pending_restart_ack", lambda: False)
+        if has_pending_restart_ack():
+            self._restart_status_watchdog = asyncio.create_task(self._watch_pending_restart_status())
+
+    async def _watch_pending_restart_status(self) -> None:
+        await asyncio.sleep(RESTART_BOOT_TIMEOUT_SECONDS)
+        has_pending_restart_ack = getattr(self.status_service, "has_pending_restart_ack", lambda: False)
+        if has_pending_restart_ack():
+            await self.status_service.report_pending_restart_failure(
+                self,
+                reason=f"The bot did not report ready within {RESTART_BOOT_TIMEOUT_SECONDS} seconds after restart.",
+            )
 
     async def on_ready(self) -> None:
         logger.info("Logged in as %s (%s)", self.user, getattr(self.user, "id", None))
+        if self._restart_status_watchdog is not None:
+            self._restart_status_watchdog.cancel()
+            self._restart_status_watchdog = None
+        has_pending_restart_ack = getattr(self.status_service, "has_pending_restart_ack", lambda: False)
+        if has_pending_restart_ack():
+            await self.status_service.report_pending_restart_success(self)
         if self.status_channel_id is None:
             return
 

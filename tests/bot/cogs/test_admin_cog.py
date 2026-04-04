@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 from bot.cogs.admin_cog import AdminCog
 from bot.services.restart_service import RestartDecision
@@ -12,9 +12,10 @@ class DummyInteraction:
     def __init__(self, *, guild=None, user=None) -> None:
         self.guild = guild
         self.user = user
+        self.application_id = 12345
+        self.token = "interaction-token"
         self.response = SimpleNamespace(send_message=AsyncMock())
         self.followup = SimpleNamespace(send=AsyncMock())
-        self.delete_original_response = AsyncMock()
 
 
 def test_admin_restart_rejects_unauthorized() -> None:
@@ -26,7 +27,10 @@ def test_admin_restart_rejects_unauthorized() -> None:
         ),
         execute_restart=AsyncMock(),
     )
-    bot = SimpleNamespace(status_service=SimpleNamespace(), shutdown_grace_seconds=15)
+    bot = SimpleNamespace(
+        status_service=SimpleNamespace(record_pending_restart_ack=Mock(), clear_pending_restart_ack=Mock()),
+        shutdown_grace_seconds=15,
+    )
     cog = AdminCog(bot=bot, restart_service=restart_service)
     cog._shutdown_bot = AsyncMock()
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, roles=[]))
@@ -52,14 +56,18 @@ def test_admin_restart_clears_acknowledgement_on_success() -> None:
         ),
         execute_restart=AsyncMock(side_effect=fake_execute_restart),
     )
-    bot = SimpleNamespace(status_service=SimpleNamespace(), shutdown_grace_seconds=15)
+    status_service = SimpleNamespace(
+        record_pending_restart_ack=Mock(),
+        clear_pending_restart_ack=Mock(),
+    )
+    bot = SimpleNamespace(status_service=status_service, shutdown_grace_seconds=15)
     cog = AdminCog(bot=bot, restart_service=restart_service)
     cog._shutdown_bot = AsyncMock()
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, roles=[]))
 
     asyncio.run(cog.admin_restart.callback(cog, interaction))
 
-    interaction.delete_original_response.assert_awaited_once()
+    status_service.record_pending_restart_ack.assert_called_once()
     restart_service.execute_restart.assert_awaited_once()
 
 

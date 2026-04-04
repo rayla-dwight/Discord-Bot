@@ -111,6 +111,36 @@ def test_setup_hook_never_uses_global_command_sync(tmp_path: Path) -> None:
         assert isinstance(call.kwargs["guild"], discord.Object)
 
 
+def test_setup_hook_starts_restart_watchdog_when_pending_ack(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    status_service = SimpleNamespace(has_pending_restart_ack=lambda: True)
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=status_service,
+        status_channel_id=None,
+        command_guild_id=77,
+        shutdown_grace_seconds=15,
+        relationship_service=_relationship_service_for_test(tmp_path),
+        relationship_requests_channel_id=None,
+    )
+    bot.load_extension = AsyncMock()
+    bot.tree.clear_commands = Mock()
+    bot.tree.remove_command = Mock()
+    bot.tree.sync = AsyncMock()
+
+    created = {"task": None}
+
+    def fake_create_task(coro):
+        created["task"] = "watchdog"
+        coro.close()
+        return "watchdog"
+
+    monkeypatch.setattr(main.asyncio, "create_task", fake_create_task)
+
+    asyncio.run(bot.setup_hook())
+
+    assert bot._restart_status_watchdog == "watchdog"
+
+
 def test_setup_hook_requires_command_guild_id(tmp_path: Path) -> None:
     bot = main.AdoptionBot(
         restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
@@ -149,6 +179,31 @@ def test_on_ready_reports_online_when_channel_present(tmp_path: Path) -> None:
     status_service.report_online.assert_awaited_once_with(channel)
 
 
+def test_on_ready_reports_pending_restart_success_before_online(tmp_path: Path) -> None:
+    status_service = SimpleNamespace(
+        has_pending_restart_ack=lambda: True,
+        report_pending_restart_success=AsyncMock(),
+        report_online=AsyncMock(),
+    )
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=status_service,
+        status_channel_id=99,
+        command_guild_id=None,
+        shutdown_grace_seconds=15,
+        relationship_service=_relationship_service_for_test(tmp_path),
+        relationship_requests_channel_id=None,
+    )
+    bot._restart_status_watchdog = SimpleNamespace(cancel=Mock())
+    channel = object()
+    bot.get_channel = lambda _id: channel
+
+    asyncio.run(bot.on_ready())
+
+    status_service.report_pending_restart_success.assert_awaited_once_with(bot)
+    status_service.report_online.assert_awaited_once_with(channel)
+
+
 def test_on_ready_skips_when_no_status_channel(tmp_path: Path) -> None:
     status_service = SimpleNamespace(report_online=AsyncMock())
     bot = main.AdoptionBot(
@@ -164,6 +219,28 @@ def test_on_ready_skips_when_no_status_channel(tmp_path: Path) -> None:
     asyncio.run(bot.on_ready())
 
     status_service.report_online.assert_not_called()
+
+
+def test_restart_watchdog_reports_failure_after_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    status_service = SimpleNamespace(
+        has_pending_restart_ack=lambda: True,
+        report_pending_restart_failure=AsyncMock(),
+    )
+    bot = object.__new__(main.AdoptionBot)
+    bot.status_service = status_service
+
+    async def no_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(main.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(main, "RESTART_BOOT_TIMEOUT_SECONDS", 0)
+
+    asyncio.run(main.AdoptionBot._watch_pending_restart_status(bot))
+
+    status_service.report_pending_restart_failure.assert_awaited_once_with(
+        bot,
+        reason="The bot did not report ready within 0 seconds after restart.",
+    )
 
 
 def test_on_app_command_error_uses_interaction_response_when_not_done(tmp_path: Path) -> None:

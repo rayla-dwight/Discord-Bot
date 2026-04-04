@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from unittest.mock import Mock
 from unittest.mock import patch
 
 from bot.cogs.restart_cog import RestartCog
@@ -13,13 +14,18 @@ class DummyInteraction:
     def __init__(self, *, guild=None, user=None) -> None:
         self.guild = guild
         self.user = user
+        self.application_id = 12345
+        self.token = "interaction-token"
         self.response = SimpleNamespace(send_message=AsyncMock())
         self.followup = SimpleNamespace(send=AsyncMock())
-        self.delete_original_response = AsyncMock()
 
 
 def test_restart_rejects_dm() -> None:
-    cog = RestartCog(bot=SimpleNamespace(), restart_service=SimpleNamespace(), status_service=SimpleNamespace())
+    cog = RestartCog(
+        bot=SimpleNamespace(),
+        restart_service=SimpleNamespace(),
+        status_service=SimpleNamespace(record_pending_restart_ack=lambda **_kwargs: None, clear_pending_restart_ack=lambda: None),
+    )
     interaction = DummyInteraction(guild=None, user=SimpleNamespace(id=1, roles=[]))
 
     asyncio.run(cog.restart.callback(cog, interaction))
@@ -34,7 +40,11 @@ def test_restart_rejects_unauthorized() -> None:
         validate_restart_request=lambda _req: RestartDecision(allowed=False, reason="denied"),
         execute_restart=AsyncMock(),
     )
-    cog = RestartCog(bot=SimpleNamespace(), restart_service=restart_service, status_service=SimpleNamespace())
+    cog = RestartCog(
+        bot=SimpleNamespace(),
+        restart_service=restart_service,
+        status_service=SimpleNamespace(record_pending_restart_ack=lambda **_kwargs: None, clear_pending_restart_ack=lambda: None),
+    )
     cog._shutdown_bot = AsyncMock()
     user = SimpleNamespace(id=1, roles=[])
     interaction = DummyInteraction(guild=object(), user=user)
@@ -57,7 +67,11 @@ def test_restart_executes_when_authorized() -> None:
         validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"),
         execute_restart=AsyncMock(side_effect=fake_execute_restart),
     )
-    cog = RestartCog(bot=SimpleNamespace(), restart_service=restart_service, status_service=SimpleNamespace())
+    status_service = SimpleNamespace(
+        record_pending_restart_ack=Mock(),
+        clear_pending_restart_ack=Mock(),
+    )
+    cog = RestartCog(bot=SimpleNamespace(), restart_service=restart_service, status_service=status_service)
     cog._shutdown_bot = AsyncMock()
     user = SimpleNamespace(id=1, roles=[])
     interaction = DummyInteraction(guild=object(), user=user)
@@ -66,7 +80,7 @@ def test_restart_executes_when_authorized() -> None:
 
     restart_service.execute_restart.assert_awaited_once()
     interaction.followup.send.assert_not_called()
-    interaction.delete_original_response.assert_awaited_once()
+    status_service.record_pending_restart_ack.assert_called_once()
     embed = interaction.response.send_message.await_args.kwargs["embed"]
     assert embed.title == "Restart Authorized"
     assert "Audit ID" in embed.footer.text
@@ -77,13 +91,18 @@ def test_restart_sends_followup_when_execution_fails() -> None:
         validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"),
         execute_restart=AsyncMock(return_value=RestartDecision(allowed=False, reason="boom", reason_code="SHUTDOWN_FAILED")),
     )
-    cog = RestartCog(bot=SimpleNamespace(), restart_service=restart_service, status_service=SimpleNamespace())
+    status_service = SimpleNamespace(
+        record_pending_restart_ack=Mock(),
+        clear_pending_restart_ack=Mock(),
+    )
+    cog = RestartCog(bot=SimpleNamespace(), restart_service=restart_service, status_service=status_service)
     user = SimpleNamespace(id=1, roles=[])
     interaction = DummyInteraction(guild=object(), user=user)
 
     asyncio.run(cog.restart.callback(cog, interaction))
 
     interaction.followup.send.assert_awaited_once()
+    status_service.clear_pending_restart_ack.assert_called_once()
     embed = interaction.followup.send.await_args.kwargs["embed"]
     assert embed.title == "Restart Failed"
     assert "Reason Code: SHUTDOWN_FAILED" in embed.footer.text
@@ -101,7 +120,11 @@ def test_restart_passes_member_role_ids_to_restart_service() -> None:
         execute_restart=AsyncMock(return_value=RestartDecision(allowed=True, reason="done", reason_code="RESTART_INITIATED")),
     )
     bot = SimpleNamespace(shutdown_grace_seconds=15)
-    cog = RestartCog(bot=bot, restart_service=restart_service, status_service=SimpleNamespace())
+    cog = RestartCog(
+        bot=bot,
+        restart_service=restart_service,
+        status_service=SimpleNamespace(record_pending_restart_ack=lambda **_kwargs: None, clear_pending_restart_ack=lambda: None),
+    )
     user = SimpleNamespace(id=1, roles=[SimpleNamespace(id=10), SimpleNamespace(id=20)])
     interaction = DummyInteraction(guild=object(), user=user)
 
@@ -123,7 +146,11 @@ def test_restart_uses_empty_role_ids_for_non_member_user() -> None:
         validate_restart_request=validate_restart_request,
         execute_restart=AsyncMock(),
     )
-    cog = RestartCog(bot=SimpleNamespace(), restart_service=restart_service, status_service=SimpleNamespace())
+    cog = RestartCog(
+        bot=SimpleNamespace(),
+        restart_service=restart_service,
+        status_service=SimpleNamespace(record_pending_restart_ack=lambda **_kwargs: None, clear_pending_restart_ack=lambda: None),
+    )
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, roles=[SimpleNamespace(id=99)]))
 
     asyncio.run(cog.restart.callback(cog, interaction))
@@ -132,13 +159,17 @@ def test_restart_uses_empty_role_ids_for_non_member_user() -> None:
     assert captured_request["value"].role_ids == set()
 
 
-def test_restart_acknowledgement_is_ephemeral_and_auto_clears() -> None:
+def test_restart_acknowledgement_is_ephemeral_and_persists_until_followup_state() -> None:
     restart_service = SimpleNamespace(
         validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"),
         execute_restart=AsyncMock(return_value=RestartDecision(allowed=True, reason="done", reason_code="RESTART_INITIATED")),
     )
     bot = SimpleNamespace(shutdown_grace_seconds=20)
-    cog = RestartCog(bot=bot, restart_service=restart_service, status_service=SimpleNamespace())
+    status_service = SimpleNamespace(
+        record_pending_restart_ack=Mock(),
+        clear_pending_restart_ack=Mock(),
+    )
+    cog = RestartCog(bot=bot, restart_service=restart_service, status_service=status_service)
     user = SimpleNamespace(id=1, roles=[])
     interaction = DummyInteraction(guild=object(), user=user)
 
@@ -146,7 +177,8 @@ def test_restart_acknowledgement_is_ephemeral_and_auto_clears() -> None:
 
     kwargs = interaction.response.send_message.await_args.kwargs
     assert kwargs["ephemeral"] is True
-    assert kwargs["delete_after"] == 50
+    assert "delete_after" not in kwargs
+    status_service.record_pending_restart_ack.assert_called_once()
     assert "Audit ID" in kwargs["embed"].footer.text
 
 
