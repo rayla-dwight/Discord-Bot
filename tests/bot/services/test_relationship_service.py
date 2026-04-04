@@ -53,13 +53,23 @@ def test_duplicate_request_blocked(tmp_path) -> None:
     assert second.reason_code == "DUPLICATE_RELATIONSHIP"
 
 
-def test_exclusive_relationship_conflict(tmp_path) -> None:
+def test_significant_other_allows_multiple_partners_by_default(tmp_path) -> None:
     service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
     first = service.create_request(subject_id=1, relationship_type="significant_other", object_id=2)
     assert first.allowed is True
     assert service.accept_request(request_id=first.request_id or "", confirmer_id=2).allowed is True
 
     second = service.create_request(subject_id=1, relationship_type="significant_other", object_id=3)
+    assert second.allowed is True
+
+
+def test_exclusive_significant_other_blocks_second_partner(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    first = service.create_request(subject_id=1, relationship_type="exclusive_significant_other", object_id=2)
+    assert first.allowed is True
+    assert service.accept_request(request_id=first.request_id or "", confirmer_id=2).allowed is True
+
+    second = service.create_request(subject_id=1, relationship_type="exclusive_significant_other", object_id=3)
     assert second.allowed is False
     assert second.reason_code == "EXCLUSIVE_CONFLICT"
 

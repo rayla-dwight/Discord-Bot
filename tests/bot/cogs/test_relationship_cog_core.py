@@ -543,17 +543,15 @@ def test_full_relationship_lifecycle_reject(tmp_path):
     assert len(active) == 0
 
 
-def test_exclusive_relationship_prevents_second_request(tmp_path):
-    """Test exclusive constraint prevents multiple concurrent requests."""
+def test_significant_other_supports_poly_relationships(tmp_path):
+    """Test users can have multiple significant-other relationships by default."""
     cog = make_cog(tmp_path)
     
-    # Create and accept first exclusive relationship
+    # Create and accept first significant-other relationship
     req1 = cog.relationship_service.create_request(subject_id=111, relationship_type="significant_other", object_id=222)
     cog.relationship_service.accept_request(request_id=req1.request_id, confirmer_id=222)
     
-    # Try to create second exclusive relationship with different user
+    # Create second significant-other relationship with a different user
     req2 = cog.relationship_service.create_request(subject_id=111, relationship_type="significant_other", object_id=333)
     
-    # Should fail due to exclusive constraint
-    assert not req2.allowed
-    assert "EXCLUSIVE_CONFLICT" in str(req2.reason_code)
+    assert req2.allowed
