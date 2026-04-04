@@ -58,8 +58,8 @@ def test_create_with_no_creatable_types(tmp_path):
     cog = make_cog(tmp_path)
     
     # Remove all creatable types
-    cog.relationship_service.admin_remove_relationship_type(relationship_type="owns_pet")
-    cog.relationship_service.admin_remove_relationship_type(relationship_type="significant_other")
+    for relationship_type, _definition in list(cog.relationship_service.list_relationship_types(creatable_only=True)):
+        cog.relationship_service.admin_remove_relationship_type(relationship_type=relationship_type)
     
     target_user = SimpleNamespace(id=222, display_name="Target")
     interaction = create_interaction()
