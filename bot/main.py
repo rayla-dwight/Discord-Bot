@@ -126,6 +126,10 @@ class AdoptionBot(commands.Bot):
         if self._restart_status_watchdog is not None:
             self._restart_status_watchdog.cancel()
             self._restart_status_watchdog = None
+        try:
+            await self.change_presence(status=discord.Status.online)
+        except Exception:
+            logger.warning("Failed to set bot presence to online during ready.", exc_info=True)
         has_pending_restart_ack = getattr(self.status_service, "has_pending_restart_ack", lambda: False)
         if has_pending_restart_ack():
             try:

@@ -193,9 +193,11 @@ def test_on_ready_fetches_status_channel_when_cache_misses(tmp_path: Path) -> No
     channel = object()
     bot.get_channel = lambda _id: None
     bot.fetch_channel = AsyncMock(return_value=channel)
+    bot.change_presence = AsyncMock()
 
     asyncio.run(bot.on_ready())
 
+    bot.change_presence.assert_awaited_once_with(status=discord.Status.online)
     bot.fetch_channel.assert_awaited_once_with(99)
     status_service.report_online.assert_awaited_once_with(channel)
 
@@ -279,9 +281,11 @@ def test_on_ready_tolerates_report_online_failure(tmp_path: Path) -> None:
     )
     channel = object()
     bot.get_channel = lambda _id: channel
+    bot.change_presence = AsyncMock()
 
     asyncio.run(bot.on_ready())
 
+    bot.change_presence.assert_awaited_once_with(status=discord.Status.online)
     status_service.report_online.assert_awaited_once_with(channel)
 
 
