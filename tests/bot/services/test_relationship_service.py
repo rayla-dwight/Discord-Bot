@@ -16,7 +16,47 @@ def test_create_request_creates_forward_and_reverse_rows(tmp_path) -> None:
     assert len(rows) == 2
     assert {row.relationship_type for row in rows} == {"owns_pet", "owned_by"}
     assert {row.status for row in rows} == {"pending"}
+    assert {row.request_id for row in rows} == {decision.request_id}
+    assert {row.initiator_id for row in rows} == {10}
     assert all(row.metadata["attributes"] == {"temporary": False, "active": True} for row in rows)
+
+
+def test_initialize_backfills_lifecycle_status_from_legacy_status(tmp_path) -> None:
+    db_path = tmp_path / "relationships.sqlite3"
+    with sqlite3.connect(str(db_path)) as conn:
+        conn.execute(
+            """
+            CREATE TABLE relationships (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                subject_id INTEGER NOT NULL,
+                relationship_type TEXT NOT NULL,
+                object_id INTEGER NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('pending','accepted','rejected')),
+                created_at TEXT NOT NULL,
+                confirmed_at TEXT,
+                expires_at TEXT,
+                metadata TEXT
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO relationships
+            (subject_id, relationship_type, object_id, status, created_at, confirmed_at, expires_at, metadata)
+            VALUES (1, 'owns_pet', 2, 'rejected', '2026-01-01T00:00:00+00:00', NULL, NULL, '{}')
+            """
+        )
+        conn.commit()
+
+    service = RelationshipService(db_path=str(db_path))
+
+    rows = service.debug_relationships(user_id=1)
+    assert len(rows) == 1
+    assert rows[0].status == "rejected"
+
+    with service._connect() as conn:
+        reloaded = conn.execute("SELECT lifecycle_status FROM relationships WHERE id = 1").fetchone()
+    assert reloaded["lifecycle_status"] == "rejected"
 
 
 def test_accept_request_transitions_both_rows(tmp_path) -> None:
@@ -29,6 +69,7 @@ def test_accept_request_transitions_both_rows(tmp_path) -> None:
     rows = service.debug_relationships(request_id=create.request_id)
     assert {row.status for row in rows} == {"accepted"}
     assert all(row.confirmed_at is not None for row in rows)
+    assert all(row.confirmed_by_user_id == 200 for row in rows)
 
 
 def test_reject_request_transitions_both_rows(tmp_path) -> None:
@@ -40,6 +81,8 @@ def test_reject_request_transitions_both_rows(tmp_path) -> None:
     assert rejected.allowed is True
     rows = service.debug_relationships(request_id=create.request_id)
     assert {row.status for row in rows} == {"rejected"}
+    assert all(row.rejected_at is not None for row in rows)
+    assert all(row.rejected_by_user_id == 200 for row in rows)
 
 
 def test_duplicate_request_blocked(tmp_path) -> None:
@@ -108,7 +151,7 @@ def test_accept_request_for_users_requires_unique_pending_request(tmp_path) -> N
     assert accepted.reason_code == "MULTIPLE_PENDING_REQUESTS"
 
 
-def test_cancel_request_for_users_marks_pending_as_rejected(tmp_path) -> None:
+def test_cancel_request_for_users_marks_pending_as_cancelled(tmp_path) -> None:
     service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
     create = service.create_request(subject_id=100, relationship_type="owns_pet", object_id=200)
     assert create.allowed is True
@@ -118,7 +161,25 @@ def test_cancel_request_for_users_marks_pending_as_rejected(tmp_path) -> None:
     assert cancelled.allowed is True
     assert cancelled.reason_code == "REQUEST_CANCELLED"
     rows = service.debug_relationships(request_id=create.request_id)
-    assert {row.status for row in rows} == {"rejected"}
+    assert {row.status for row in rows} == {"cancelled"}
+
+
+def test_cancel_request_for_users_preserves_request_id_and_clears_confirmation(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    create = service.create_request(subject_id=100, relationship_type="owns_pet", object_id=200)
+
+    cancelled = service.cancel_request_for_users(initiator_id=100, target_id=200)
+
+    assert cancelled.allowed is True
+    assert cancelled.request_id == create.request_id
+    rows = service.debug_relationships(request_id=create.request_id)
+    assert all(row.confirmed_at is None for row in rows)
+    assert all(row.request_id == create.request_id for row in rows)
+    assert all(row.initiator_id == 100 for row in rows)
+    assert all(row.cancelled_at is not None for row in rows)
+    assert all(row.cancelled_by_user_id == 100 for row in rows)
+    assert all(row.metadata["request_id"] == create.request_id for row in rows)
+    assert all(row.metadata["initiator_id"] == 100 for row in rows)
 
 
 def test_cancel_request_for_users_cancels_all_pending_pairs_for_target(tmp_path) -> None:
@@ -135,8 +196,8 @@ def test_cancel_request_for_users_cancels_all_pending_pairs_for_target(tmp_path)
     assert cancelled.request_id is None
     first_rows = service.debug_relationships(request_id=first.request_id)
     second_rows = service.debug_relationships(request_id=second.request_id)
-    assert {row.status for row in first_rows} == {"rejected"}
-    assert {row.status for row in second_rows} == {"rejected"}
+    assert {row.status for row in first_rows} == {"cancelled"}
+    assert {row.status for row in second_rows} == {"cancelled"}
 
 
 def test_get_pending_request_id_for_users_returns_request_id(tmp_path) -> None:
@@ -151,7 +212,7 @@ def test_get_pending_request_id_for_users_returns_request_id(tmp_path) -> None:
     assert result.request_id == create.request_id
 
 
-def test_end_relationship_for_users_marks_accepted_as_rejected(tmp_path) -> None:
+def test_end_relationship_for_users_marks_accepted_as_ended(tmp_path) -> None:
     service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
     create = service.create_request(subject_id=100, relationship_type="owns_pet", object_id=200)
     assert create.allowed is True
@@ -162,7 +223,26 @@ def test_end_relationship_for_users_marks_accepted_as_rejected(tmp_path) -> None
     assert ended.allowed is True
     assert ended.reason_code == "RELATIONSHIP_ENDED"
     rows = service.debug_relationships(request_id=create.request_id)
-    assert {row.status for row in rows} == {"rejected"}
+    assert {row.status for row in rows} == {"ended"}
+
+
+def test_end_relationship_for_users_clears_confirmation_but_keeps_request_identity(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    create = service.create_request(subject_id=100, relationship_type="owns_pet", object_id=200)
+    assert service.accept_request(request_id=create.request_id or "", confirmer_id=200).allowed is True
+
+    ended = service.end_relationship_for_users(user_id=100, partner_id=200)
+
+    assert ended.allowed is True
+    assert ended.request_id == create.request_id
+    rows = service.debug_relationships(request_id=create.request_id)
+    assert all(row.confirmed_at is None for row in rows)
+    assert all(row.request_id == create.request_id for row in rows)
+    assert all(row.initiator_id == 100 for row in rows)
+    assert all(row.ended_at is not None for row in rows)
+    assert all(row.ended_by_user_id == 100 for row in rows)
+    assert all(row.metadata["request_id"] == create.request_id for row in rows)
+    assert all(row.metadata["initiator_id"] == 100 for row in rows)
 
 
 def test_end_relationship_for_users_requires_active_relationship(tmp_path) -> None:
@@ -192,7 +272,7 @@ def test_end_relationship_for_users_can_disambiguate_by_relationship_type(tmp_pa
     assert ended.request_id == owns_pet.request_id
 
 
-def test_end_all_relationships_for_user_marks_all_active_as_rejected(tmp_path) -> None:
+def test_end_all_relationships_for_user_marks_all_active_as_ended(tmp_path) -> None:
     service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
     a = service.create_request(subject_id=100, relationship_type="owns_pet", object_id=200)
     b = service.create_request(subject_id=100, relationship_type="significant_other", object_id=300)
@@ -203,8 +283,8 @@ def test_end_all_relationships_for_user_marks_all_active_as_rejected(tmp_path) -
     assert result.ended_pairs == 2
     rows_a = service.debug_relationships(request_id=a.request_id)
     rows_b = service.debug_relationships(request_id=b.request_id)
-    assert {row.status for row in rows_a} == {"rejected"}
-    assert {row.status for row in rows_b} == {"rejected"}
+    assert {row.status for row in rows_a} == {"ended"}
+    assert {row.status for row in rows_b} == {"ended"}
 
 
 def test_admin_update_request_updates_core_fields_for_pair(tmp_path) -> None:
@@ -233,6 +313,75 @@ def test_admin_update_request_updates_core_fields_for_pair(tmp_path) -> None:
     assert {row.created_at for row in rows} == {"2026-01-01T00:00:00+00:00"}
     assert {row.confirmed_at for row in rows} == {"2026-01-01T01:00:00+00:00"}
     assert all(row.metadata["note"] == "admin edit" for row in rows)
+
+
+def test_admin_update_request_rewrites_initiator_to_new_subject_and_preserves_request_id(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    create = service.create_request(subject_id=10, relationship_type="owns_pet", object_id=20)
+
+    updated = service.admin_update_request(
+        request_id=create.request_id or "",
+        subject_id=11,
+        object_id=22,
+        metadata={"note": "admin edit"},
+    )
+
+    assert updated.allowed is True
+    rows = service.debug_relationships(request_id=create.request_id)
+    assert len(rows) == 2
+    assert all(row.request_id == create.request_id for row in rows)
+    assert all(row.initiator_id == 11 for row in rows)
+    assert all(row.metadata["request_id"] == create.request_id for row in rows)
+    assert all(row.metadata["initiator_id"] == 11 for row in rows)
+
+
+def test_initialize_backfills_request_identity_columns_from_metadata(tmp_path) -> None:
+    db_path = tmp_path / "relationships.sqlite3"
+    with sqlite3.connect(str(db_path)) as conn:
+        conn.execute(
+            """
+            CREATE TABLE relationships (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                subject_id INTEGER NOT NULL,
+                relationship_type TEXT NOT NULL,
+                object_id INTEGER NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('pending','accepted','rejected')),
+                created_at TEXT NOT NULL,
+                confirmed_at TEXT,
+                expires_at TEXT,
+                metadata TEXT
+            )
+            """
+        )
+        metadata = (
+            '{"request_id": "REL-000123", "initiator_id": 42, '
+            '"attributes": {"temporary": false, "active": true}}'
+        )
+        conn.execute(
+            """
+            INSERT INTO relationships
+            (subject_id, relationship_type, object_id, status, created_at, confirmed_at, expires_at, metadata)
+            VALUES (42, 'owns_pet', 99, 'pending', '2026-01-01T00:00:00+00:00', NULL, NULL, ?)
+            """,
+            (metadata,),
+        )
+        conn.commit()
+
+    service = RelationshipService(db_path=str(db_path))
+
+    rows = service.debug_relationships(request_id="REL-000123")
+    assert len(rows) == 1
+    assert rows[0].request_id == "REL-000123"
+    assert rows[0].initiator_id == 42
+    assert rows[0].metadata["request_id"] == "REL-000123"
+    assert rows[0].metadata["initiator_id"] == 42
+
+    with service._connect() as conn:
+        reloaded = conn.execute(
+            "SELECT request_id, initiator_id FROM relationships WHERE id = 1"
+        ).fetchone()
+    assert reloaded["request_id"] == "REL-000123"
+    assert reloaded["initiator_id"] == 42
 
 
 def test_create_request_rejects_unknown_relationship_type(tmp_path) -> None:
@@ -557,13 +706,40 @@ def test_cleanup_expired_relationships_removes_expired(tmp_path) -> None:
         conn.execute("UPDATE relationships SET expires_at = '2000-01-01T00:00:00'")
         conn.commit()
 
-    # Cleanup should remove them
+    # Cleanup should transition them to expired
     removed = service.cleanup_expired_relationships()
     assert removed == 2  # Both rows
 
-    # Check no relationships left
-    rows = service.list_relationships(user_id=10, status=None)
-    assert len(rows) == 0
+    rows = service.debug_relationships(request_id=decision.request_id)
+    assert len(rows) == 2
+    assert {row.status for row in rows} == {"expired"}
+    assert all(row.expired_at is not None for row in rows)
+
+
+def test_cleanup_expired_relationships_marks_even_accepted_history_as_expired(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    decision = service.create_request(
+        subject_id=10,
+        relationship_type="trial",
+        object_id=20,
+    )
+    assert decision.allowed is True
+    assert service.accept_request(request_id=decision.request_id or "", confirmer_id=20).allowed is True
+
+    with service._connect() as conn:
+        conn.execute(
+            "UPDATE relationships SET expires_at = '2000-01-01T00:00:00+00:00' WHERE metadata LIKE ?",
+            (f'%"request_id": "{decision.request_id}"%',),
+        )
+        conn.commit()
+
+    removed = service.cleanup_expired_relationships()
+
+    assert removed == 2
+    rows = service.debug_relationships(request_id=decision.request_id)
+    assert len(rows) == 2
+    assert {row.status for row in rows} == {"expired"}
+    assert all(row.expired_at is not None for row in rows)
 
 
 def test_trial_relationship_defaults_to_7_day_expiration(tmp_path) -> None:

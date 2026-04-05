@@ -9,7 +9,7 @@
 - **Operational state:** Supervisor-compatible restart flow and runtime override controls are in place.
 - **Command registration policy:** Slash commands are intended to be registered directly to the configured guild via `COMMAND_GUILD_ID`, not synced globally.
 - **Domain state:** Relationship workflows include request lifecycle, admin controls, channel-based interaction support, and a unified `/admin ...` command tree with confirmations, cooldowns, guided flows, and moderator-facing config controls.
-- **Quality state:** Full test suite is green, with recent regression coverage added for guild-scoped sync, admin confirmations/cooldowns, report escalation, dashboard rehydration, periodic cleanup scheduling, and managed ephemeral response cleanup.
+- **Quality state:** Full test suite is green, with recent regression coverage added for guild-scoped sync, admin confirmations/cooldowns, report escalation, dashboard rehydration, periodic cleanup scheduling, managed ephemeral response cleanup, and relationship-service schema/backfill compatibility.
 
 ---
 
@@ -72,7 +72,7 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 7. **[DONE]** Relationship UX cleanup for pending visibility, single-row relationship view output, relationship IDs, and end/cancel member selection flows.
 8. **[DONE]** Managed ephemeral response cleanup across primary user/admin interaction surfaces.
 9. **[DONE]** Testing stabilization for constructor drift, restart/admin assertions, and request-channel test-double alignment.
-10. **[TODO]** Relationship model overhaul: separate lifecycle semantics, reduce metadata overloading, and move toward relationship-centric service abstractions.
+10. **[IN_PROGRESS]** Relationship model overhaul: separate lifecycle semantics, reduce metadata overloading, and move toward relationship-centric service abstractions.
 
 ### D) Reliability and operations
 
@@ -94,7 +94,7 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 4. **[TODO]** Family tree visualization system: implement `/family_tree` in `bot/cogs/relationship_cog.py` with traversal logic in `bot/services/relationship_service.py`.
 5. **[TODO]** Chaos-style resilience simulations: add restart/Discord API fault-injection coverage to validate graceful degradation behavior.
 6. **[DONE]** Admin-surface hardening: relationship-type and announcement-template mutation flows remain developer-only.
-7. **[TODO]** Relationship model overhaul: clarify status semantics, promote key metadata to first-class columns, and improve lifecycle/audit fidelity.
+7. **[IN_PROGRESS]** Relationship model overhaul: clarify status semantics, promote key metadata to first-class columns, and improve lifecycle/audit fidelity.
 
 ## Future task list
 
@@ -104,7 +104,7 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 4. **[TODO]** Final admin ownership cleanup: move or retire legacy admin-only helpers still living in `relationship_cog.py`.
 5. **[TODO]** Operator documentation pass: permissions matrix, migration notes, rollback guidance, and release notes for the `/admin ...` surface.
 6. **[TODO]** Audit trail policy: define moderator log destination, retention, and which destructive actions must emit staff-visible records.
-7. **[TODO]** Relationship model refactor planning and migration safety work before major schema changes.
+7. **[IN_PROGRESS]** Relationship model refactor planning and migration safety work before major schema changes.
 
 ---
 
@@ -134,14 +134,15 @@ This workstream is now considered merged into the main development plan rather t
 ## Relationship model overhaul backlog
 
 1. **[TODO]** Split request-state semantics from relationship-state semantics so `rejected`, `cancelled`, `ended`, and `expired` are distinct lifecycle outcomes.
-2. **[TODO]** Promote `request_id`, `initiator_id`, and other core identity fields out of `metadata` into first-class columns.
+2. **[IN_PROGRESS]** Promote `request_id`, `initiator_id`, and other core identity fields out of `metadata` into first-class columns.
+   Compatibility pass complete: `request_id` and `initiator_id` now exist as first-class columns in `relationships`, with startup backfill for older databases and regression coverage for migration safety.
 3. **[TODO]** Add explicit lifecycle timestamps and actor fields such as `ended_at`, `cancelled_at`, `rejected_at`, `confirmed_by_user_id`, and `ended_by_user_id`.
 4. **[TODO]** Decide whether to keep paired forward/reverse rows or replace them with a single logical relationship record plus directional presentation logic.
 5. **[TODO]** Introduce relationship-centric service read models so cogs do not need to manually collapse/dedupe row pairs.
 6. **[TODO]** Replace `attributes: dict[str, bool]` with a typed relationship-type configuration shape that can express expiration, visibility, and announcement behavior.
 7. **[TODO]** Rework admin mutation paths so structural edits re-run invariants instead of directly bypassing lifecycle validation.
 8. **[TODO]** Change expiration cleanup from hard-delete-by-default to an explicit archive/expire policy decision.
-9. **[TODO]** Add migration and regression coverage that pins current behavior before a schema redesign begins.
+9. **[DONE]** Add migration and regression coverage that pins current behavior before a schema redesign begins.
 
 ---
 

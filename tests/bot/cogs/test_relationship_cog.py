@@ -274,6 +274,36 @@ def test_on_ready_fetches_dashboard_channel_when_cache_misses(monkeypatch) -> No
     assert cog.relationship_dashboard_message_id == 555
 
 
+def test_on_ready_tolerates_dashboard_channel_fetch_failure_and_next_command_still_works(monkeypatch) -> None:
+    monkeypatch.setattr("bot.cogs.relationship_cog.load_runtime_overrides", lambda: {})
+    monkeypatch.setattr("bot.cogs.relationship_cog.save_runtime_overrides", lambda _overrides: None)
+    service = SimpleNamespace(
+        list_relationships=lambda **_kwargs: [],
+        update_user_display_name=lambda **_kwargs: None,
+    )
+    bot = SimpleNamespace(
+        relationship_dashboard_channel_id=999,
+        relationship_dashboard_message_id=None,
+        get_channel=lambda _id: None,
+        fetch_channel=AsyncMock(
+            side_effect=discord.HTTPException(
+                response=SimpleNamespace(status=503, reason="Unavailable"),
+                message="fetch failed",
+            )
+        ),
+        user=SimpleNamespace(id=77),
+    )
+    cog = RelationshipCog(bot=bot, relationship_service=service, restart_service=SimpleNamespace())
+
+    asyncio.run(cog.on_ready())
+
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="RestartUser"))
+    asyncio.run(cog.relationship.callback(cog, interaction, action="view"))
+
+    bot.fetch_channel.assert_awaited_once_with(999)
+    assert "No relationships found" in interaction.response.send_message.await_args.args[0]
+
+
 def test_on_ready_rehydrates_existing_dashboard_by_marker(monkeypatch) -> None:
     monkeypatch.setattr("bot.cogs.relationship_cog.load_runtime_overrides", lambda: {})
     monkeypatch.setattr("bot.cogs.relationship_cog.save_runtime_overrides", lambda _overrides: None)

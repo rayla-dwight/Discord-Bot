@@ -820,6 +820,9 @@ class AdminQuickUpdateValueSelect(discord.ui.Select):
             discord.SelectOption(label="Pending", value="pending"),
             discord.SelectOption(label="Accepted", value="accepted"),
             discord.SelectOption(label="Rejected", value="rejected"),
+            discord.SelectOption(label="Cancelled", value="cancelled"),
+            discord.SelectOption(label="Ended", value="ended"),
+            discord.SelectOption(label="Expired", value="expired"),
             discord.SelectOption(label="Keep Current", value="keep"),
             discord.SelectOption(label="Set to Now", value="set_now"),
             discord.SelectOption(label="Clear Value", value="clear"),
@@ -1318,10 +1321,7 @@ class RelationshipCog(commands.Cog):
         rows = self.relationship_service.debug_relationships(user_id=user_id, request_id=None)
         request_ids: list[str] = []
         for row in reversed(rows):
-            metadata = getattr(row, "metadata", {})
-            if not isinstance(metadata, dict):
-                continue
-            request_id = metadata.get("request_id")
+            request_id = self._row_request_id(row)
             if isinstance(request_id, str) and request_id not in request_ids:
                 request_ids.append(request_id)
             if len(request_ids) >= 25:
@@ -1334,11 +1334,9 @@ class RelationshipCog(commands.Cog):
             return None
         rows_by_recent = sorted(rows, key=lambda row: row.created_at, reverse=True)
         for row in rows_by_recent:
-            metadata = getattr(row, "metadata", {})
-            if isinstance(metadata, dict):
-                request_id = metadata.get("request_id")
-                if isinstance(request_id, str):
-                    return request_id
+            request_id = self._row_request_id(row)
+            if isinstance(request_id, str):
+                return request_id
         return None
 
     def _collapse_relationship_rows_for_view(self, *, rows: list[object], perspective_user_id: int) -> list[object]:
@@ -1346,8 +1344,7 @@ class RelationshipCog(commands.Cog):
         seen_request_ids: set[str] = set()
 
         for row in rows:
-            metadata = getattr(row, "metadata", {})
-            request_id = metadata.get("request_id") if isinstance(metadata, dict) else None
+            request_id = self._row_request_id(row)
             if not isinstance(request_id, str) or not request_id:
                 collapsed.append(row)
                 continue
@@ -1361,8 +1358,7 @@ class RelationshipCog(commands.Cog):
                         for candidate in rows
                         if candidate is not row
                         and getattr(candidate, "subject_id", None) == perspective_user_id
-                        and isinstance(getattr(candidate, "metadata", None), dict)
-                        and getattr(candidate, "metadata", {}).get("request_id") == request_id
+                        and self._row_request_id(candidate) == request_id
                     ),
                     None,
                 )
@@ -1375,6 +1371,30 @@ class RelationshipCog(commands.Cog):
         return collapsed
 
     def _build_admin_quick_action_view(self, action: str) -> discord.ui.View | None:
+        return None
+
+    @staticmethod
+    def _row_request_id(row: object) -> str | None:
+        request_id = getattr(row, "request_id", None)
+        if isinstance(request_id, str) and request_id:
+            return request_id
+        metadata = getattr(row, "metadata", {})
+        if isinstance(metadata, dict):
+            metadata_request_id = metadata.get("request_id")
+            if isinstance(metadata_request_id, str) and metadata_request_id:
+                return metadata_request_id
+        return None
+
+    @staticmethod
+    def _row_initiator_id(row: object) -> int | None:
+        initiator_id = getattr(row, "initiator_id", None)
+        if isinstance(initiator_id, int):
+            return initiator_id
+        metadata = getattr(row, "metadata", {})
+        if isinstance(metadata, dict):
+            metadata_initiator_id = metadata.get("initiator_id")
+            if isinstance(metadata_initiator_id, int):
+                return metadata_initiator_id
         return None
 
     def _relationship_display_name(self, relationship_type: str) -> str:
@@ -1432,8 +1452,7 @@ class RelationshipCog(commands.Cog):
             created_at = getattr(row, "created_at", None) or ""
             since = str(created_at)[:10]
             status = str(getattr(row, "status", "") or "")[:9]
-            metadata = getattr(row, "metadata", {})
-            request_id = metadata.get("request_id") if isinstance(metadata, dict) else None
+            request_id = self._row_request_id(row)
             partner = display_names.get(partner_id, f"<@{partner_id}>")
             lines.append(f"**{index}.** {partner} — **{relationship_type}**")
             lines.append(f"Status: `{status}`")
@@ -1498,7 +1517,16 @@ class RelationshipCog(commands.Cog):
             )
             return
         embed = discord.Embed(title=title, description=description, color=color)
-        await channel.send(embed=embed)
+        try:
+            await channel.send(embed=embed)
+        except (discord.HTTPException, discord.Forbidden):
+            logger.warning(
+                "Failed to send relationship update. guild_id=%s channel_id=%s title=%s",
+                guild.id,
+                self.relationship_updates_channel_id,
+                title,
+                exc_info=True,
+            )
 
     async def _post_relationship_report(
         self,
@@ -1507,9 +1535,9 @@ class RelationshipCog(commands.Cog):
         request_id: str,
         reporter_id: int,
         audit_id: str,
-    ) -> bool:
+    ) -> str:
         if guild is None or self.relationship_updates_channel_id is None:
-            return False
+            return "unavailable"
 
         channel = guild.get_channel(self.relationship_updates_channel_id)
         if channel is None:
@@ -1520,7 +1548,7 @@ class RelationshipCog(commands.Cog):
                 request_id,
                 audit_id,
             )
-            return False
+            return "unavailable"
 
         rows = self.relationship_service.debug_relationships(request_id=request_id)
         if rows:
@@ -1550,7 +1578,18 @@ class RelationshipCog(commands.Cog):
             audit_id=audit_id,
             next_step="Review the request context and decide whether moderator follow-up is needed.",
         )
-        await channel.send(embed=embed)
+        try:
+            await channel.send(embed=embed)
+        except (discord.HTTPException, discord.Forbidden):
+            logger.warning(
+                "Failed to send relationship report escalation. guild_id=%s channel_id=%s request_id=%s audit_id=%s",
+                guild.id,
+                self.relationship_updates_channel_id,
+                request_id,
+                audit_id,
+                exc_info=True,
+            )
+            return "failed"
         logger.info(
             "audit.relationship_request.reported guild_id=%s request_id=%s reporter_id=%s audit_id=%s",
             guild.id,
@@ -1558,7 +1597,7 @@ class RelationshipCog(commands.Cog):
             reporter_id,
             audit_id,
         )
-        return True
+        return "sent"
 
     async def _maybe_post_admin_relationship_announcement(
         self,
@@ -1579,7 +1618,7 @@ class RelationshipCog(commands.Cog):
         announcement_action: str | None = None
         if current_status == "accepted" and previous_status != "accepted":
             announcement_action = "created"
-        elif current_status == "rejected" and previous_status == "accepted":
+        elif current_status in {"rejected", "ended", "expired"} and previous_status == "accepted":
             announcement_action = "ended"
 
         if announcement_action is None:
@@ -2300,30 +2339,37 @@ class RelationshipCog(commands.Cog):
 
         if action == "report":
             audit_id = generate_admin_audit_id(prefix="RELRPT")
-            escalated = await self._post_relationship_report(
+            report_delivery = await self._post_relationship_report(
                 guild=interaction.guild,
                 request_id=request_id,
                 reporter_id=interaction.user.id,
                 audit_id=audit_id,
             )
+            if report_delivery == "sent":
+                description = "Thanks. This request has been flagged for moderator review."
+                style = "warning"
+                reason_code = "REPORT_ESCALATED"
+                next_step = "Moderators can review the staff channel entry for this request."
+            elif report_delivery == "failed":
+                description = "Thanks. Your report was recorded, but delivery to the moderator review channel failed."
+                style = "warning"
+                reason_code = "REPORT_DELIVERY_FAILED"
+                next_step = "Ask staff to check the relationship updates channel permissions and retry if needed."
+            else:
+                description = "Thanks. Your report was recorded, but no moderator review channel is configured right now."
+                style = "info"
+                reason_code = "REPORT_RECORDED_NO_DESTINATION"
+                next_step = "Ask staff to configure the relationship updates channel so reports reach the moderation queue."
             await self._send_ephemeral(
                 interaction,
                 embed=build_admin_embed(
                     title="Report Submitted",
-                    description=(
-                        "Thanks. This request has been flagged for moderator review."
-                        if escalated
-                        else "Thanks. Your report was recorded, but no moderator review channel is configured right now."
-                    ),
-                    style="warning" if escalated else "info",
+                    description=description,
+                    style=style,
                     action="relationship.request.report",
-                    reason_code="REPORT_ESCALATED" if escalated else "REPORT_RECORDED_NO_DESTINATION",
+                    reason_code=reason_code,
                     audit_id=audit_id,
-                    next_step=(
-                        "Moderators can review the staff channel entry for this request."
-                        if escalated
-                        else "Ask staff to configure the relationship updates channel so reports reach the moderation queue."
-                    ),
+                    next_step=next_step,
                 ),
             )
             return
@@ -2546,7 +2592,7 @@ class RelationshipCog(commands.Cog):
             subject_id=subject.id if subject is not None else None,
             relationship_type=relationship_type,
             object_id=object_user.id if object_user is not None else None,
-            status=status if status in {"pending", "accepted", "rejected"} else None,
+            status=status if status in {"pending", "accepted", "rejected", "cancelled", "ended", "expired"} else None,
             created_at=created_at,
             confirmed_at=confirmed_at,
             metadata=metadata,
@@ -2598,11 +2644,11 @@ class RelationshipCog(commands.Cog):
             return
 
         if attribute == "status":
-            if attribute_value not in {"pending", "accepted", "rejected"}:
+            if attribute_value not in {"pending", "accepted", "rejected", "cancelled", "ended", "expired"}:
                 await self._send_admin_embed_response(
                     interaction,
                     title="Invalid Status Value",
-                    description="For `status`, choose `pending`, `accepted`, or `rejected`.",
+                    description="For `status`, choose `pending`, `accepted`, `rejected`, `cancelled`, `ended`, or `expired`.",
                     action="admin.relationship.request-update",
                     reason_code="INVALID_STATUS_VALUE",
                     style="error",
@@ -3077,8 +3123,7 @@ class RelationshipCog(commands.Cog):
                     style="error",
                 )
                 return
-            metadata = getattr(rows[0], "metadata", {})
-            initiator_id = metadata.get("initiator_id") if isinstance(metadata, dict) else None
+            initiator_id = self._row_initiator_id(rows[0])
             participant_ids: list[int] = []
             for row in rows:
                 for participant_id in (getattr(row, "subject_id", None), getattr(row, "object_id", None)):
@@ -3133,6 +3178,9 @@ class RelationshipCog(commands.Cog):
             app_commands.Choice(name="pending", value="pending"),
             app_commands.Choice(name="accepted", value="accepted"),
             app_commands.Choice(name="rejected", value="rejected"),
+            app_commands.Choice(name="cancelled", value="cancelled"),
+            app_commands.Choice(name="ended", value="ended"),
+            app_commands.Choice(name="expired", value="expired"),
             app_commands.Choice(name="keep", value="keep"),
             app_commands.Choice(name="set_now", value="set_now"),
             app_commands.Choice(name="clear", value="clear"),

@@ -118,10 +118,13 @@ class AdoptionBot(commands.Bot):
         await asyncio.sleep(RESTART_BOOT_TIMEOUT_SECONDS)
         has_pending_restart_ack = getattr(self.status_service, "has_pending_restart_ack", lambda: False)
         if has_pending_restart_ack():
-            await self.status_service.report_pending_restart_failure(
-                self,
-                reason=f"The bot did not report ready within {RESTART_BOOT_TIMEOUT_SECONDS} seconds after restart.",
-            )
+            try:
+                await self.status_service.report_pending_restart_failure(
+                    self,
+                    reason=f"The bot did not report ready within {RESTART_BOOT_TIMEOUT_SECONDS} seconds after restart.",
+                )
+            except Exception:
+                logger.warning("Failed to report pending restart failure from watchdog.", exc_info=True)
 
     async def on_ready(self) -> None:
         logger.info("Logged in as %s (%s)", self.user, getattr(self.user, "id", None))
@@ -196,7 +199,10 @@ class AdoptionBot(commands.Bot):
         await send_managed_ephemeral(interaction, content=message)
 
     async def close(self) -> None:
-        await self.ephemeral_message_manager.shutdown()
+        try:
+            await self.ephemeral_message_manager.shutdown()
+        except Exception:
+            logger.warning("Failed to clean up managed ephemeral responses during shutdown.", exc_info=True)
         if self.restart_service.restart_requested:
             try:
                 await self._deregister_commands_for_restart()

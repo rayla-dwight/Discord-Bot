@@ -22,7 +22,10 @@ def create_interaction(user_id=111, guild_id=999, channel_id=888, is_component=F
     interaction.response = SimpleNamespace(
         send_message=AsyncMock(),
         edit_message=AsyncMock(),
+        is_done=lambda: False,
     )
+    interaction.followup = SimpleNamespace(send=AsyncMock())
+    interaction.delete_original_response = AsyncMock()
     interaction.message = None
     interaction.data = {"custom_id": custom_id} if custom_id else None
     return interaction
@@ -279,6 +282,64 @@ def test_on_interaction_relreq_report_button_without_destination(tmp_path):
     embed = interaction.response.send_message.call_args.kwargs["embed"]
     assert embed.title == "Report Submitted"
     assert "no moderator review channel is configured" in embed.description.lower()
+
+
+def test_on_interaction_relreq_report_button_tolerates_delivery_failure(tmp_path):
+    """Test report button returns a clean response when staff-channel delivery fails."""
+    cog = make_cog_with_service(tmp_path)
+    updates_channel = SimpleNamespace(
+        send=AsyncMock(
+            side_effect=discord.HTTPException(
+                response=SimpleNamespace(status=503, reason="Unavailable"),
+                message="send failed",
+            )
+        )
+    )
+    cog.relationship_updates_channel_id = 777
+    interaction_guild = SimpleNamespace(id=999, get_channel=lambda channel_id: updates_channel if channel_id == 777 else None)
+    req = cog.relationship_service.create_request(
+        subject_id=222,
+        relationship_type="owns_pet",
+        object_id=111,
+    )
+    interaction = create_interaction(user_id=111, is_component=True, custom_id=f"relreq:report:{req.request_id}:111")
+    interaction.guild = interaction_guild
+
+    asyncio.run(cog.on_interaction(interaction))
+
+    embed = interaction.response.send_message.call_args.kwargs["embed"]
+    assert embed.title == "Report Submitted"
+    assert "delivery to the moderator review channel failed" in embed.description.lower()
+    assert "REPORT_DELIVERY_FAILED" in embed.footer.text
+
+
+def test_on_interaction_relreq_accept_tolerates_announcement_delivery_failure(tmp_path):
+    """Test accept button still succeeds when relationship update announcement delivery fails."""
+    cog = make_cog_with_service(tmp_path)
+    updates_channel = SimpleNamespace(
+        send=AsyncMock(
+            side_effect=discord.HTTPException(
+                response=SimpleNamespace(status=503, reason="Unavailable"),
+                message="send failed",
+            )
+        )
+    )
+    cog.relationship_updates_channel_id = 777
+    interaction_guild = SimpleNamespace(id=999, get_channel=lambda channel_id: updates_channel if channel_id == 777 else None)
+    req = cog.relationship_service.create_request(
+        subject_id=222,
+        relationship_type="owns_pet",
+        object_id=111,
+    )
+    interaction = create_interaction(user_id=111, is_component=True, custom_id=f"relreq:accept:{req.request_id}:111")
+    interaction.guild = interaction_guild
+    interaction.message = SimpleNamespace(edit=AsyncMock())
+
+    asyncio.run(cog.on_interaction(interaction))
+
+    interaction.response.send_message.assert_awaited_once()
+    assert "REQUEST_FINALIZED" in interaction.response.send_message.await_args.args[0]
+    interaction.message.edit.assert_awaited_once()
 
 
 def test_on_interaction_invalid_custom_id_format(tmp_path):

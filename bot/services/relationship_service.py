@@ -9,7 +9,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-RelationshipStatus = Literal["pending", "accepted", "rejected"]
+LegacyRelationshipStatus = Literal["pending", "accepted", "rejected"]
+RelationshipStatus = Literal["pending", "accepted", "rejected", "cancelled", "ended", "expired"]
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,7 @@ RELATIONSHIP_INDEX_STATEMENTS: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS idx_relationships_sub_type_status ON relationships(subject_id, relationship_type, status)",
     "CREATE INDEX IF NOT EXISTS idx_relationships_obj_type_status ON relationships(object_id, relationship_type, status)",
     "CREATE INDEX IF NOT EXISTS idx_relationships_status ON relationships(status)",
+    "CREATE INDEX IF NOT EXISTS idx_relationships_request_id ON relationships(request_id)",
 )
 
 
@@ -141,9 +143,19 @@ class RelationshipRow:
     subject_id: int
     relationship_type: str
     object_id: int
+    request_id: str | None
+    initiator_id: int | None
     status: RelationshipStatus
     created_at: str
     confirmed_at: str | None
+    confirmed_by_user_id: int | None
+    rejected_at: str | None
+    rejected_by_user_id: int | None
+    cancelled_at: str | None
+    cancelled_by_user_id: int | None
+    ended_at: str | None
+    ended_by_user_id: int | None
+    expired_at: str | None
     expires_at: str | None
     metadata: dict[str, Any]
 
@@ -180,11 +192,35 @@ class RelationshipService:
             relationship_columns = {str(row["name"]) for row in conn.execute("PRAGMA table_info(relationships)").fetchall()}
             if "expires_at" not in relationship_columns:
                 conn.execute("ALTER TABLE relationships ADD COLUMN expires_at TEXT")
+            if "lifecycle_status" not in relationship_columns:
+                conn.execute("ALTER TABLE relationships ADD COLUMN lifecycle_status TEXT")
+            if "confirmed_by_user_id" not in relationship_columns:
+                conn.execute("ALTER TABLE relationships ADD COLUMN confirmed_by_user_id INTEGER")
+            if "rejected_at" not in relationship_columns:
+                conn.execute("ALTER TABLE relationships ADD COLUMN rejected_at TEXT")
+            if "rejected_by_user_id" not in relationship_columns:
+                conn.execute("ALTER TABLE relationships ADD COLUMN rejected_by_user_id INTEGER")
+            if "cancelled_at" not in relationship_columns:
+                conn.execute("ALTER TABLE relationships ADD COLUMN cancelled_at TEXT")
+            if "cancelled_by_user_id" not in relationship_columns:
+                conn.execute("ALTER TABLE relationships ADD COLUMN cancelled_by_user_id INTEGER")
+            if "ended_at" not in relationship_columns:
+                conn.execute("ALTER TABLE relationships ADD COLUMN ended_at TEXT")
+            if "ended_by_user_id" not in relationship_columns:
+                conn.execute("ALTER TABLE relationships ADD COLUMN ended_by_user_id INTEGER")
+            if "expired_at" not in relationship_columns:
+                conn.execute("ALTER TABLE relationships ADD COLUMN expired_at TEXT")
+            if "request_id" not in relationship_columns:
+                conn.execute("ALTER TABLE relationships ADD COLUMN request_id TEXT")
+            if "initiator_id" not in relationship_columns:
+                conn.execute("ALTER TABLE relationships ADD COLUMN initiator_id INTEGER")
             for statement in RELATIONSHIP_INDEX_STATEMENTS:
                 conn.execute(statement)
             conn.execute(self._relationship_request_ids_ddl())
             conn.execute(self._relationship_request_ids_index_ddl())
             conn.execute(self._user_cache_ddl())
+            self._backfill_lifecycle_status_column(conn)
+            self._backfill_request_identity_columns(conn)
             for relationship_type, rel in DEFAULT_RELATIONSHIP_TYPES.items():
                 conn.execute(
                     """
@@ -239,7 +275,18 @@ class RelationshipService:
                 status TEXT NOT NULL CHECK(status IN ('pending','accepted','rejected')),
                 created_at TEXT NOT NULL,
                 confirmed_at TEXT,
+                confirmed_by_user_id INTEGER,
+                rejected_at TEXT,
+                rejected_by_user_id INTEGER,
+                cancelled_at TEXT,
+                cancelled_by_user_id INTEGER,
+                ended_at TEXT,
+                ended_by_user_id INTEGER,
+                expired_at TEXT,
                 expires_at TEXT,
+                lifecycle_status TEXT,
+                request_id TEXT,
+                initiator_id INTEGER,
                 metadata TEXT
             )
             """
@@ -429,18 +476,18 @@ class RelationshipService:
             conn.execute(
                 """
                 INSERT INTO relationships
-                (subject_id, relationship_type, object_id, status, created_at, confirmed_at, expires_at, metadata)
-                VALUES (?, ?, ?, 'pending', ?, NULL, ?, ?)
+                (subject_id, relationship_type, object_id, status, created_at, confirmed_at, expires_at, lifecycle_status, request_id, initiator_id, metadata)
+                VALUES (?, ?, ?, 'pending', ?, NULL, ?, 'pending', ?, ?, ?)
                 """,
-                (subject_id, relationship_type, object_id, now, expires_at, serialized),
+                (subject_id, relationship_type, object_id, now, expires_at, request_id, subject_id, serialized),
             )
             conn.execute(
                 """
                 INSERT INTO relationships
-                (subject_id, relationship_type, object_id, status, created_at, confirmed_at, expires_at, metadata)
-                VALUES (?, ?, ?, 'pending', ?, NULL, ?, ?)
+                (subject_id, relationship_type, object_id, status, created_at, confirmed_at, expires_at, lifecycle_status, request_id, initiator_id, metadata)
+                VALUES (?, ?, ?, 'pending', ?, NULL, ?, 'pending', ?, ?, ?)
                 """,
-                (object_id, rel.reverse_type, subject_id, now, expires_at, serialized),
+                (object_id, rel.reverse_type, subject_id, now, expires_at, request_id, subject_id, serialized),
             )
             conn.commit()
             return RelationshipDecision(True, "Relationship request created.", "REQUEST_CREATED", request_id=request_id)
@@ -480,9 +527,24 @@ class RelationshipService:
                 request_ids.append(request_id)
                 row_ids.extend([int(rows[0]["id"]), int(rows[1]["id"])])
             placeholders = ", ".join("?" for _ in row_ids)
+            now = _utc_now_iso()
             conn.execute(
-                f"UPDATE relationships SET status='rejected', confirmed_at=NULL WHERE id IN ({placeholders})",
-                row_ids,
+                f"""
+                UPDATE relationships
+                SET status='rejected',
+                    lifecycle_status='cancelled',
+                    confirmed_at=NULL,
+                    confirmed_by_user_id=NULL,
+                    cancelled_at=?,
+                    cancelled_by_user_id=?,
+                    ended_at=NULL,
+                    ended_by_user_id=NULL,
+                    rejected_at=NULL,
+                    rejected_by_user_id=NULL,
+                    expired_at=NULL
+                WHERE id IN ({placeholders})
+                """,
+                [now, initiator_id, *row_ids],
             )
             conn.commit()
             if len(request_ids) == 1:
@@ -519,9 +581,24 @@ class RelationshipService:
 
             request_id, rows = pairs[0]
             conn.execute("BEGIN")
+            now = _utc_now_iso()
             conn.execute(
-                "UPDATE relationships SET status='rejected', confirmed_at=NULL WHERE id IN (?, ?)",
-                (rows[0]["id"], rows[1]["id"]),
+                """
+                UPDATE relationships
+                SET status='rejected',
+                    lifecycle_status='ended',
+                    confirmed_at=NULL,
+                    confirmed_by_user_id=NULL,
+                    ended_at=?,
+                    ended_by_user_id=?,
+                    cancelled_at=NULL,
+                    cancelled_by_user_id=NULL,
+                    rejected_at=NULL,
+                    rejected_by_user_id=NULL,
+                    expired_at=NULL
+                WHERE id IN (?, ?)
+                """,
+                (now, user_id, rows[0]["id"], rows[1]["id"]),
             )
             conn.commit()
             return RelationshipDecision(True, "Relationship ended.", "RELATIONSHIP_ENDED", request_id=request_id)
@@ -558,7 +635,7 @@ class RelationshipService:
             if len(rows) != 2:
                 return RelationshipDecision(False, "Relationship pair could not be found.", "PAIR_NOT_FOUND")
 
-            initiator_id = self._metadata_from_row(rows[0]).get("initiator_id")
+            initiator_id = self._initiator_id_from_row(rows[0])
             ordered_rows = sorted(rows, key=lambda row: 0 if row["subject_id"] == initiator_id else 1)
             forward_row = ordered_rows[0]
             reverse_row = ordered_rows[1]
@@ -572,8 +649,8 @@ class RelationshipService:
             if not rel_def.creatable:
                 return RelationshipDecision(False, "This relationship direction is not creatable.", "INVALID_DIRECTION")
 
-            new_status = status or forward_row["status"]
-            if new_status not in {"pending", "accepted", "rejected"}:
+            new_status = status or self._status_from_row(forward_row)
+            if new_status not in {"pending", "accepted", "rejected", "cancelled", "ended", "expired"}:
                 return RelationshipDecision(False, "Unknown status.", "UNKNOWN_STATUS")
 
             new_created_at = created_at if created_at is not None else str(forward_row["created_at"])
@@ -583,6 +660,66 @@ class RelationshipService:
                 new_confirmed_at = str(forward_row["confirmed_at"] or _utc_now_iso())
             else:
                 new_confirmed_at = None
+            new_confirmed_by_user_id = int(forward_row["confirmed_by_user_id"]) if forward_row["confirmed_by_user_id"] is not None else None
+            new_rejected_at = str(forward_row["rejected_at"]) if forward_row["rejected_at"] else None
+            new_rejected_by_user_id = int(forward_row["rejected_by_user_id"]) if forward_row["rejected_by_user_id"] is not None else None
+            new_cancelled_at = str(forward_row["cancelled_at"]) if forward_row["cancelled_at"] else None
+            new_cancelled_by_user_id = int(forward_row["cancelled_by_user_id"]) if forward_row["cancelled_by_user_id"] is not None else None
+            new_ended_at = str(forward_row["ended_at"]) if forward_row["ended_at"] else None
+            new_ended_by_user_id = int(forward_row["ended_by_user_id"]) if forward_row["ended_by_user_id"] is not None else None
+            new_expired_at = str(forward_row["expired_at"]) if forward_row["expired_at"] else None
+
+            if new_status == "accepted":
+                new_confirmed_by_user_id = new_confirmed_by_user_id
+                new_rejected_at = None
+                new_rejected_by_user_id = None
+                new_cancelled_at = None
+                new_cancelled_by_user_id = None
+                new_ended_at = None
+                new_ended_by_user_id = None
+                new_expired_at = None
+            elif new_status == "rejected":
+                new_rejected_at = new_rejected_at or _utc_now_iso()
+                new_cancelled_at = None
+                new_cancelled_by_user_id = None
+                new_ended_at = None
+                new_ended_by_user_id = None
+                new_expired_at = None
+                new_confirmed_by_user_id = None
+            elif new_status == "cancelled":
+                new_cancelled_at = new_cancelled_at or _utc_now_iso()
+                new_rejected_at = None
+                new_rejected_by_user_id = None
+                new_ended_at = None
+                new_ended_by_user_id = None
+                new_expired_at = None
+                new_confirmed_by_user_id = None
+            elif new_status == "ended":
+                new_ended_at = new_ended_at or _utc_now_iso()
+                new_rejected_at = None
+                new_rejected_by_user_id = None
+                new_cancelled_at = None
+                new_cancelled_by_user_id = None
+                new_expired_at = None
+                new_confirmed_by_user_id = None
+            elif new_status == "expired":
+                new_expired_at = new_expired_at or _utc_now_iso()
+                new_rejected_at = None
+                new_rejected_by_user_id = None
+                new_cancelled_at = None
+                new_cancelled_by_user_id = None
+                new_ended_at = None
+                new_ended_by_user_id = None
+                new_confirmed_by_user_id = None
+            else:
+                new_confirmed_by_user_id = None
+                new_rejected_at = None
+                new_rejected_by_user_id = None
+                new_cancelled_at = None
+                new_cancelled_by_user_id = None
+                new_ended_at = None
+                new_ended_by_user_id = None
+                new_expired_at = None
 
             base_metadata = self._metadata_from_row(forward_row)
             if metadata is not None:
@@ -595,16 +732,27 @@ class RelationshipService:
             conn.execute(
                 """
                 UPDATE relationships
-                SET subject_id=?, relationship_type=?, object_id=?, status=?, created_at=?, confirmed_at=?, metadata=?
+                SET subject_id=?, relationship_type=?, object_id=?, status=?, created_at=?, confirmed_at=?, confirmed_by_user_id=?, rejected_at=?, rejected_by_user_id=?, cancelled_at=?, cancelled_by_user_id=?, ended_at=?, ended_by_user_id=?, expired_at=?, lifecycle_status=?, request_id=?, initiator_id=?, metadata=?
                 WHERE id=?
                 """,
                 (
                     new_subject_id,
                     new_relationship_type,
                     new_object_id,
-                    new_status,
+                    self._legacy_status_for(new_status),
                     new_created_at,
                     new_confirmed_at,
+                    new_confirmed_by_user_id,
+                    new_rejected_at,
+                    new_rejected_by_user_id,
+                    new_cancelled_at,
+                    new_cancelled_by_user_id,
+                    new_ended_at,
+                    new_ended_by_user_id,
+                    new_expired_at,
+                    new_status,
+                    request_id,
+                    new_subject_id,
                     serialized_metadata,
                     forward_row["id"],
                 ),
@@ -612,16 +760,27 @@ class RelationshipService:
             conn.execute(
                 """
                 UPDATE relationships
-                SET subject_id=?, relationship_type=?, object_id=?, status=?, created_at=?, confirmed_at=?, metadata=?
+                SET subject_id=?, relationship_type=?, object_id=?, status=?, created_at=?, confirmed_at=?, confirmed_by_user_id=?, rejected_at=?, rejected_by_user_id=?, cancelled_at=?, cancelled_by_user_id=?, ended_at=?, ended_by_user_id=?, expired_at=?, lifecycle_status=?, request_id=?, initiator_id=?, metadata=?
                 WHERE id=?
                 """,
                 (
                     new_object_id,
                     rel_def.reverse_type,
                     new_subject_id,
-                    new_status,
+                    self._legacy_status_for(new_status),
                     new_created_at,
                     new_confirmed_at,
+                    new_confirmed_by_user_id,
+                    new_rejected_at,
+                    new_rejected_by_user_id,
+                    new_cancelled_at,
+                    new_cancelled_by_user_id,
+                    new_ended_at,
+                    new_ended_by_user_id,
+                    new_expired_at,
+                    new_status,
+                    request_id,
+                    new_subject_id,
                     serialized_metadata,
                     reverse_row["id"],
                 ),
@@ -658,10 +817,25 @@ class RelationshipService:
 
             request_ids: list[str] = []
             conn.execute("BEGIN")
+            now = _utc_now_iso()
             for request_id, rows in pairs:
                 conn.execute(
-                    "UPDATE relationships SET status='rejected', confirmed_at=NULL WHERE id IN (?, ?)",
-                    (rows[0]["id"], rows[1]["id"]),
+                    """
+                    UPDATE relationships
+                    SET status='rejected',
+                        lifecycle_status='ended',
+                        confirmed_at=NULL,
+                        confirmed_by_user_id=NULL,
+                        ended_at=?,
+                        ended_by_user_id=?,
+                        cancelled_at=NULL,
+                        cancelled_by_user_id=NULL,
+                        rejected_at=NULL,
+                        rejected_by_user_id=NULL,
+                        expired_at=NULL
+                    WHERE id IN (?, ?)
+                    """,
+                    (now, user_id, rows[0]["id"], rows[1]["id"]),
                 )
                 request_ids.append(request_id)
             conn.commit()
@@ -672,10 +846,10 @@ class RelationshipService:
             rows = self._find_by_request_id(conn, request_id)
             if len(rows) != 2:
                 return RelationshipDecision(False, "Relationship pair could not be found.", "PAIR_NOT_FOUND")
-            if any(row["status"] != "pending" for row in rows):
+            if any(self._status_from_row(row) != "pending" for row in rows):
                 return RelationshipDecision(False, "Relationship is not pending.", "NOT_PENDING")
 
-            initiator_id = self._metadata_from_row(rows[0]).get("initiator_id")
+            initiator_id = self._initiator_id_from_row(rows[0])
             if confirmer_id == initiator_id:
                 return RelationshipDecision(False, "Initiator cannot confirm their own request.", "CONFIRMATION_NOT_ALLOWED")
 
@@ -683,10 +857,34 @@ class RelationshipService:
                 return RelationshipDecision(False, "You are not part of this relationship.", "NOT_PARTICIPANT")
 
             confirmed_at = _utc_now_iso() if decision == "accepted" else None
+            rejected_at = _utc_now_iso() if decision == "rejected" else None
             conn.execute("BEGIN")
             conn.execute(
-                "UPDATE relationships SET status=?, confirmed_at=? WHERE id IN (?, ?)",
-                (decision, confirmed_at, rows[0]["id"], rows[1]["id"]),
+                """
+                UPDATE relationships
+                SET status=?,
+                    lifecycle_status=?,
+                    confirmed_at=?,
+                    confirmed_by_user_id=?,
+                    rejected_at=?,
+                    rejected_by_user_id=?,
+                    cancelled_at=NULL,
+                    cancelled_by_user_id=NULL,
+                    ended_at=NULL,
+                    ended_by_user_id=NULL,
+                    expired_at=NULL
+                WHERE id IN (?, ?)
+                """,
+                (
+                    self._legacy_status_for(decision),
+                    decision,
+                    confirmed_at,
+                    confirmer_id if decision == "accepted" else None,
+                    rejected_at,
+                    confirmer_id if decision == "rejected" else None,
+                    rows[0]["id"],
+                    rows[1]["id"],
+                ),
             )
             conn.commit()
             return RelationshipDecision(True, f"Relationship {decision}.", "REQUEST_FINALIZED", request_id=request_id)
@@ -734,7 +932,7 @@ class RelationshipService:
             params.extend([user_id, user_id])
 
         if status is not None:
-            clauses.append("status = ?")
+            clauses.append(f"{self._effective_status_sql()} = ?")
             params.append(status)
         if relationship_type is not None:
             clauses.append("relationship_type = ?")
@@ -759,8 +957,8 @@ class RelationshipService:
             params.extend([user_id, user_id])
 
         if request_id is not None:
-            clauses.append("metadata LIKE ?")
-            params.append(f'%"request_id": "{request_id}"%')
+            clauses.append("request_id = ?")
+            params.append(request_id)
 
         where_sql = ""
         if clauses:
@@ -849,18 +1047,18 @@ class RelationshipService:
                 conn.execute(
                     """
                     INSERT INTO relationships
-                    (subject_id, relationship_type, object_id, status, created_at, confirmed_at, metadata)
-                    VALUES (?, ?, ?, 'accepted', ?, ?, ?)
+                    (subject_id, relationship_type, object_id, status, created_at, confirmed_at, lifecycle_status, request_id, initiator_id, metadata)
+                    VALUES (?, ?, ?, 'accepted', ?, ?, 'accepted', ?, ?, ?)
                     """,
-                    (owner_id, "owns_pet", pet_id, created_at, created_at, metadata),
+                    (owner_id, "owns_pet", pet_id, created_at, created_at, request_id, owner_id, metadata),
                 )
                 conn.execute(
                     """
                     INSERT INTO relationships
-                    (subject_id, relationship_type, object_id, status, created_at, confirmed_at, metadata)
-                    VALUES (?, ?, ?, 'accepted', ?, ?, ?)
+                    (subject_id, relationship_type, object_id, status, created_at, confirmed_at, lifecycle_status, request_id, initiator_id, metadata)
+                    VALUES (?, ?, ?, 'accepted', ?, ?, 'accepted', ?, ?, ?)
                     """,
-                    (pet_id, type_def.reverse_type, owner_id, created_at, created_at, metadata),
+                    (pet_id, type_def.reverse_type, owner_id, created_at, created_at, request_id, owner_id, metadata),
                 )
                 imported_pairs += 1
                 logger.info(
@@ -897,7 +1095,7 @@ class RelationshipService:
             """
             SELECT 1
             FROM relationships
-            WHERE status IN ('pending','accepted')
+            WHERE COALESCE(lifecycle_status, status) IN ('pending','accepted')
               AND (expires_at IS NULL OR expires_at >= ?)
               AND (
                 (subject_id = ? AND relationship_type = ? AND object_id = ?)
@@ -921,7 +1119,7 @@ class RelationshipService:
             """
             SELECT 1
             FROM relationships
-            WHERE status = 'accepted'
+            WHERE COALESCE(lifecycle_status, status) = 'accepted'
               AND relationship_type = ?
               AND (
                 (subject_id = ? AND object_id != ?)
@@ -936,8 +1134,8 @@ class RelationshipService:
 
     def _find_by_request_id(self, conn: sqlite3.Connection, request_id: str) -> list[sqlite3.Row]:
         return conn.execute(
-            "SELECT * FROM relationships WHERE metadata LIKE ? ORDER BY id ASC",
-            (f'%"request_id": "{request_id}"%',),
+            "SELECT * FROM relationships WHERE request_id = ? ORDER BY id ASC",
+            (request_id,),
         ).fetchall()
 
     def _generate_relationship_id(self, conn: sqlite3.Connection) -> str:
@@ -979,7 +1177,7 @@ class RelationshipService:
         rows = conn.execute(
             f"""
             SELECT * FROM relationships
-            WHERE status = ?
+            WHERE {self._effective_status_sql()} = ?
               AND (
                 (subject_id = ? AND object_id = ?)
                 OR
@@ -992,7 +1190,7 @@ class RelationshipService:
 
         by_request_id: dict[str, list[sqlite3.Row]] = {}
         for row in rows:
-            request_id = self._metadata_from_row(row).get("request_id")
+            request_id = self._request_id_from_row(row)
             if not isinstance(request_id, str) or not request_id:
                 continue
             by_request_id.setdefault(request_id, []).append(row)
@@ -1001,7 +1199,7 @@ class RelationshipService:
         for request_id, pair_rows in by_request_id.items():
             if len(pair_rows) != 2:
                 continue
-            initiator = self._metadata_from_row(pair_rows[0]).get("initiator_id")
+            initiator = self._initiator_id_from_row(pair_rows[0])
             if initiator != initiator_id:
                 continue
             if relationship_type and relationship_type not in {str(pair_rows[0]["relationship_type"]), str(pair_rows[1]["relationship_type"])}:
@@ -1019,7 +1217,7 @@ class RelationshipService:
         rows = conn.execute(
             """
             SELECT * FROM relationships
-            WHERE status = ?
+            WHERE COALESCE(lifecycle_status, status) = ?
               AND (subject_id = ? OR object_id = ?)
             ORDER BY created_at DESC, id DESC
             """,
@@ -1028,7 +1226,7 @@ class RelationshipService:
 
         by_request_id: dict[str, list[sqlite3.Row]] = {}
         for row in rows:
-            request_id = self._metadata_from_row(row).get("request_id")
+            request_id = self._request_id_from_row(row)
             if not isinstance(request_id, str) or not request_id:
                 continue
             by_request_id.setdefault(request_id, []).append(row)
@@ -1037,6 +1235,44 @@ class RelationshipService:
 
     def _metadata_from_row(self, row: sqlite3.Row) -> dict[str, Any]:
         return self._metadata_from_raw(row["metadata"])
+
+    @staticmethod
+    def _effective_status_sql() -> str:
+        return "COALESCE(lifecycle_status, status)"
+
+    @staticmethod
+    def _legacy_status_for(status: RelationshipStatus) -> LegacyRelationshipStatus:
+        if status == "pending":
+            return "pending"
+        if status == "accepted":
+            return "accepted"
+        return "rejected"
+
+    def _status_from_row(self, row: sqlite3.Row) -> RelationshipStatus:
+        lifecycle_status = row["lifecycle_status"] if "lifecycle_status" in row.keys() else None
+        if isinstance(lifecycle_status, str) and lifecycle_status:
+            return lifecycle_status  # type: ignore[return-value]
+        return row["status"]  # type: ignore[return-value]
+
+    def _request_id_from_row(self, row: sqlite3.Row) -> str | None:
+        value = row["request_id"] if "request_id" in row.keys() else None
+        if isinstance(value, str) and value:
+            return value
+        metadata_request_id = self._metadata_from_row(row).get("request_id")
+        return metadata_request_id if isinstance(metadata_request_id, str) and metadata_request_id else None
+
+    def _initiator_id_from_row(self, row: sqlite3.Row) -> int | None:
+        value = row["initiator_id"] if "initiator_id" in row.keys() else None
+        if value is not None:
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                pass
+        metadata_initiator_id = self._metadata_from_row(row).get("initiator_id")
+        try:
+            return int(metadata_initiator_id) if metadata_initiator_id is not None else None
+        except (TypeError, ValueError):
+            return None
 
     def _metadata_from_raw(self, raw: Any) -> dict[str, Any]:
         if not raw:
@@ -1061,20 +1297,74 @@ class RelationshipService:
             subject_id=int(row["subject_id"]),
             relationship_type=str(row["relationship_type"]),
             object_id=int(row["object_id"]),
-            status=row["status"],
+            request_id=self._request_id_from_row(row),
+            initiator_id=self._initiator_id_from_row(row),
+            status=self._status_from_row(row),
             created_at=str(row["created_at"]),
             confirmed_at=row["confirmed_at"],
+            confirmed_by_user_id=int(row["confirmed_by_user_id"]) if row["confirmed_by_user_id"] is not None else None,
+            rejected_at=str(row["rejected_at"]) if row["rejected_at"] else None,
+            rejected_by_user_id=int(row["rejected_by_user_id"]) if row["rejected_by_user_id"] is not None else None,
+            cancelled_at=str(row["cancelled_at"]) if row["cancelled_at"] else None,
+            cancelled_by_user_id=int(row["cancelled_by_user_id"]) if row["cancelled_by_user_id"] is not None else None,
+            ended_at=str(row["ended_at"]) if row["ended_at"] else None,
+            ended_by_user_id=int(row["ended_by_user_id"]) if row["ended_by_user_id"] is not None else None,
+            expired_at=str(row["expired_at"]) if row["expired_at"] else None,
             expires_at=str(row["expires_at"]) if row["expires_at"] else None,
             metadata=self._metadata_from_row(row),
         )
 
+    def _backfill_lifecycle_status_column(self, conn: sqlite3.Connection) -> None:
+        conn.execute(
+            """
+            UPDATE relationships
+            SET lifecycle_status = status
+            WHERE lifecycle_status IS NULL OR lifecycle_status = ''
+            """
+        )
+
+    def _backfill_request_identity_columns(self, conn: sqlite3.Connection) -> None:
+        rows = conn.execute(
+            """
+            SELECT id, request_id, initiator_id, metadata
+            FROM relationships
+            WHERE request_id IS NULL OR initiator_id IS NULL
+            """
+        ).fetchall()
+        for row in rows:
+            metadata = self._metadata_from_row(row)
+            request_id = row["request_id"] if row["request_id"] else metadata.get("request_id")
+            initiator_id = row["initiator_id"] if row["initiator_id"] is not None else metadata.get("initiator_id")
+            if request_id is None and initiator_id is None:
+                continue
+            conn.execute(
+                "UPDATE relationships SET request_id = COALESCE(request_id, ?), initiator_id = COALESCE(initiator_id, ?) WHERE id = ?",
+                (request_id, initiator_id, row["id"]),
+            )
+
     def cleanup_expired_relationships(self) -> int:
-        """Remove expired temporary relationships. Returns the number of relationships cleaned up."""
+        """Mark expired temporary relationships. Returns the number of relationships transitioned."""
         now = _utc_now_iso()
         with self._connect() as conn:
             cursor = conn.execute(
-                "DELETE FROM relationships WHERE expires_at IS NOT NULL AND expires_at < ?",
-                (now,),
+                """
+                UPDATE relationships
+                SET status = 'rejected',
+                    lifecycle_status = 'expired',
+                    confirmed_at = NULL,
+                    confirmed_by_user_id = NULL,
+                    expired_at = ?,
+                    rejected_at = NULL,
+                    rejected_by_user_id = NULL,
+                    cancelled_at = NULL,
+                    cancelled_by_user_id = NULL,
+                    ended_at = NULL,
+                    ended_by_user_id = NULL
+                WHERE expires_at IS NOT NULL
+                  AND expires_at < ?
+                  AND COALESCE(lifecycle_status, status) != 'expired'
+                """,
+                (now, now),
             )
             count = cursor.rowcount
             conn.commit()

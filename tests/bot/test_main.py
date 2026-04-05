@@ -289,6 +289,27 @@ def test_on_ready_tolerates_report_online_failure(tmp_path: Path) -> None:
     status_service.report_online.assert_awaited_once_with(channel)
 
 
+def test_on_ready_continues_when_change_presence_fails(tmp_path: Path) -> None:
+    status_service = SimpleNamespace(report_online=AsyncMock())
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=status_service,
+        status_channel_id=99,
+        command_guild_id=None,
+        shutdown_grace_seconds=15,
+        relationship_service=_relationship_service_for_test(tmp_path),
+        relationship_requests_channel_id=None,
+    )
+    channel = object()
+    bot.get_channel = lambda _id: channel
+    bot.change_presence = AsyncMock(side_effect=RuntimeError("presence failed"))
+
+    asyncio.run(bot.on_ready())
+
+    bot.change_presence.assert_awaited_once_with(status=discord.Status.online)
+    status_service.report_online.assert_awaited_once_with(channel)
+
+
 def test_restart_watchdog_reports_failure_after_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     status_service = SimpleNamespace(
         has_pending_restart_ack=lambda: True,
@@ -309,6 +330,67 @@ def test_restart_watchdog_reports_failure_after_timeout(monkeypatch: pytest.Monk
         bot,
         reason="The bot did not report ready within 0 seconds after restart.",
     )
+
+
+def test_restart_watchdog_tolerates_failure_reporting_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    status_service = SimpleNamespace(
+        has_pending_restart_ack=lambda: True,
+        report_pending_restart_failure=AsyncMock(side_effect=RuntimeError("watchdog report failed")),
+    )
+    bot = object.__new__(main.AdoptionBot)
+    bot.status_service = status_service
+
+    async def no_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(main.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(main, "RESTART_BOOT_TIMEOUT_SECONDS", 0)
+
+    asyncio.run(main.AdoptionBot._watch_pending_restart_status(bot))
+
+    status_service.report_pending_restart_failure.assert_awaited_once()
+
+
+def test_restart_ready_smoke_then_relationship_view_succeeds(tmp_path: Path) -> None:
+    status_service = SimpleNamespace(
+        has_pending_restart_ack=lambda: True,
+        report_pending_restart_success=AsyncMock(),
+        report_online=AsyncMock(),
+    )
+    relationship_service = _relationship_service_for_test(tmp_path)
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=status_service,
+        status_channel_id=99,
+        command_guild_id=77,
+        shutdown_grace_seconds=15,
+        relationship_service=relationship_service,
+        relationship_requests_channel_id=None,
+    )
+    bot._restart_status_watchdog = SimpleNamespace(cancel=Mock())
+    bot.get_channel = lambda _id: object()
+    bot.change_presence = AsyncMock()
+
+    asyncio.run(bot.on_ready())
+
+    from bot.cogs.relationship_cog import RelationshipCog
+
+    cog = RelationshipCog(bot=bot, relationship_service=relationship_service, restart_service=SimpleNamespace())
+    interaction = SimpleNamespace(
+        guild=object(),
+        user=SimpleNamespace(id=123, display_name="RestartUser"),
+        channel=SimpleNamespace(id=456),
+        response=SimpleNamespace(send_message=AsyncMock(), is_done=lambda: False),
+        followup=SimpleNamespace(send=AsyncMock()),
+        delete_original_response=AsyncMock(),
+    )
+
+    asyncio.run(cog.relationship.callback(cog, interaction, action="view"))
+
+    status_service.report_pending_restart_success.assert_awaited_once_with(bot)
+    status_service.report_online.assert_awaited_once()
+    interaction.response.send_message.assert_awaited_once()
+    assert "No relationships found" in interaction.response.send_message.await_args.args[0]
 
 
 def test_on_app_command_error_uses_interaction_response_when_not_done(tmp_path: Path) -> None:
@@ -420,6 +502,32 @@ def test_close_reports_shutdown_complete_when_status_channel_present(
     close_mock.assert_awaited_once()
 
 
+def test_close_continues_when_ephemeral_shutdown_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    status_service = SimpleNamespace(report_shutdown_complete=AsyncMock())
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=status_service,
+        status_channel_id=99,
+        command_guild_id=None,
+        shutdown_grace_seconds=15,
+        relationship_service=_relationship_service_for_test(tmp_path),
+        relationship_requests_channel_id=None,
+    )
+    bot.ephemeral_message_manager.shutdown = AsyncMock(side_effect=RuntimeError("ephemeral cleanup failed"))
+    channel = object()
+    bot.get_channel = lambda _id: channel
+    close_mock = AsyncMock()
+    monkeypatch.setattr(commands.Bot, "close", close_mock)
+
+    asyncio.run(bot.close())
+
+    status_service.report_shutdown_complete.assert_awaited_once_with(channel)
+    close_mock.assert_awaited_once()
+
+
 
 
 def test_close_deregisters_commands_when_restart_requested(
@@ -494,6 +602,35 @@ def test_on_ready_skips_when_status_channel_missing(tmp_path: Path) -> None:
 
     asyncio.run(bot.on_ready())
 
+    status_service.report_online.assert_not_called()
+
+
+def test_on_ready_tolerates_status_channel_fetch_failure_after_restart_ack(tmp_path: Path) -> None:
+    status_service = SimpleNamespace(
+        has_pending_restart_ack=lambda: True,
+        report_pending_restart_success=AsyncMock(),
+        report_online=AsyncMock(),
+    )
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=status_service,
+        status_channel_id=999,
+        command_guild_id=None,
+        shutdown_grace_seconds=15,
+        relationship_service=_relationship_service_for_test(tmp_path),
+        relationship_requests_channel_id=None,
+    )
+    bot.get_channel = lambda _id: None
+    bot.fetch_channel = AsyncMock(
+        side_effect=discord.HTTPException(
+            response=SimpleNamespace(status=503, reason="Unavailable"),
+            message="fetch failed",
+        )
+    )
+
+    asyncio.run(bot.on_ready())
+
+    status_service.report_pending_restart_success.assert_awaited_once_with(bot)
     status_service.report_online.assert_not_called()
 
 
