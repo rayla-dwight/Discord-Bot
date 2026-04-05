@@ -546,7 +546,15 @@ def test_run_exits_with_restart_code_when_requested(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(main, "RestartService", FakeRestartService)
     monkeypatch.setattr(main, "create_bot", lambda **_kwargs: SimpleNamespace(run=lambda _token: None))
+    exit_code = {"value": None}
+
+    def fake_os_exit(code: int) -> None:
+        exit_code["value"] = code
+        raise SystemExit(code)
+
+    monkeypatch.setattr(main.os, "_exit", fake_os_exit)
 
     with pytest.raises(SystemExit) as exc:
         main.run()
     assert exc.value.code == main.RESTART_REQUESTED_EXIT_CODE
+    assert exit_code["value"] == main.RESTART_REQUESTED_EXIT_CODE

@@ -236,7 +236,7 @@ def run() -> None:
             "Restart requested via /restart; exiting process with code %s so the service manager relaunches it.",
             RESTART_REQUESTED_EXIT_CODE,
         )
-        raise SystemExit(RESTART_REQUESTED_EXIT_CODE)
+        os._exit(RESTART_REQUESTED_EXIT_CODE)
 
 
 def create_bot(
