@@ -8,7 +8,7 @@
 - **Architecture state:** Cog/service/util separation is established and covered by tests.
 - **Operational state:** Supervisor-compatible restart flow and runtime override controls are in place.
 - **Command registration policy:** Slash commands are intended to be registered directly to the configured guild via `COMMAND_GUILD_ID`, not synced globally.
-- **Domain state:** Relationship workflows include request lifecycle, admin controls, and channel-based interaction support, with admin relationship-type editing intentionally moving to developer-only ownership.
+- **Domain state:** Relationship workflows include request lifecycle, admin controls, channel-based interaction support, and a unified `/admin ...` command tree with confirmations, cooldowns, guided flows, and moderator-facing config controls.
 - **Quality state:** Full test suite is green, with recent regression coverage added for guild-scoped sync, admin confirmations/cooldowns, report escalation, dashboard rehydration, periodic cleanup scheduling, and managed ephemeral response cleanup.
 
 ---
@@ -45,8 +45,6 @@
 
 Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 
-Admin slash command overhaul planning is tracked separately in [ADMIN_SLASH_COMMANDS_OVERHAUL_TODO.md](/c:/Users/Meowlyn/adoption_bot/ADMIN_SLASH_COMMANDS_OVERHAUL_TODO.md) and is intentionally not duplicated in this file.
-
 ### A) Platform foundation
 
 1. **[DONE]** Package structure and module boundaries.
@@ -59,6 +57,9 @@ Admin slash command overhaul planning is tracked separately in [ADMIN_SLASH_COMM
 1. **[DONE]** `/ping` command boundary.
 2. **[DONE]** Shared app-command error boundary.
 3. **[DONE]** Restart governance and audit semantics.
+4. **[DONE]** Unified `/admin ...` command architecture with guild-scoped registration and retirement of legacy admin aliases.
+5. **[DONE]** Moderator-facing config UX under `/admin config ...` with categories, validate-only mode, and impact summaries.
+6. **[DONE]** Admin safety controls including confirmations, cooldowns, and shared embed/audit response patterns.
 
 ### C) Relationship domain
 
@@ -71,6 +72,7 @@ Admin slash command overhaul planning is tracked separately in [ADMIN_SLASH_COMM
 7. **[DONE]** Relationship UX cleanup for pending visibility, single-row relationship view output, relationship IDs, and end/cancel member selection flows.
 8. **[DONE]** Managed ephemeral response cleanup across primary user/admin interaction surfaces.
 9. **[DONE]** Testing stabilization for constructor drift, restart/admin assertions, and request-channel test-double alignment.
+10. **[TODO]** Relationship model overhaul: separate lifecycle semantics, reduce metadata overloading, and move toward relationship-centric service abstractions.
 
 ### D) Reliability and operations
 
@@ -92,6 +94,7 @@ Admin slash command overhaul planning is tracked separately in [ADMIN_SLASH_COMM
 4. **[TODO]** Family tree visualization system: implement `/family_tree` in `bot/cogs/relationship_cog.py` with traversal logic in `bot/services/relationship_service.py`.
 5. **[TODO]** Chaos-style resilience simulations: add restart/Discord API fault-injection coverage to validate graceful degradation behavior.
 6. **[DONE]** Admin-surface hardening: relationship-type and announcement-template mutation flows remain developer-only.
+7. **[TODO]** Relationship model overhaul: clarify status semantics, promote key metadata to first-class columns, and improve lifecycle/audit fidelity.
 
 ## Future task list
 
@@ -101,6 +104,44 @@ Admin slash command overhaul planning is tracked separately in [ADMIN_SLASH_COMM
 4. **[TODO]** Final admin ownership cleanup: move or retire legacy admin-only helpers still living in `relationship_cog.py`.
 5. **[TODO]** Operator documentation pass: permissions matrix, migration notes, rollback guidance, and release notes for the `/admin ...` surface.
 6. **[TODO]** Audit trail policy: define moderator log destination, retention, and which destructive actions must emit staff-visible records.
+7. **[TODO]** Relationship model refactor planning and migration safety work before major schema changes.
+
+---
+
+## Admin slash command overhaul status
+
+This workstream is now considered merged into the main development plan rather than tracked separately.
+
+### Completed
+
+1. **[DONE]** Unified `/admin ...` command tree replaced fragmented legacy admin command names at runtime.
+2. **[DONE]** Shared admin embed/audit response contract is in place for the primary admin surface.
+3. **[DONE]** `/admin restart` and `/admin relationship user-clear-history` use explicit confirmation.
+4. **[DONE]** `/admin restart` and `/admin config set` have cooldown/throttling protections.
+5. **[DONE]** `/admin relationship guide` and `/admin help` provide moderator-facing guidance.
+6. **[DONE]** `/admin config ...` is task-oriented instead of purely env-var-oriented.
+7. **[DONE]** Relationship type mutation and announcement-template mutation remain developer-only.
+
+### Remaining cleanup
+
+1. **[TODO]** Remove or retire legacy admin-only helper/decorator code that still exists behind the new runtime surface.
+2. **[TODO]** Finish the remaining guided/preflight polish for admin workflows that still rely on raw slash parameters.
+3. **[TODO]** Add permissions matrix, migration notes, rollback guidance, and release notes for operators.
+4. **[TODO]** Define final ownership boundaries between `admin_cog.py`, `admin_setup_cog.py`, and remaining admin logic in `relationship_cog.py`.
+
+---
+
+## Relationship model overhaul backlog
+
+1. **[TODO]** Split request-state semantics from relationship-state semantics so `rejected`, `cancelled`, `ended`, and `expired` are distinct lifecycle outcomes.
+2. **[TODO]** Promote `request_id`, `initiator_id`, and other core identity fields out of `metadata` into first-class columns.
+3. **[TODO]** Add explicit lifecycle timestamps and actor fields such as `ended_at`, `cancelled_at`, `rejected_at`, `confirmed_by_user_id`, and `ended_by_user_id`.
+4. **[TODO]** Decide whether to keep paired forward/reverse rows or replace them with a single logical relationship record plus directional presentation logic.
+5. **[TODO]** Introduce relationship-centric service read models so cogs do not need to manually collapse/dedupe row pairs.
+6. **[TODO]** Replace `attributes: dict[str, bool]` with a typed relationship-type configuration shape that can express expiration, visibility, and announcement behavior.
+7. **[TODO]** Rework admin mutation paths so structural edits re-run invariants instead of directly bypassing lifecycle validation.
+8. **[TODO]** Change expiration cleanup from hard-delete-by-default to an explicit archive/expire policy decision.
+9. **[TODO]** Add migration and regression coverage that pins current behavior before a schema redesign begins.
 
 ---
 
