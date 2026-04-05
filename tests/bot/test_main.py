@@ -316,6 +316,38 @@ def test_on_app_command_error_uses_followup_when_response_done(tmp_path: Path) -
     response.send_message.assert_not_called()
 
 
+def test_on_app_command_error_records_first_post_restart_failure_once(tmp_path: Path) -> None:
+    status_service = SimpleNamespace(
+        record_runtime_error=Mock(),
+        has_pending_restart_ack=lambda: True,
+    )
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=status_service,
+        status_channel_id=None,
+        command_guild_id=None,
+        shutdown_grace_seconds=15,
+        relationship_service=_relationship_service_for_test(tmp_path),
+        relationship_requests_channel_id=None,
+    )
+    response = SimpleNamespace(is_done=lambda: False, send_message=AsyncMock())
+    interaction = SimpleNamespace(
+        id=999,
+        command=SimpleNamespace(qualified_name="relationship"),
+        user=SimpleNamespace(id=1),
+        guild=SimpleNamespace(id=2),
+        response=response,
+        followup=SimpleNamespace(send=AsyncMock()),
+    )
+
+    asyncio.run(bot.on_app_command_error(interaction, RuntimeError("boom")))
+    asyncio.run(bot.on_app_command_error(interaction, RuntimeError("boom again")))
+
+    assert status_service.record_runtime_error.call_count == 3
+    first_post_restart = [call.args[0] for call in status_service.record_runtime_error.call_args_list if "First interaction after restart failed" in call.args[0]]
+    assert len(first_post_restart) == 1
+
+
 def test_close_reports_shutdown_complete_when_status_channel_present(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

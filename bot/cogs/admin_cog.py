@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from types import SimpleNamespace
 
 import discord
@@ -23,6 +24,113 @@ from bot.utils.config import (
 from bot.utils.shutdown import graceful_shutdown
 
 logger = logging.getLogger(__name__)
+
+ADMIN_RESTART_COOLDOWN_SECONDS = 60.0
+ADMIN_CONFIG_SET_COOLDOWN_SECONDS = 5.0
+
+CONFIG_CATEGORY_MAP: dict[str, dict[str, object]] = {
+    "channels": {
+        "title": "Channels",
+        "description": "Routing for status, requests, updates, and dashboard surfaces.",
+        "keys": (
+            "STATUS_CHANNEL_ID",
+            "RELATIONSHIP_REQUESTS_CHANNEL_ID",
+            "RELATIONSHIP_UPDATES_CHANNEL_ID",
+            "RELATIONSHIP_DASHBOARD_CHANNEL_ID",
+            "RELATIONSHIP_DASHBOARD_MESSAGE_ID",
+        ),
+    },
+    "permissions": {
+        "title": "Permissions",
+        "description": "Who can use restart and protected relationship actions.",
+        "keys": (
+            "RESTART_ADMIN_USER_IDS",
+            "RESTART_ADMIN_ROLE_IDS",
+            "RELATIONSHIP_REQUIRED_ROLES_CREATE",
+            "RELATIONSHIP_REQUIRED_ROLES_ACCEPT",
+            "RELATIONSHIP_REQUIRED_ROLES_END",
+        ),
+    },
+    "relationship-behavior": {
+        "title": "Relationship Behavior",
+        "description": "Behavioral toggles and relationship channel operations.",
+        "keys": (
+            "RELATIONSHIPS_DB_PATH",
+            "RELATIONSHIP_REQUESTS_CHANNEL_ID",
+            "RELATIONSHIP_UPDATES_CHANNEL_ID",
+            "RELATIONSHIP_DASHBOARD_CHANNEL_ID",
+            "RELATIONSHIP_DASHBOARD_MESSAGE_ID",
+        ),
+    },
+    "runtime-safety": {
+        "title": "Runtime and Safety",
+        "description": "Guild-scoped registration, shutdown timing, and runtime safety knobs.",
+        "keys": (
+            "COMMAND_GUILD_ID",
+            "SHUTDOWN_GRACE_SECONDS",
+            "LOG_LEVEL",
+            "LOG_FILE",
+        ),
+    },
+}
+
+
+class AdminActionConfirmView(discord.ui.View):
+    def __init__(
+        self,
+        *,
+        owner_id: int,
+        action: str,
+        audit_id: str,
+        confirm_label: str,
+        confirm_style: discord.ButtonStyle,
+        confirm_callback,
+    ) -> None:
+        super().__init__(timeout=180)
+        self.owner_id = owner_id
+        self.action = action
+        self.audit_id = audit_id
+        self._confirm_callback = confirm_callback
+        self.confirm_button.label = confirm_label
+        self.confirm_button.style = confirm_style
+
+    async def _deny_if_wrong_user(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id == self.owner_id:
+            return False
+        await interaction.response.send_message(
+            embed=build_admin_embed(
+                title="Confirmation Locked",
+                description="Only the admin who started this action can confirm or cancel it.",
+                style="error",
+                action=self.action,
+                reason_code="CONFIRMATION_OWNER_REQUIRED",
+                audit_id=self.audit_id,
+            ),
+            ephemeral=True,
+        )
+        return True
+
+    @discord.ui.button(label="Confirm", style=discord.ButtonStyle.primary)
+    async def confirm_button(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        if await self._deny_if_wrong_user(interaction):
+            return
+        await self._confirm_callback(interaction)
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
+    async def cancel_button(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        if await self._deny_if_wrong_user(interaction):
+            return
+        await interaction.response.edit_message(
+            embed=build_admin_embed(
+                title="Action Cancelled",
+                description="No changes were made.",
+                style="info",
+                action=self.action,
+                reason_code="ACTION_CANCELLED",
+                audit_id=self.audit_id,
+            ),
+            view=None,
+        )
 
 
 class AdminRelationshipGuideView(discord.ui.View):
@@ -354,6 +462,7 @@ class AdminCog(commands.Cog):
     def __init__(self, bot: commands.Bot, restart_service: RestartService) -> None:
         self.bot = bot
         self.restart_service = restart_service
+        self._cooldown_state: dict[tuple[str, int], float] = {}
 
     def _is_admin_user(self, interaction: discord.Interaction) -> bool:
         if interaction.guild is None:
@@ -393,6 +502,100 @@ class AdminCog(commands.Cog):
             return "<hidden>"
         raw = get_effective_config_values().get(key)
         return "" if raw is None else raw
+
+    def _remaining_cooldown(self, *, action: str, user_id: int, cooldown_seconds: float) -> float:
+        now = time.monotonic()
+        previous = self._cooldown_state.get((action, user_id))
+        if previous is None:
+            return 0.0
+        elapsed = now - previous
+        return max(0.0, cooldown_seconds - elapsed)
+
+    def _mark_cooldown(self, *, action: str, user_id: int) -> None:
+        self._cooldown_state[(action, user_id)] = time.monotonic()
+
+    @staticmethod
+    def _format_cooldown_seconds(seconds: float) -> str:
+        return str(max(1, int(seconds + 0.999)))
+
+    @staticmethod
+    def _config_category_choices() -> list[tuple[str, str]]:
+        return [
+            ("channels", "Channels"),
+            ("permissions", "Permissions"),
+            ("relationship-behavior", "Relationship Behavior"),
+            ("runtime-safety", "Runtime and Safety"),
+        ]
+
+    def _config_impact_summary(self, key: str) -> str:
+        if "CHANNEL" in key:
+            return "Affects where moderators or members see bot activity."
+        if "ROLE" in key or "USER_IDS" in key:
+            return "Changes who is allowed to perform protected actions."
+        if "SHUTDOWN" in key or "COMMAND_GUILD" in key:
+            return "Changes startup, sync, or shutdown behavior."
+        if "LOG" in key:
+            return "Changes operational visibility and troubleshooting output."
+        return "Changes runtime behavior for the bot."
+
+    def _config_categories_for_key(self, key: str) -> list[str]:
+        matches: list[str] = []
+        for category_key, category in CONFIG_CATEGORY_MAP.items():
+            if key in category["keys"]:
+                matches.append(str(category["title"]))
+        return matches or ["General"]
+
+    def _build_config_view_embed(self, *, audit_id: str, category: str | None) -> discord.Embed:
+        if category is None:
+            embed = build_admin_embed(
+                title="Config Controls",
+                description="Pick a runtime setting to inspect or override. Categories below translate env-style keys into moderator tasks.",
+                style="info",
+                action="admin.config.view",
+                reason_code="CONFIG_MENU_OPENED",
+                audit_id=audit_id,
+            )
+            for category_key, category_info in CONFIG_CATEGORY_MAP.items():
+                category_keys = [key for key in category_info["keys"] if key in ADMIN_SETUP_VISIBLE_ENV_VARS]
+                if not category_keys:
+                    continue
+                embed.add_field(
+                    name=str(category_info["title"]),
+                    value=(
+                        f"{category_info['description']}\n"
+                        f"Keys: {', '.join(f'`{key}`' for key in category_keys[:5])}"
+                    )[:1024],
+                    inline=False,
+                )
+            return embed
+
+        category_info = CONFIG_CATEGORY_MAP[category]
+        category_keys = [key for key in category_info["keys"] if key in ADMIN_SETUP_VISIBLE_ENV_VARS]
+        embed = build_admin_embed(
+            title=f"{category_info['title']} Settings",
+            description=str(category_info["description"]),
+            style="info",
+            action="admin.config.view",
+            reason_code="CONFIG_CATEGORY_OPENED",
+            audit_id=audit_id,
+            next_step="Choose one of these keys in the selector below, or use `/admin config set` for direct changes.",
+        )
+        embed.add_field(
+            name="Editable Keys",
+            value="\n".join(f"`{key}`" for key in category_keys[:20]) or "No editable keys in this category.",
+            inline=False,
+        )
+        return embed
+
+    async def _config_category_autocomplete(
+        self, _interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[str]]:
+        query = current.lower().strip()
+        return [
+            app_commands.Choice(name=label, value=value)
+            for value, label in self._config_category_choices()
+            if not query or query in value.lower() or query in label.lower()
+        ][:25]
 
     def _relationship_cog(self) -> RelationshipCog:
         cog = self.bot.get_cog("RelationshipCog")
@@ -476,73 +679,62 @@ class AdminCog(commands.Cog):
     ) -> list[app_commands.Choice[str]]:
         relationship_cog = self._relationship_cog()
         query = current.lower().strip()
-        request_ids = relationship_cog._collect_request_ids_for_autocomplete(interaction)
+        scoped_user = getattr(getattr(interaction, "namespace", None), "user", None)
+        if scoped_user is None:
+            request_ids = relationship_cog._collect_request_ids_for_autocomplete(interaction)
+        else:
+            request_ids = []
+            seen: set[str] = set()
+            for row in self._request_picker_rows():
+                if scoped_user.id not in {getattr(row, "subject_id", None), getattr(row, "object_id", None)}:
+                    continue
+                metadata = getattr(row, "metadata", {})
+                request_id = metadata.get("request_id") if isinstance(metadata, dict) else None
+                if not isinstance(request_id, str) or request_id in seen:
+                    continue
+                seen.add(request_id)
+                request_ids.append(request_id)
         return [
             app_commands.Choice(name=request_id, value=request_id)
             for request_id in request_ids
             if not query or query in request_id.lower()
         ][:25]
 
-    @admin_group.command(name="restart", description="Admin-only graceful restart.")
-    async def admin_restart(self, interaction: discord.Interaction) -> None:
-        audit_id = generate_admin_audit_id(prefix="RST")
-        if interaction.guild is None:
-            await interaction.response.send_message(
+    async def _confirm_admin_restart(self, interaction: discord.Interaction, *, audit_id: str) -> None:
+        remaining = self._remaining_cooldown(
+            action="admin.restart",
+            user_id=interaction.user.id,
+            cooldown_seconds=ADMIN_RESTART_COOLDOWN_SECONDS,
+        )
+        if remaining > 0:
+            await interaction.response.edit_message(
                 embed=build_admin_embed(
-                    title="Access Denied",
-                    description="This command is only available in servers.",
-                    style="error",
+                    title="Restart Cooling Down",
+                    description=(
+                        "A restart was already requested recently. "
+                        f"Try again in about {self._format_cooldown_seconds(remaining)} seconds."
+                    ),
+                    style="warning",
                     action="admin.restart",
-                    reason_code="GUILD_ONLY",
+                    reason_code="COOLDOWN_ACTIVE",
                     audit_id=audit_id,
                 ),
-                ephemeral=True,
+                view=None,
             )
             return
 
         role_ids = {role.id for role in interaction.user.roles} if isinstance(interaction.user, discord.Member) else set()
-        decision = self.restart_service.validate_restart_request(
-            RestartRequest(user_id=interaction.user.id, role_ids=role_ids)
-        )
-        if not decision.allowed:
-            logger.info(
-                "audit.command.admin.restart.denied user_id=%s guild_id=%s reason_code=%s audit_id=%s",
-                interaction.user.id,
-                getattr(interaction.guild, "id", None),
-                decision.reason_code,
-                audit_id,
-            )
-            await interaction.response.send_message(
-                embed=build_admin_embed(
-                    title="Restart Denied",
-                    description=decision.reason,
-                    style="error",
-                    action="admin.restart",
-                    reason_code=decision.reason_code,
-                    audit_id=audit_id,
-                    next_step="Verify your admin allowlist or role access, then retry.",
-                ),
-                ephemeral=True,
-            )
-            return
-
-        logger.info(
-            "audit.command.admin.restart.approved user_id=%s guild_id=%s reason_code=%s audit_id=%s",
-            interaction.user.id,
-            getattr(interaction.guild, "id", None),
-            decision.reason_code,
-            audit_id,
-        )
-        await interaction.response.send_message(
+        self._mark_cooldown(action="admin.restart", user_id=interaction.user.id)
+        await interaction.response.edit_message(
             embed=build_admin_embed(
                 title="Restart Authorized",
                 description="Starting graceful shutdown...",
                 style="warning",
                 action="admin.restart",
-                reason_code=decision.reason_code,
+                reason_code="RESTART_INITIATED",
                 audit_id=audit_id,
             ),
-            ephemeral=True,
+            view=None,
         )
         record_pending_restart_ack = getattr(self.bot.status_service, "record_pending_restart_ack", None)  # type: ignore[attr-defined]
         if callable(record_pending_restart_ack):
@@ -582,6 +774,171 @@ class AdminCog(commands.Cog):
                 ephemeral=True,
             )
 
+    async def _confirm_clear_relationship_history(
+        self,
+        interaction: discord.Interaction,
+        *,
+        audit_id: str,
+        user: discord.User,
+    ) -> None:
+        decision = self._relationship_cog().relationship_service.admin_reset_relationship_history_for_user(user_id=user.id)
+        await interaction.response.edit_message(
+            embed=build_admin_embed(
+                title="Relationship History Reset" if getattr(decision, "allowed", True) else "History Reset Result",
+                description=decision.reason,
+                style="success" if getattr(decision, "allowed", True) else "error",
+                action="admin.relationship.user-clear-history",
+                reason_code=decision.reason_code,
+                audit_id=audit_id,
+            ),
+            view=None,
+        )
+
+    @admin_group.command(name="help", description="Show the admin command map and common workflows.")
+    async def admin_help(self, interaction: discord.Interaction) -> None:
+        audit_id = generate_admin_audit_id(prefix="ADMHELP")
+        if await self._deny_if_not_admin(interaction, action="admin.help", audit_id=audit_id):
+            return
+        embed = build_admin_embed(
+            title="Admin Command Help",
+            description="Use the grouped `/admin ...` surface below for the most common moderator and operator tasks.",
+            style="info",
+            action="admin.help",
+            reason_code="HELP_OPENED",
+            audit_id=audit_id,
+        )
+        embed.add_field(
+            name="Core Actions",
+            value=(
+                "`/admin restart`\n"
+                "`/admin config view`\n"
+                "`/admin config set`\n"
+                "`/admin relationship guide`"
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name="Relationship Actions",
+            value=(
+                "`/admin relationship create`\n"
+                "`/admin relationship approve`\n"
+                "`/admin relationship request-view`\n"
+                "`/admin relationship request-update`\n"
+                "`/admin relationship user-view`\n"
+                "`/admin relationship user-clear-history`"
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name="Suggested Workflows",
+            value=(
+                "Review a request: `/admin relationship request-view`\n"
+                "Use guided moderator flow: `/admin relationship guide`\n"
+                "Inspect configuration categories: `/admin config view category:Channels`"
+            ),
+            inline=False,
+        )
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    @admin_group.command(name="restart", description="Admin-only graceful restart.")
+    async def admin_restart(self, interaction: discord.Interaction) -> None:
+        audit_id = generate_admin_audit_id(prefix="RST")
+        if interaction.guild is None:
+            await interaction.response.send_message(
+                embed=build_admin_embed(
+                    title="Access Denied",
+                    description="This command is only available in servers.",
+                    style="error",
+                    action="admin.restart",
+                    reason_code="GUILD_ONLY",
+                    audit_id=audit_id,
+                ),
+                ephemeral=True,
+            )
+            return
+
+        remaining = self._remaining_cooldown(
+            action="admin.restart",
+            user_id=interaction.user.id,
+            cooldown_seconds=ADMIN_RESTART_COOLDOWN_SECONDS,
+        )
+        if remaining > 0:
+            await interaction.response.send_message(
+                embed=build_admin_embed(
+                    title="Restart Cooling Down",
+                    description=(
+                        "A restart was already requested recently. "
+                        f"Try again in about {self._format_cooldown_seconds(remaining)} seconds."
+                    ),
+                    style="warning",
+                    action="admin.restart",
+                    reason_code="COOLDOWN_ACTIVE",
+                    audit_id=audit_id,
+                ),
+                ephemeral=True,
+            )
+            return
+
+        role_ids = {role.id for role in interaction.user.roles} if isinstance(interaction.user, discord.Member) else set()
+        decision = self.restart_service.validate_restart_request(
+            RestartRequest(user_id=interaction.user.id, role_ids=role_ids)
+        )
+        if not decision.allowed:
+            logger.info(
+                "audit.command.admin.restart.denied user_id=%s guild_id=%s reason_code=%s audit_id=%s",
+                interaction.user.id,
+                getattr(interaction.guild, "id", None),
+                decision.reason_code,
+                audit_id,
+            )
+            await interaction.response.send_message(
+                embed=build_admin_embed(
+                    title="Restart Denied",
+                    description=decision.reason,
+                    style="error",
+                    action="admin.restart",
+                    reason_code=decision.reason_code,
+                    audit_id=audit_id,
+                    next_step="Verify your admin allowlist or role access, then retry.",
+                ),
+                ephemeral=True,
+            )
+            return
+
+        logger.info(
+            "audit.command.admin.restart.preflight user_id=%s guild_id=%s reason_code=%s audit_id=%s",
+            interaction.user.id,
+            getattr(interaction.guild, "id", None),
+            decision.reason_code,
+            audit_id,
+        )
+        await interaction.response.send_message(
+            embed=build_admin_embed(
+                title="Confirm Restart",
+                description=(
+                    "This will stop the bot, clear guild-scoped slash commands during shutdown, "
+                    "and rely on the service manager to bring it back."
+                ),
+                style="warning",
+                action="admin.restart",
+                reason_code="CONFIRMATION_REQUIRED",
+                audit_id=audit_id,
+                next_step="Confirm below to continue, or cancel to leave the bot running.",
+            ),
+            ephemeral=True,
+            view=AdminActionConfirmView(
+                owner_id=interaction.user.id,
+                action="admin.restart",
+                audit_id=audit_id,
+                confirm_label="Confirm Restart",
+                confirm_style=discord.ButtonStyle.danger,
+                confirm_callback=lambda confirm_interaction: self._confirm_admin_restart(
+                    confirm_interaction,
+                    audit_id=audit_id,
+                ),
+            ),
+        )
+
     async def _announce_restart(self, user_id: int) -> None:
         status_channel_id = getattr(self.bot, "status_channel_id", None)
         if status_channel_id is None:
@@ -602,7 +959,9 @@ class AdminCog(commands.Cog):
         await graceful_shutdown(self.bot, timeout_seconds=shutdown_grace_seconds)
 
     @config_group.command(name="view", description="View and edit runtime override settings.")
-    async def config_view(self, interaction: discord.Interaction) -> None:
+    @app_commands.describe(category="Optional task-oriented category to focus on")
+    @app_commands.autocomplete(category=_config_category_autocomplete)
+    async def config_view(self, interaction: discord.Interaction, category: str | None = None) -> None:
         audit_id = generate_admin_audit_id(prefix="CFG")
         if interaction.guild is None:
             await interaction.response.send_message(
@@ -619,23 +978,40 @@ class AdminCog(commands.Cog):
             return
         if await self._deny_if_not_admin(interaction, action="admin.config.view", audit_id=audit_id):
             return
+        normalized_category = None if category is None else category.strip().lower()
+        if normalized_category is not None and normalized_category not in CONFIG_CATEGORY_MAP:
+            await interaction.response.send_message(
+                embed=build_admin_embed(
+                    title="Unknown Config Category",
+                    description=f"`{category}` is not a recognized config category.",
+                    style="error",
+                    action="admin.config.view",
+                    reason_code="UNKNOWN_CONFIG_CATEGORY",
+                    audit_id=audit_id,
+                ),
+                ephemeral=True,
+            )
+            return
         await interaction.response.send_message(
-            embed=build_admin_embed(
-                title="Config Overrides",
-                description="Select a variable to override. Submit an empty value to remove an override.",
-                style="info",
-                action="admin.config.view",
-                reason_code="CONFIG_MENU_OPENED",
-                audit_id=audit_id,
-            ),
+            embed=self._build_config_view_embed(audit_id=audit_id, category=normalized_category),
             view=VariableSelectView(cog=self),
             ephemeral=True,
         )
 
     @config_group.command(name="set", description="Set or clear a runtime override directly.")
-    @app_commands.describe(key="Runtime setting key", value="New value; omit to clear the override")
+    @app_commands.describe(
+        key="Runtime setting key",
+        value="New value; omit to clear the override",
+        validate_only="Validate and preview the change without saving it",
+    )
     @app_commands.autocomplete(key=_config_key_autocomplete)
-    async def config_set(self, interaction: discord.Interaction, key: str, value: str | None = None) -> None:
+    async def config_set(
+        self,
+        interaction: discord.Interaction,
+        key: str,
+        value: str | None = None,
+        validate_only: bool = False,
+    ) -> None:
         audit_id = generate_admin_audit_id(prefix="CFG")
         if interaction.guild is None:
             await interaction.response.send_message(
@@ -652,6 +1028,28 @@ class AdminCog(commands.Cog):
             return
         if await self._deny_if_not_admin(interaction, action="admin.config.set", audit_id=audit_id):
             return
+        if not validate_only:
+            remaining = self._remaining_cooldown(
+                action="admin.config.set",
+                user_id=interaction.user.id,
+                cooldown_seconds=ADMIN_CONFIG_SET_COOLDOWN_SECONDS,
+            )
+            if remaining > 0:
+                await interaction.response.send_message(
+                    embed=build_admin_embed(
+                        title="Config Update Cooling Down",
+                        description=(
+                            "A config write was just submitted. "
+                            f"Try again in about {self._format_cooldown_seconds(remaining)} seconds."
+                        ),
+                        style="warning",
+                        action="admin.config.set",
+                        reason_code="COOLDOWN_ACTIVE",
+                        audit_id=audit_id,
+                    ),
+                    ephemeral=True,
+                )
+                return
         if key not in ADMIN_SETUP_VISIBLE_ENV_VARS:
             await interaction.response.send_message(
                 embed=build_admin_embed(
@@ -684,11 +1082,33 @@ class AdminCog(commands.Cog):
                 )
                 return
 
+        current_value = self.get_current_value(key)
+        pending_value = "<clear override>" if not raw_value else ("<hidden>" if key in SENSITIVE_ENV_VARS else raw_value)
+        categories = ", ".join(self._config_categories_for_key(key))
+        impact_summary = self._config_impact_summary(key)
+        if validate_only:
+            embed = build_admin_embed(
+                title="Validation Passed",
+                description=f"`{key}` is valid and ready to apply.",
+                style="info",
+                action="admin.config.set",
+                reason_code="VALIDATION_OK",
+                audit_id=audit_id,
+                next_step="Re-run this command without `validate_only:true` to save the change.",
+            )
+            embed.add_field(name="Categories", value=categories[:1024], inline=False)
+            embed.add_field(name="Current Value", value=str(current_value)[:1024], inline=False)
+            embed.add_field(name="Pending Value", value=str(pending_value)[:1024], inline=False)
+            embed.add_field(name="Impact Summary", value=impact_summary[:1024], inline=False)
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+
         overrides = self.get_overrides()
         if raw_value:
             overrides[key] = raw_value
         else:
             overrides.pop(key, None)
+        self._mark_cooldown(action="admin.config.set", user_id=interaction.user.id)
         path = save_runtime_overrides(overrides)
         embed = build_admin_embed(
             title="Override Saved",
@@ -703,6 +1123,10 @@ class AdminCog(commands.Cog):
             audit_id=audit_id,
             next_step="Run `/admin restart` if this setting requires a fresh startup to take effect.",
         )
+        embed.add_field(name="Categories", value=categories[:1024], inline=False)
+        embed.add_field(name="Current Value", value=str(current_value)[:1024], inline=False)
+        embed.add_field(name="Pending Value", value=str(pending_value)[:1024], inline=False)
+        embed.add_field(name="Impact Summary", value=impact_summary[:1024], inline=False)
         embed.add_field(name="Config File", value=str(path)[:1024], inline=False)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -839,7 +1263,33 @@ class AdminCog(commands.Cog):
         if await self._deny_if_not_admin(interaction, action="admin.relationship.user-clear-history", audit_id=audit_id):
             return
         self._sync_display_names(interaction.user, user)
-        await self._relationship_cog()._admin_relationship_reset_user(interaction, user=user)
+        await interaction.response.send_message(
+            embed=build_admin_embed(
+                title="Confirm History Reset",
+                description=(
+                    f"You are about to clear all relationship history for <@{user.id}>.\n"
+                    "This action is destructive and cannot be undone."
+                ),
+                style="warning",
+                action="admin.relationship.user-clear-history",
+                reason_code="CONFIRMATION_REQUIRED",
+                audit_id=audit_id,
+                next_step="Confirm below to continue, or cancel to keep the user's history intact.",
+            ),
+            ephemeral=True,
+            view=AdminActionConfirmView(
+                owner_id=interaction.user.id,
+                action="admin.relationship.user-clear-history",
+                audit_id=audit_id,
+                confirm_label="Confirm Reset",
+                confirm_style=discord.ButtonStyle.danger,
+                confirm_callback=lambda confirm_interaction: self._confirm_clear_relationship_history(
+                    confirm_interaction,
+                    audit_id=audit_id,
+                    user=user,
+                ),
+            ),
+        )
 
     @relationship_type_group.command(name="list", description="View all relationship types.")
     async def relationship_type_list(self, interaction: discord.Interaction) -> None:

@@ -14,7 +14,8 @@ class DummyInteraction:
         self.user = user
         self.application_id = 12345
         self.token = "interaction-token"
-        self.response = SimpleNamespace(send_message=AsyncMock())
+        self.namespace = SimpleNamespace()
+        self.response = SimpleNamespace(send_message=AsyncMock(), edit_message=AsyncMock())
         self.followup = SimpleNamespace(send=AsyncMock())
 
 
@@ -66,6 +67,11 @@ def test_admin_restart_clears_acknowledgement_on_success() -> None:
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, roles=[]))
 
     asyncio.run(cog.admin_restart.callback(cog, interaction))
+    confirm_view = interaction.response.send_message.await_args.kwargs["view"]
+    confirm_interaction = DummyInteraction(guild=object(), user=interaction.user)
+    confirm_interaction.application_id = interaction.application_id
+    confirm_interaction.token = interaction.token
+    asyncio.run(confirm_view.confirm_button.callback(confirm_interaction))
 
     status_service.record_pending_restart_ack.assert_called_once()
     restart_service.execute_restart.assert_awaited_once()
@@ -80,7 +86,121 @@ def test_admin_config_view_opens_selector(monkeypatch) -> None:
 
     kwargs = interaction.response.send_message.await_args.kwargs
     assert kwargs["view"] is not None
-    assert kwargs["embed"].title == "Config Overrides"
+    assert kwargs["embed"].title == "Config Controls"
+
+
+def test_admin_help_opens_overview(monkeypatch) -> None:
+    cog = AdminCog(bot=SimpleNamespace(), restart_service=SimpleNamespace())
+    monkeypatch.setattr(cog, "_is_admin_user", lambda _i: True)
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+
+    asyncio.run(cog.admin_help.callback(cog, interaction))
+
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert embed.title == "Admin Command Help"
+
+
+def test_admin_restart_shows_confirmation_before_execution() -> None:
+    restart_service = SimpleNamespace(
+        validate_restart_request=lambda _req: RestartDecision(
+            allowed=True,
+            reason="ok",
+            reason_code="AUTHORIZED",
+        ),
+        execute_restart=AsyncMock(),
+    )
+    bot = SimpleNamespace(status_service=SimpleNamespace(record_pending_restart_ack=Mock(), clear_pending_restart_ack=Mock()))
+    cog = AdminCog(bot=bot, restart_service=restart_service)
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, roles=[]))
+
+    asyncio.run(cog.admin_restart.callback(cog, interaction))
+
+    kwargs = interaction.response.send_message.await_args.kwargs
+    assert kwargs["embed"].title == "Confirm Restart"
+    assert kwargs["view"] is not None
+    restart_service.execute_restart.assert_not_called()
+
+
+def test_admin_restart_enforces_cooldown() -> None:
+    restart_service = SimpleNamespace(
+        validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok", reason_code="AUTHORIZED"),
+        execute_restart=AsyncMock(),
+    )
+    cog = AdminCog(
+        bot=SimpleNamespace(status_service=SimpleNamespace(record_pending_restart_ack=Mock(), clear_pending_restart_ack=Mock())),
+        restart_service=restart_service,
+    )
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, roles=[]))
+    cog._mark_cooldown(action="admin.restart", user_id=1)
+
+    asyncio.run(cog.admin_restart.callback(cog, interaction))
+
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert embed.title == "Restart Cooling Down"
+    restart_service.execute_restart.assert_not_called()
+
+
+def test_admin_config_set_validate_only_does_not_save(monkeypatch) -> None:
+    cog = AdminCog(bot=SimpleNamespace(), restart_service=SimpleNamespace())
+    monkeypatch.setattr(cog, "_is_admin_user", lambda _i: True)
+    monkeypatch.setattr(cog, "get_current_value", lambda _key: "123")
+    monkeypatch.setattr("bot.cogs.admin_cog.save_runtime_overrides", Mock())
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+
+    asyncio.run(
+        cog.config_set.callback(
+            cog,
+            interaction,
+            key="COMMAND_GUILD_ID",
+            value="456",
+            validate_only=True,
+        )
+    )
+
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert embed.title == "Validation Passed"
+    assert "Pending Value" in [field.name for field in embed.fields]
+
+
+def test_request_id_autocomplete_scopes_to_selected_user() -> None:
+    relationship_cog = SimpleNamespace(
+        relationship_service=SimpleNamespace(
+            debug_relationships=lambda request_id=None: [
+                SimpleNamespace(subject_id=2, object_id=3, created_at="2026-04-04T12:00:00+00:00", metadata={"request_id": "REL-1"}),
+                SimpleNamespace(subject_id=4, object_id=5, created_at="2026-04-04T11:00:00+00:00", metadata={"request_id": "REL-2"}),
+            ]
+        )
+    )
+    bot = SimpleNamespace(get_cog=lambda name: relationship_cog if name == "RelationshipCog" else None)
+    cog = AdminCog(bot=bot, restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+    interaction.namespace.user = SimpleNamespace(id=2)
+
+    choices = asyncio.run(cog._request_id_autocomplete(interaction, ""))
+
+    assert [choice.value for choice in choices] == ["REL-1"]
+
+
+def test_admin_relationship_user_clear_history_opens_confirmation(monkeypatch) -> None:
+    relationship_cog = SimpleNamespace(
+        relationship_service=SimpleNamespace(update_user_display_name=lambda **_kwargs: None),
+    )
+    bot = SimpleNamespace(get_cog=lambda name: relationship_cog if name == "RelationshipCog" else None)
+    cog = AdminCog(bot=bot, restart_service=SimpleNamespace())
+    monkeypatch.setattr(cog, "_is_admin_user", lambda _i: True)
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
+
+    asyncio.run(
+        cog.relationship_user_clear_history.callback(
+            cog,
+            interaction,
+            user=SimpleNamespace(id=2, display_name="User2"),
+        )
+    )
+
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert embed.title == "Confirm History Reset"
+    assert interaction.response.send_message.await_args.kwargs["view"] is not None
 
 
 def test_admin_relationship_create_delegates_to_relationship_cog(monkeypatch) -> None:

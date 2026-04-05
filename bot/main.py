@@ -60,6 +60,7 @@ class AdoptionBot(commands.Bot):
         self._commands_synced = False
         self._shutdown_status_reported = False
         self._restart_status_watchdog: asyncio.Task[None] | None = None
+        self._pending_restart_first_interaction_logged = False
         self.tree.on_error = self.on_app_command_error
 
     async def _deregister_commands_for_restart(self) -> None:
@@ -158,6 +159,19 @@ class AdoptionBot(commands.Bot):
             exc_info=error,
         )
         self.status_service.record_runtime_error(f"App command error ({command_name}): {error}")
+        has_pending_restart_ack = getattr(self.status_service, "has_pending_restart_ack", lambda: False)
+        if has_pending_restart_ack() and not self._pending_restart_first_interaction_logged:
+            logger.warning(
+                "First interaction after restart failed. correlation_id=%s command=%s user_id=%s guild_id=%s",
+                correlation_id,
+                command_name,
+                getattr(interaction.user, "id", None),
+                getattr(interaction.guild, "id", None),
+            )
+            self.status_service.record_runtime_error(
+                f"First interaction after restart failed ({command_name}) correlation_id={correlation_id}"
+            )
+            self._pending_restart_first_interaction_logged = True
 
         message = (
             "Something went wrong while processing that command. "

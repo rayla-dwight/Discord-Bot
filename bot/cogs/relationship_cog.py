@@ -992,7 +992,17 @@ class AdminConfirmResetUserView(discord.ui.View):
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
-        await interaction.response.send_message("Reset cancelled.", ephemeral=True)
+        await interaction.response.send_message(
+            embed=build_admin_embed(
+                title="Action Cancelled",
+                description="No relationship history was removed.",
+                style="info",
+                action="admin.relationship.user-clear-history",
+                reason_code="ACTION_CANCELLED",
+                audit_id=generate_admin_audit_id(prefix="RELADM"),
+            ),
+            ephemeral=True,
+        )
 
 
 class AdminConfirmRemoveTypeView(discord.ui.View):
@@ -1007,7 +1017,17 @@ class AdminConfirmRemoveTypeView(discord.ui.View):
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
-        await interaction.response.send_message("Type removal cancelled.", ephemeral=True)
+        await interaction.response.send_message(
+            embed=build_admin_embed(
+                title="Action Cancelled",
+                description="No relationship type changes were made.",
+                style="info",
+                action="admin.relationship-type",
+                reason_code="ACTION_CANCELLED",
+                audit_id=generate_admin_audit_id(prefix="RELTYPE"),
+            ),
+            ephemeral=True,
+        )
 
 
 class RelationshipCog(commands.Cog):
