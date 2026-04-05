@@ -138,7 +138,8 @@ This workstream is now considered merged into the main development plan rather t
    Compatibility pass complete: `request_id` and `initiator_id` now exist as first-class columns in `relationships`, with startup backfill for older databases and regression coverage for migration safety.
 3. **[TODO]** Add explicit lifecycle timestamps and actor fields such as `ended_at`, `cancelled_at`, `rejected_at`, `confirmed_by_user_id`, and `ended_by_user_id`.
 4. **[TODO]** Decide whether to keep paired forward/reverse rows or replace them with a single logical relationship record plus directional presentation logic.
-5. **[TODO]** Introduce relationship-centric service read models so cogs do not need to manually collapse/dedupe row pairs.
+5. **[IN_PROGRESS]** Introduce relationship-centric service read models so cogs do not need to manually collapse/dedupe row pairs.
+   Initial aggregate pass complete: the service now exposes relationship records for user/request lookups, and the main relationship view/request-id picker paths prefer those aggregates with compatibility fallbacks for lightweight test doubles.
 6. **[TODO]** Replace `attributes: dict[str, bool]` with a typed relationship-type configuration shape that can express expiration, visibility, and announcement behavior.
 7. **[TODO]** Rework admin mutation paths so structural edits re-run invariants instead of directly bypassing lifecycle validation.
 8. **[TODO]** Change expiration cleanup from hard-delete-by-default to an explicit archive/expire policy decision.

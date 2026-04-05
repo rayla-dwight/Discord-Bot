@@ -160,6 +160,31 @@ class RelationshipRow:
     metadata: dict[str, Any]
 
 
+@dataclass(frozen=True, slots=True)
+class RelationshipRecord:
+    id: int
+    request_id: str | None
+    initiator_id: int | None
+    status: RelationshipStatus
+    created_at: str
+    confirmed_at: str | None
+    confirmed_by_user_id: int | None
+    rejected_at: str | None
+    rejected_by_user_id: int | None
+    cancelled_at: str | None
+    cancelled_by_user_id: int | None
+    ended_at: str | None
+    ended_by_user_id: int | None
+    expired_at: str | None
+    expires_at: str | None
+    subject_id: int
+    relationship_type: str
+    object_id: int
+    reverse_relationship_type: str | None
+    metadata: dict[str, Any]
+    row_ids: tuple[int, ...]
+
+
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -968,6 +993,34 @@ class RelationshipService:
             rows = conn.execute(f"SELECT * FROM relationships{where_sql} ORDER BY id ASC", params).fetchall()
         return [self._to_row(row) for row in rows]
 
+    def list_relationship_records(
+        self,
+        *,
+        user_id: int | None = None,
+        request_id: str | None = None,
+        status: RelationshipStatus | None = None,
+        relationship_type: str | None = None,
+    ) -> list[RelationshipRecord]:
+        if request_id is not None:
+            rows = self.debug_relationships(request_id=request_id)
+            perspective_user_id = user_id
+        elif user_id is not None:
+            rows = self.list_relationships(
+                user_id=user_id,
+                status=status,
+                relationship_type=relationship_type,
+                direction="all",
+            )
+            perspective_user_id = user_id
+        else:
+            rows = self.debug_relationships()
+            if status is not None:
+                rows = [row for row in rows if row.status == status]
+            if relationship_type is not None:
+                rows = [row for row in rows if row.relationship_type == relationship_type]
+            perspective_user_id = None
+        return self._build_relationship_records(rows=rows, perspective_user_id=perspective_user_id)
+
     def import_legacy_adoption_relationships(self, *, legacy_db_path: str) -> LegacyImportResult:
         scanned_rows = 0
         imported_pairs = 0
@@ -1232,6 +1285,97 @@ class RelationshipService:
             by_request_id.setdefault(request_id, []).append(row)
 
         return [(request_id, pair_rows) for request_id, pair_rows in by_request_id.items() if len(pair_rows) == 2]
+
+    def _build_relationship_records(
+        self,
+        *,
+        rows: list[RelationshipRow],
+        perspective_user_id: int | None,
+    ) -> list[RelationshipRecord]:
+        grouped: dict[str, list[RelationshipRow]] = {}
+        ungrouped: list[RelationshipRow] = []
+
+        for row in rows:
+            if row.request_id:
+                grouped.setdefault(row.request_id, []).append(row)
+            else:
+                ungrouped.append(row)
+
+        records: list[RelationshipRecord] = []
+        for request_id, pair_rows in grouped.items():
+            oriented_row = self._select_record_orientation(pair_rows, perspective_user_id=perspective_user_id)
+            counterpart_row = next((row for row in pair_rows if row.id != oriented_row.id), None)
+            records.append(
+                RelationshipRecord(
+                    id=min(row.id for row in pair_rows),
+                    request_id=request_id,
+                    initiator_id=oriented_row.initiator_id,
+                    status=oriented_row.status,
+                    created_at=oriented_row.created_at,
+                    confirmed_at=oriented_row.confirmed_at,
+                    confirmed_by_user_id=oriented_row.confirmed_by_user_id,
+                    rejected_at=oriented_row.rejected_at,
+                    rejected_by_user_id=oriented_row.rejected_by_user_id,
+                    cancelled_at=oriented_row.cancelled_at,
+                    cancelled_by_user_id=oriented_row.cancelled_by_user_id,
+                    ended_at=oriented_row.ended_at,
+                    ended_by_user_id=oriented_row.ended_by_user_id,
+                    expired_at=oriented_row.expired_at,
+                    expires_at=oriented_row.expires_at,
+                    subject_id=oriented_row.subject_id,
+                    relationship_type=oriented_row.relationship_type,
+                    object_id=oriented_row.object_id,
+                    reverse_relationship_type=counterpart_row.relationship_type if counterpart_row is not None else None,
+                    metadata=oriented_row.metadata,
+                    row_ids=tuple(sorted(row.id for row in pair_rows)),
+                )
+            )
+
+        for row in ungrouped:
+            records.append(
+                RelationshipRecord(
+                    id=row.id,
+                    request_id=None,
+                    initiator_id=row.initiator_id,
+                    status=row.status,
+                    created_at=row.created_at,
+                    confirmed_at=row.confirmed_at,
+                    confirmed_by_user_id=row.confirmed_by_user_id,
+                    rejected_at=row.rejected_at,
+                    rejected_by_user_id=row.rejected_by_user_id,
+                    cancelled_at=row.cancelled_at,
+                    cancelled_by_user_id=row.cancelled_by_user_id,
+                    ended_at=row.ended_at,
+                    ended_by_user_id=row.ended_by_user_id,
+                    expired_at=row.expired_at,
+                    expires_at=row.expires_at,
+                    subject_id=row.subject_id,
+                    relationship_type=row.relationship_type,
+                    object_id=row.object_id,
+                    reverse_relationship_type=None,
+                    metadata=row.metadata,
+                    row_ids=(row.id,),
+                )
+            )
+
+        records.sort(key=lambda row: (row.created_at, row.row_ids[0]), reverse=True)
+        return records
+
+    @staticmethod
+    def _select_record_orientation(rows: list[RelationshipRow], *, perspective_user_id: int | None) -> RelationshipRow:
+        if perspective_user_id is not None:
+            perspective_row = next((row for row in rows if row.subject_id == perspective_user_id), None)
+            if perspective_row is not None:
+                return perspective_row
+
+        initiator_row = next(
+            (row for row in rows if row.initiator_id is not None and row.subject_id == row.initiator_id),
+            None,
+        )
+        if initiator_row is not None:
+            return initiator_row
+
+        return sorted(rows, key=lambda row: row.id)[0]
 
     def _metadata_from_row(self, row: sqlite3.Row) -> dict[str, Any]:
         return self._metadata_from_raw(row["metadata"])

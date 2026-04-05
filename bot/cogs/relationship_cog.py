@@ -1251,10 +1251,12 @@ class RelationshipCog(commands.Cog):
 
     def _format_relationship_summary_line(self, row: object) -> str:
         metadata = getattr(row, "metadata", {})
-        request_id = metadata.get("request_id") if isinstance(metadata, dict) else None
+        request_id = self._row_request_id(row)
         request_fragment = f" · request_id={request_id}" if request_id else ""
         metadata_fragment = self._format_metadata(metadata) if isinstance(metadata, dict) else "none"
         created_at = self._format_timestamp(getattr(row, "created_at", None))
+        row_ids = getattr(row, "row_ids", None)
+        row_label = ",".join(str(value) for value in row_ids) if isinstance(row_ids, tuple) else str(getattr(row, "id", "n/a"))
         return (
             f"• **#{row.id}** `{row.status}` `{row.relationship_type}`\n"
             f"  {row.subject_id} → {row.object_id}{request_fragment}\n"
@@ -1318,9 +1320,13 @@ class RelationshipCog(commands.Cog):
     def _collect_request_ids_for_autocomplete(self, interaction: discord.Interaction) -> list[str]:
         user = getattr(getattr(interaction, "namespace", None), "user", None)
         user_id = getattr(user, "id", None)
-        rows = self.relationship_service.debug_relationships(user_id=user_id, request_id=None)
         request_ids: list[str] = []
-        for row in reversed(rows):
+        list_records = getattr(self.relationship_service, "list_relationship_records", None)
+        if callable(list_records) and user_id is not None:
+            rows = list_records(user_id=user_id)
+        else:
+            rows = self.relationship_service.debug_relationships(user_id=user_id, request_id=None)
+        for row in rows:
             request_id = self._row_request_id(row)
             if isinstance(request_id, str) and request_id not in request_ids:
                 request_ids.append(request_id)
@@ -1329,7 +1335,11 @@ class RelationshipCog(commands.Cog):
         return request_ids
 
     def _latest_request_id_for_user(self, user_id: int) -> str | None:
-        rows = self.relationship_service.debug_relationships(user_id=user_id, request_id=None)
+        list_records = getattr(self.relationship_service, "list_relationship_records", None)
+        if callable(list_records):
+            rows = list_records(user_id=user_id)
+        else:
+            rows = self.relationship_service.debug_relationships(user_id=user_id, request_id=None)
         if not rows:
             return None
         rows_by_recent = sorted(rows, key=lambda row: row.created_at, reverse=True)
@@ -1396,6 +1406,64 @@ class RelationshipCog(commands.Cog):
             if isinstance(metadata_initiator_id, int):
                 return metadata_initiator_id
         return None
+
+    def _list_relationship_records(
+        self,
+        *,
+        user_id: int | None = None,
+        request_id: str | None = None,
+        status: str | None = None,
+        relationship_type: str | None = None,
+    ) -> list[object]:
+        list_records = getattr(self.relationship_service, "list_relationship_records", None)
+        if callable(list_records):
+            return list_records(
+                user_id=user_id,
+                request_id=request_id,
+                status=status,
+                relationship_type=relationship_type,
+            )
+        debug_relationships = getattr(self.relationship_service, "debug_relationships", None)
+        list_relationships = getattr(self.relationship_service, "list_relationships", None)
+        if request_id is not None:
+            if callable(debug_relationships):
+                return debug_relationships(request_id=request_id)
+            return []
+        if user_id is not None:
+            if callable(list_relationships):
+                return list_relationships(
+                    user_id=user_id,
+                    status=status,
+                    relationship_type=relationship_type,
+                    direction="all",
+                )
+            if callable(debug_relationships):
+                return debug_relationships(user_id=user_id, request_id=None)
+            return []
+        if callable(debug_relationships):
+            return debug_relationships()
+        return []
+
+    def _format_relationship_record_debug_lines(self, row: object) -> list[str]:
+        metadata = getattr(row, "metadata", {})
+        metadata_fragment = self._format_metadata(metadata) if isinstance(metadata, dict) else "none"
+        request_id = self._row_request_id(row)
+        created_at = self._format_timestamp(getattr(row, "created_at", None))
+        confirmed_at = self._format_timestamp(getattr(row, "confirmed_at", None))
+        lines = [
+            f"- status: `{getattr(row, 'status', 'unknown')}`",
+            f"  type: `{getattr(row, 'relationship_type', 'unknown')}`",
+            f"  participants: <@{getattr(row, 'subject_id', 'unknown')}> -> <@{getattr(row, 'object_id', 'unknown')}>",
+        ]
+        if request_id:
+            lines.append(f"  relationship_id: `{request_id}`")
+        row_ids = getattr(row, "row_ids", None)
+        if isinstance(row_ids, tuple):
+            lines.append(f"  backing_rows: `{','.join(str(value) for value in row_ids)}`")
+        lines.append(f"  created: {created_at}")
+        lines.append(f"  confirmed: {confirmed_at}")
+        lines.append(f"  metadata: {metadata_fragment}")
+        return lines
 
     def _relationship_display_name(self, relationship_type: str) -> str:
         formatter = getattr(self.relationship_service, "get_relationship_display_name", None)
@@ -1550,7 +1618,7 @@ class RelationshipCog(commands.Cog):
             )
             return "unavailable"
 
-        rows = self.relationship_service.debug_relationships(request_id=request_id)
+        rows = self._list_relationship_records(request_id=request_id)
         if rows:
             row = rows[0]
             relationship_label = self._relationship_display_name(str(row.relationship_type))
@@ -1609,7 +1677,7 @@ class RelationshipCog(commands.Cog):
         if not request_id:
             return
 
-        rows = self.relationship_service.debug_relationships(request_id=request_id)
+        rows = self._list_relationship_records(request_id=request_id)
         if not rows:
             return
 
@@ -1836,9 +1904,10 @@ class RelationshipCog(commands.Cog):
             partner_id = getattr(row, partner_attr, None)
             relationship_type = getattr(row, "relationship_type", "unknown")
             display_name = self.relationship_service.get_relationship_display_name(relationship_type)
+            request_id = self._row_request_id(row) or "n/a"
             lines.append(
                 f"- <@{partner_id}> · `{getattr(row, 'status', 'unknown')}` · `{display_name}` "
-                f"(request_id={getattr(row, 'metadata', {}).get('request_id', 'n/a')})"
+                f"(request_id={request_id})"
             )
         return lines
 
@@ -2014,12 +2083,11 @@ class RelationshipCog(commands.Cog):
                 return
 
             if user is None:
-                rows = self.relationship_service.list_relationships(
-                    user_id=interaction.user.id,
-                    status="pending",
-                    relationship_type=None,
-                    direction="incoming",
-                )
+                rows = [
+                    row
+                    for row in self._list_relationship_records(user_id=interaction.user.id, status="pending")
+                    if getattr(row, "object_id", None) == interaction.user.id
+                ]
                 await self._send_ephemeral_chunked(
                     interaction,
                     self._format_user_prompt_lines(
@@ -2035,18 +2103,19 @@ class RelationshipCog(commands.Cog):
             )
             await self._send_ephemeral(interaction, content=f"{decision.reason} (code: {decision.reason_code})")
             if bool(getattr(decision, "allowed", False)):
-                # Get relationship details for announcement
-                rows = self.relationship_service.list_relationships(
+                rows = self._list_relationship_records(
                     user_id=interaction.user.id,
                     status="accepted",
-                    relationship_type=None,
-                    direction="all",
                 )
-                # Find the newly accepted relationship
                 relationship_type = None
                 for row in rows:
-                    if (getattr(row, "subject_id", None) == user.id and getattr(row, "object_id", None) == interaction.user.id) or \
-                       (getattr(row, "subject_id", None) == interaction.user.id and getattr(row, "object_id", None) == user.id):
+                    if (
+                        getattr(row, "subject_id", None) == user.id
+                        and getattr(row, "object_id", None) == interaction.user.id
+                    ) or (
+                        getattr(row, "subject_id", None) == interaction.user.id
+                        and getattr(row, "object_id", None) == user.id
+                    ):
                         relationship_type = getattr(row, "relationship_type", None)
                         break
 
@@ -2066,12 +2135,11 @@ class RelationshipCog(commands.Cog):
 
         if action == "reject":
             if user is None:
-                rows = self.relationship_service.list_relationships(
-                    user_id=interaction.user.id,
-                    status="pending",
-                    relationship_type=None,
-                    direction="incoming",
-                )
+                rows = [
+                    row
+                    for row in self._list_relationship_records(user_id=interaction.user.id, status="pending")
+                    if getattr(row, "object_id", None) == interaction.user.id
+                ]
                 await self._send_ephemeral_chunked(
                     interaction,
                     self._format_user_prompt_lines(
@@ -2090,12 +2158,11 @@ class RelationshipCog(commands.Cog):
 
         if action == "cancel_request":
             if user is None:
-                rows = self.relationship_service.list_relationships(
-                    user_id=interaction.user.id,
-                    status="pending",
-                    relationship_type=None,
-                    direction="outgoing",
-                )
+                rows = [
+                    row
+                    for row in self._list_relationship_records(user_id=interaction.user.id, status="pending")
+                    if getattr(row, "subject_id", None) == interaction.user.id
+                ]
                 if not rows:
                     await self._send_ephemeral(interaction, content="You have no outgoing pending requests to cancel.")
                     return
@@ -2126,12 +2193,11 @@ class RelationshipCog(commands.Cog):
                 return
 
             if user is None:
-                rows = self.relationship_service.list_relationships(
-                    user_id=interaction.user.id,
-                    status="accepted",
-                    relationship_type=None,
-                    direction="outgoing",
-                )
+                rows = [
+                    row
+                    for row in self._list_relationship_records(user_id=interaction.user.id, status="accepted")
+                    if getattr(row, "subject_id", None) == interaction.user.id
+                ]
                 if not rows:
                     await self._send_ephemeral(interaction, content="You have no active relationships to end.")
                     return
@@ -2165,13 +2231,15 @@ class RelationshipCog(commands.Cog):
         if action == "view":
             target_user = user or interaction.user
             target_id = target_user.id
-            rows = self.relationship_service.list_relationships(
-                user_id=target_id,
-                status=None,
-                relationship_type=None,
-                direction="all",
-            )
-            rows = self._collapse_relationship_rows_for_view(rows=rows, perspective_user_id=target_id)
+            rows = self._list_relationship_records(user_id=target_id)
+            if not rows:
+                fallback_rows = self.relationship_service.list_relationships(
+                    user_id=target_id,
+                    status=None,
+                    relationship_type=None,
+                    direction="all",
+                )
+                rows = self._collapse_relationship_rows_for_view(rows=fallback_rows, perspective_user_id=target_id)
             if not rows:
                 await self._send_ephemeral(interaction, content="No relationships found for that filter.")
                 return
@@ -2313,7 +2381,7 @@ class RelationshipCog(commands.Cog):
             await self._send_ephemeral(interaction, content=f"{decision.reason} (code: {decision.reason_code})")
             if decision.allowed and interaction.message is not None:
                 await interaction.message.edit(view=None)
-                rows = self.relationship_service.debug_relationships(request_id=request_id)
+                rows = self._list_relationship_records(request_id=request_id)
                 if rows:
                     row = rows[0]
                     title, description, color = self._generate_relationship_announcement(
@@ -2431,7 +2499,7 @@ class RelationshipCog(commands.Cog):
     async def _admin_debug_relationship(
         self, interaction: discord.Interaction, user: discord.User | None, request_id: str | None
     ) -> None:
-        rows = self.relationship_service.debug_relationships(
+        rows = self._list_relationship_records(
             user_id=user.id if user is not None else None,
             request_id=request_id,
         )
@@ -2450,10 +2518,7 @@ class RelationshipCog(commands.Cog):
         rows_by_recent = sorted(rows, key=lambda row: row.created_at, reverse=True)
         lines = ["### Admin relationship details (most recent first)"]
         for row in rows_by_recent[:12]:
-            lines.append(self._format_relationship_summary_line(row))
-            lines.append(
-                f"  confirmed: {self._format_timestamp(row.confirmed_at)}"
-            )
+            lines.extend(self._format_relationship_record_debug_lines(row))
 
             relation_type = self.relationship_service.relationship_types.get(row.relationship_type)
             type_attributes = relation_type.attributes if relation_type else None
@@ -2581,11 +2646,9 @@ class RelationshipCog(commands.Cog):
             confirmed_at = ""
 
         previous_status: str | None = None
-        debug_relationships = getattr(self.relationship_service, "debug_relationships", None)
-        if callable(debug_relationships):
-            existing_rows = debug_relationships(request_id=resolved_relationship_id)
-            if existing_rows:
-                previous_status = str(getattr(existing_rows[0], "status", "") or "")
+        existing_rows = self._list_relationship_records(request_id=resolved_relationship_id)
+        if existing_rows:
+            previous_status = str(getattr(existing_rows[0], "status", "") or "")
 
         decision = self.relationship_service.admin_update_request(
             request_id=resolved_relationship_id,
@@ -3112,7 +3175,7 @@ class RelationshipCog(commands.Cog):
             return
         resolved_approver = approver
         if resolved_approver is None:
-            rows = self.relationship_service.debug_relationships(request_id=resolved_request_id)
+            rows = self._list_relationship_records(request_id=resolved_request_id)
             if not rows:
                 await self._send_admin_embed_response(
                     interaction,

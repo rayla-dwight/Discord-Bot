@@ -426,6 +426,9 @@ def test_admin_debug_relationship_displays_results(tmp_path):
     asyncio.run(cog._admin_debug_relationship(interaction, user=user, request_id=None))
     
     assert interaction.response.send_message.called
+    sent_content = interaction.response.send_message.await_args.args[0]
+    assert "relationship_id:" in sent_content
+    assert "participants:" in sent_content
 
 
 def test_admin_edit_relationship_unauthorized(tmp_path):

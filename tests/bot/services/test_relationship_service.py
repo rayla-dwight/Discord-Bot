@@ -567,6 +567,54 @@ def test_list_relationships_filters_by_direction_status_and_relationship_type(tm
     assert incoming[0].status == "pending"
 
 
+def test_list_relationship_records_collapses_pair_for_user_perspective(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    decision = service.create_request(subject_id=100, relationship_type="owns_pet", object_id=200)
+    assert decision.allowed is True
+    assert service.accept_request(request_id=decision.request_id or "", confirmer_id=200).allowed is True
+
+    records = service.list_relationship_records(user_id=100)
+
+    assert len(records) == 1
+    assert records[0].request_id == decision.request_id
+    assert records[0].subject_id == 100
+    assert records[0].object_id == 200
+    assert records[0].relationship_type == "owns_pet"
+    assert records[0].reverse_relationship_type == "owned_by"
+    assert records[0].status == "accepted"
+
+
+def test_list_relationship_records_orients_to_other_user_perspective(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    decision = service.create_request(subject_id=100, relationship_type="owns_pet", object_id=200)
+    assert decision.allowed is True
+
+    records = service.list_relationship_records(user_id=200)
+
+    assert len(records) == 1
+    assert records[0].request_id == decision.request_id
+    assert records[0].subject_id == 200
+    assert records[0].object_id == 100
+    assert records[0].relationship_type == "owned_by"
+    assert records[0].reverse_relationship_type == "owns_pet"
+    assert records[0].status == "pending"
+
+
+def test_list_relationship_records_orders_newest_first(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    older = service.create_request(subject_id=100, relationship_type="owns_pet", object_id=200)
+    newer = service.create_request(subject_id=100, relationship_type="significant_other", object_id=300)
+
+    assert older.allowed is True
+    assert newer.allowed is True
+
+    records = service.list_relationship_records(user_id=100)
+
+    assert len(records) == 2
+    assert records[0].request_id == newer.request_id
+    assert records[1].request_id == older.request_id
+
+
 def test_debug_relationships_filters_by_user_id(tmp_path) -> None:
     service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
     first = service.create_request(subject_id=1, relationship_type="owns_pet", object_id=2)

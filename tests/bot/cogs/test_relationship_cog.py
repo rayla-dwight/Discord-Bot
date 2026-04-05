@@ -545,7 +545,8 @@ def test_admin_debug_relationship_formats_recent_rows_with_attributes() -> None:
     asyncio.run(cog.admin_relationship_request.callback(cog, interaction, action="view"))
     content = interaction.response.send_message.await_args.args[0]
     assert "most recent first" in content
-    assert "**#2**" in content
+    assert "status: `pending`" in content
+    assert "participants: <@10> -> <@30>" in content
     assert "attributes=active=True, temporary=False" in content
 
 
