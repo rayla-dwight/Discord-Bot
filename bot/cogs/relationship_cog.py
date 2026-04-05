@@ -442,7 +442,7 @@ class RelationshipViewPagination(discord.ui.View):
 
     def build_embed_for_page(self) -> discord.Embed:
         page_rows = self.cog._slice_relationship_page(rows=self.rows, page_index=self.page_index, page_size=self.page_size)
-        table_lines = self.cog._build_relationship_table_lines(
+        entry_lines = self.cog._build_relationship_view_entry_lines(
             rows=page_rows,
             perspective_user_id=self.perspective_user_id,
             start_index=(self.page_index * self.page_size) + 1,
@@ -455,9 +455,8 @@ class RelationshipViewPagination(discord.ui.View):
                 [
                     f"{EMOJIS['info']} Showing active relationships {((self.page_index * self.page_size) + 1)}–"
                     f"{min((self.page_index + 1) * self.page_size, len(self.rows))} of {len(self.rows)}.",
-                    "```",
-                    *table_lines,
-                    "```",
+                    "",
+                    *entry_lines,
                 ]
             ),
             color=EMBED_COLORS["primary"],
@@ -1404,7 +1403,7 @@ class RelationshipCog(commands.Cog):
         end = start + page_size
         return rows[start:end]
 
-    def _build_relationship_table_lines(
+    def _build_relationship_view_entry_lines(
         self,
         *,
         rows: list[object],
@@ -1412,10 +1411,7 @@ class RelationshipCog(commands.Cog):
         start_index: int,
         display_names: dict[int, str],
     ) -> list[str]:
-        header = f"{'#':<3} {'Partner':<18} {'Type':<16} {'Status':<9} {'Since':<10}"
-        separator = f"{'-' * 3} {'-' * 18} {'-' * 16} {'-' * 9} {'-' * 10}"
-        lines = [header, separator]
-
+        lines: list[str] = []
         for index, row in enumerate(rows, start=start_index):
             partner_id = row.object_id if row.subject_id == perspective_user_id else row.subject_id
             relationship_type = (
@@ -1426,8 +1422,16 @@ class RelationshipCog(commands.Cog):
             created_at = getattr(row, "created_at", None) or ""
             since = str(created_at)[:10]
             status = str(getattr(row, "status", "") or "")[:9]
+            metadata = getattr(row, "metadata", {})
+            request_id = metadata.get("request_id") if isinstance(metadata, dict) else None
             partner = display_names.get(partner_id, f"<@{partner_id}>")
-            lines.append(f"{index:<3} {partner:<18} {relationship_type[:16]:<16} {status:<9} {since:<10}")
+            lines.append(f"**{index}.** {partner} — **{relationship_type}**")
+            lines.append(f"Status: `{status}`")
+            if isinstance(request_id, str) and request_id:
+                lines.append(f"Relationship ID: `{request_id}`")
+            lines.append(f"Since: `{since}`")
+            if index < start_index + len(rows) - 1:
+                lines.append("")
 
         return lines
 

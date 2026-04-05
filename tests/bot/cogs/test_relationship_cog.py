@@ -109,6 +109,8 @@ def test_relationship_view_includes_readable_details() -> None:
     assert "Showing active relationships 1–1 of 1." in embed.description
     assert "<@200>" in embed.description
     assert "owns_pet" in embed.description
+    assert "Relationship ID: `REL-000042`" in embed.description
+    assert "```" not in embed.description
     assert kwargs["view"] is not None
 
 

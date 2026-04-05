@@ -350,6 +350,11 @@ def test_view_of_self_shows_active_relationships(tmp_path):
     asyncio.run(cog._run_relationship_action(interaction, action="view", user=None))
     
     assert interaction.response.send_message.called
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert "1–2 of 2" in embed.description
+    assert embed.description.count("<@222>") == 1
+    assert embed.description.count("Relationship ID:") == 2
+    assert embed.description.count("<@333>") == 1
 
 
 def test_view_of_self_includes_pending_relationships(tmp_path):
@@ -369,6 +374,24 @@ def test_view_of_self_includes_pending_relationships(tmp_path):
     embed = kwargs["embed"]
     assert "pending" in embed.description.lower()
     assert "<@333>" in embed.description
+    assert "Relationship ID:" in embed.description
+    assert "```" not in embed.description
+
+
+def test_view_of_self_deduplicates_relationship_pairs(tmp_path):
+    """Test relationship view only shows one row per stored relationship pair."""
+    cog = make_cog(tmp_path)
+
+    created = cog.relationship_service.create_request(subject_id=111, relationship_type="owns_pet", object_id=222)
+    cog.relationship_service.accept_request(request_id=created.request_id, confirmer_id=222)
+
+    interaction = create_interaction(user_id=111)
+
+    asyncio.run(cog._run_relationship_action(interaction, action="view", user=None))
+
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert "1–1 of 1" in embed.description
+    assert embed.description.count("<@222>") == 1
 
 
 def test_view_of_other_user_shows_their_relationships(tmp_path):
