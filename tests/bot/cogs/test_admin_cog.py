@@ -212,25 +212,19 @@ def test_admin_relationship_guide_user_picker_delegates(monkeypatch) -> None:
     relationship_cog._admin_debug_relationship.assert_awaited_once()
 
 
-def test_admin_relationship_type_picker_delegates(monkeypatch) -> None:
+def test_admin_relationship_type_list_delegates(monkeypatch) -> None:
     relationship_cog = SimpleNamespace(
-        _admin_relationship_type_remove=AsyncMock(),
-        relationship_service=SimpleNamespace(
-            list_relationship_types=lambda: [("owns_pet", SimpleNamespace(display_name="Pet/Owner"))]
-        ),
+        _admin_relationship_type_list=AsyncMock(),
+        relationship_service=SimpleNamespace(update_user_display_name=lambda **_kwargs: None),
     )
     bot = SimpleNamespace(get_cog=lambda name: relationship_cog if name == "RelationshipCog" else None)
     cog = AdminCog(bot=bot, restart_service=SimpleNamespace())
-    picker_view = __import__("bot.cogs.admin_cog", fromlist=["AdminRelationshipTypePickerView"]).AdminRelationshipTypePickerView(
-        cog=cog
-    )
-    picker = picker_view.children[0]
+    monkeypatch.setattr(cog, "_is_admin_user", lambda _i: True)
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
-    picker._values = ["owns_pet"]
 
-    asyncio.run(picker.callback(interaction))
+    asyncio.run(cog.relationship_type_list.callback(cog, interaction))
 
-    relationship_cog._admin_relationship_type_remove.assert_awaited_once()
+    relationship_cog._admin_relationship_type_list.assert_awaited_once()
 
 
 def test_admin_relationship_guide_request_view_picker_delegates() -> None:
