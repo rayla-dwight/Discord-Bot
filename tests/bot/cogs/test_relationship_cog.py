@@ -148,6 +148,27 @@ def test_admin_relationship_type_list_uses_admin_embed_response() -> None:
     assert "Reason Code: RELATIONSHIP_TYPES_LISTED" in embed.footer.text
 
 
+def test_send_admin_embed_response_omits_view_when_not_provided() -> None:
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=SimpleNamespace(), restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+
+    asyncio.run(
+        cog._send_admin_embed_response(
+            interaction,
+            title="Created",
+            description="Relationship created.",
+            action="admin.relationship.create",
+            reason_code="REQUEST_CREATED",
+            style="success",
+        )
+    )
+
+    kwargs = interaction.response.send_message.await_args.kwargs
+    assert kwargs["ephemeral"] is True
+    assert "view" not in kwargs
+    assert kwargs["embed"].title == "Created"
+
+
 def test_relationship_dashboard_posts_public_view() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=SimpleNamespace(), restart_service=SimpleNamespace())
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))

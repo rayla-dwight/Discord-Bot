@@ -2304,8 +2304,8 @@ class RelationshipCog(commands.Cog):
         next_step: str | None = None,
         view: discord.ui.View | None = None,
     ) -> None:
-        await interaction.response.send_message(
-            embed=build_admin_embed(
+        response_kwargs = {
+            "embed": build_admin_embed(
                 title=title,
                 description=description,
                 style=style,
@@ -2314,8 +2314,12 @@ class RelationshipCog(commands.Cog):
                 audit_id=generate_admin_audit_id(prefix="RELADM"),
                 next_step=next_step,
             ),
-            ephemeral=True,
-            view=view,
+            "ephemeral": True,
+        }
+        if view is not None:
+            response_kwargs["view"] = view
+        await interaction.response.send_message(
+            **response_kwargs,
         )
 
     async def _admin_debug_relationship(
