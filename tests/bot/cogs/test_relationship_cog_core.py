@@ -22,7 +22,10 @@ def create_interaction(user_id=111, guild_id=999, channel_id=888):
     interaction.response = SimpleNamespace(
         send_message=AsyncMock(),
         edit_message=AsyncMock(),
+        is_done=lambda: False,
     )
+    interaction.followup = SimpleNamespace(send=AsyncMock())
+    interaction.delete_original_response = AsyncMock()
     interaction.message = None
     interaction.data = None
     return interaction
@@ -258,7 +261,7 @@ def test_end_with_user_no_relationship(tmp_path):
 
 
 def test_end_without_user_shows_active_relationships(tmp_path):
-    """Test end action without user shows list of active relationships."""
+    """Test end action without user shows a member picker for active relationships."""
     cog = make_cog(tmp_path)
     
     # Create and accept relationships
@@ -271,6 +274,9 @@ def test_end_without_user_shows_active_relationships(tmp_path):
     asyncio.run(cog._run_relationship_action(interaction, action="end", user=None))
     
     assert interaction.response.send_message.called
+    kwargs = interaction.response.send_message.await_args.kwargs
+    assert kwargs["view"] is not None
+    assert "choose which member" in interaction.response.send_message.await_args.args[0].lower()
 
 
 def test_end_without_user_no_active_relationships(tmp_path):
@@ -281,6 +287,7 @@ def test_end_without_user_no_active_relationships(tmp_path):
     asyncio.run(cog._run_relationship_action(interaction, action="end", user=None))
     
     assert interaction.response.send_message.called
+    assert "no active relationships" in interaction.response.send_message.await_args.args[0].lower()
 
 
 # ====== CANCEL REQUEST ACTION TESTS ======

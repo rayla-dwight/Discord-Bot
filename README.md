@@ -5,20 +5,23 @@ Modular Discord bot foundation for an 18+ NSFW pet play server, implemented with
 ## Features
 
 - `/ping` for health checks.
-- `/restart` admin-only restart orchestration with:
+- `/admin restart` restart orchestration with:
   - deny-by-default user/role allowlists,
+  - explicit confirmation,
+  - cooldown protection,
   - in-flight restart guard,
   - graceful shutdown path,
   - dedicated restart exit code (`85`) for supervisor relaunch.
-- `/admin_setup` admin runtime configuration UI (select + modal) with persistent local overrides.
+- `/admin config view` and `/admin config set` for runtime configuration with categories, validation, and persistent local overrides.
 - Relationship system:
   - `/relationship` with `action` workflow (`create`, `accept`, `reject`, `cancel_request`, `end`, `view`),
-  - `/admin_relationship` strictly for relationship mutation workflows (`create_for_users`, `approve_for_user`),
-  - `/admin_relationship_type` for relationship type definition management (`add`, `remove`, `list`),
-  - `/admin_relationship_request` for request inspection/update workflows (`view`, `update`),
-  - `/admin_relationship_user` for per-user relationship admin workflows (`view`, `clear_history`),
+  - `/relationship_dashboard` for posting the public interaction dashboard,
+  - `/admin relationship ...` for relationship moderation workflows,
+  - `/admin relationship-type list` for moderator-visible type inspection,
   - optional request channel posts with interactive action components (`accept`, `reject`, `report`),
-  - relationship dashboard posting workflow.
+  - startup dashboard rehydration and periodic cleanup for expired temporary relationships,
+  - relationship view output with single-row deduping, relationship IDs, and pending-state visibility.
+- Shared ephemeral interaction cleanup that replaces the previous ephemeral response for a user and auto-dismisses managed ephemeral responses after a short delay.
 - Status channel integration with persistent status-message update behavior.
 - Structured logging and unit test coverage.
 
@@ -55,7 +58,7 @@ Modular Discord bot foundation for an 18+ NSFW pet play server, implemented with
    - `python -m pytest`
 - **Coverage options:** The project config uses `--cov=bot --cov-report=term-missing --cov-fail-under=80` via `pyproject.toml`'s pytest settings.
 - **Contributing:** When adding features or behavior, include tests covering new code paths and run the coverage check locally before opening PRs.
-- **Current test-suite status (2026-04-03):** `python -m pytest -q` currently reports failures in `tests/bot/test_main.py`, one restart-cog assertion, and one request-channel relationship-cog test; fix these before relying on full-suite green checks.
+- **Current test-suite status (2026-04-05):** focused regression suites covering `main`, admin flows, relationship flows, and the shared ephemeral response manager are green.
 
 ## Slash command registration
 
@@ -64,11 +67,11 @@ Modular Discord bot foundation for an 18+ NSFW pet play server, implemented with
 
 ## Runtime overrides
 
-`/admin_setup` allows authorized admins to set or clear runtime override values.
+`/admin config ...` allows authorized admins to inspect, validate, set, or clear runtime override values.
 
 - Overrides are stored in JSON (`runtime_overrides.local.json` by default).
 - Overrides are validated and then applied on top of process environment values.
-- Use an empty modal value to remove an override key.
+- Use `/admin config set key:<KEY>` without a value to clear an override.
 
 ## Relationship legacy import
 
@@ -90,11 +93,11 @@ Schema compatibility note:
 
 ## Adding new relationship types
 
-Relationship types can be managed by admins with `/admin_relationship_type` (`add`, `remove`, `list`) or added in code through `bot/services/relationship_service.py` defaults when needed for bootstrap/deployment defaults.
+Relationship types are currently exposed to moderators as read-only via `/admin relationship-type list`. Type mutation remains developer-owned in code through `bot/services/relationship_service.py` defaults and related admin-internal helpers.
 
 Built-in note: `trial` is included as a temporary relationship type with a default 7-day expiration window. Developers can override this per request by passing `metadata={"expires_in_days": <days>}` when calling `create_request(...)`.
 
-## Deployment notes (`/restart` + systemd)
+## Deployment notes (`/admin restart` + systemd)
 
 Recommended systemd unit essentials:
 

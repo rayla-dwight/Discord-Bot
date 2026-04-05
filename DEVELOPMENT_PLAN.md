@@ -4,12 +4,12 @@
 
 ## Current snapshot (as of 2026-04-05)
 
-- **Core commands live:** `/ping`, `/restart`, `/relationship`, `/admin ...`.
+- **Core commands live:** `/ping`, `/relationship`, `/relationship_dashboard`, `/admin ...`.
 - **Architecture state:** Cog/service/util separation is established and covered by tests.
 - **Operational state:** Supervisor-compatible restart flow and runtime override controls are in place.
 - **Command registration policy:** Slash commands are intended to be registered directly to the configured guild via `COMMAND_GUILD_ID`, not synced globally.
 - **Domain state:** Relationship workflows include request lifecycle, admin controls, and channel-based interaction support, with admin relationship-type editing intentionally moving to developer-only ownership.
-- **Quality state:** Full test suite is green, with recent regression coverage added for guild-scoped sync, admin confirmations/cooldowns, report escalation, dashboard rehydration, and periodic cleanup scheduling.
+- **Quality state:** Full test suite is green, with recent regression coverage added for guild-scoped sync, admin confirmations/cooldowns, report escalation, dashboard rehydration, periodic cleanup scheduling, and managed ephemeral response cleanup.
 
 ---
 
@@ -68,7 +68,9 @@ Admin slash command overhaul planning is tracked separately in [ADMIN_SLASH_COMM
 4. **[DONE]** Request channel projection and interaction handling.
 5. **[DONE]** Expanded moderation/report escalation workflow integration.
 6. **[IN_PROGRESS]** Reliability hardening for startup/restart edge cases (startup smoke coverage and broader failure simulations remain).
-7. **[DONE]** Testing stabilization for constructor drift, restart/admin assertions, and request-channel test-double alignment.
+7. **[DONE]** Relationship UX cleanup for pending visibility, single-row relationship view output, relationship IDs, and end/cancel member selection flows.
+8. **[DONE]** Managed ephemeral response cleanup across primary user/admin interaction surfaces.
+9. **[DONE]** Testing stabilization for constructor drift, restart/admin assertions, and request-channel test-double alignment.
 
 ### D) Reliability and operations
 
@@ -90,6 +92,15 @@ Admin slash command overhaul planning is tracked separately in [ADMIN_SLASH_COMM
 4. **[TODO]** Family tree visualization system: implement `/family_tree` in `bot/cogs/relationship_cog.py` with traversal logic in `bot/services/relationship_service.py`.
 5. **[TODO]** Chaos-style resilience simulations: add restart/Discord API fault-injection coverage to validate graceful degradation behavior.
 6. **[DONE]** Admin-surface hardening: relationship-type and announcement-template mutation flows remain developer-only.
+
+## Future task list
+
+1. **[TODO]** Family tree visualization system with partner/type/status annotations and pagination for large trees.
+2. **[TODO]** Startup smoke coverage in staging that validates `/admin restart` plus the first user interaction after boot.
+3. **[TODO]** Chaos-style restart and Discord API fault simulations for status posting, dashboard rehydration, and request-channel interactions.
+4. **[TODO]** Final admin ownership cleanup: move or retire legacy admin-only helpers still living in `relationship_cog.py`.
+5. **[TODO]** Operator documentation pass: permissions matrix, migration notes, rollback guidance, and release notes for the `/admin ...` surface.
+6. **[TODO]** Audit trail policy: define moderator log destination, retention, and which destructive actions must emit staff-visible records.
 
 ---
 

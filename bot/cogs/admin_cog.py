@@ -21,6 +21,7 @@ from bot.utils.config import (
     save_runtime_overrides,
     validate_override_value,
 )
+from bot.utils.ephemeral import send_managed_ephemeral
 from bot.utils.shutdown import graceful_shutdown
 
 logger = logging.getLogger(__name__)
@@ -97,7 +98,8 @@ class AdminActionConfirmView(discord.ui.View):
     async def _deny_if_wrong_user(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id == self.owner_id:
             return False
-        await interaction.response.send_message(
+        await send_managed_ephemeral(
+            interaction,
             embed=build_admin_embed(
                 title="Confirmation Locked",
                 description="Only the admin who started this action can confirm or cancel it.",
@@ -106,7 +108,6 @@ class AdminActionConfirmView(discord.ui.View):
                 reason_code="CONFIRMATION_OWNER_REQUIRED",
                 audit_id=self.audit_id,
             ),
-            ephemeral=True,
         )
         return True
 
@@ -403,7 +404,8 @@ class AdminRelationshipRequestPicker(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction) -> None:
         request_id = self.values[0]
         if request_id == "__none__":
-            await interaction.response.send_message(
+            await self.cog._send_ephemeral(
+                interaction,
                 embed=build_admin_embed(
                     title="No Relationship Requests",
                     description="No relationship requests are available for guided actions.",
@@ -412,7 +414,6 @@ class AdminRelationshipRequestPicker(discord.ui.Select):
                     reason_code="NO_RELATIONSHIP_REQUESTS",
                     audit_id=generate_admin_audit_id(prefix="RELREQ"),
                 ),
-                ephemeral=True,
             )
             return
 
@@ -464,6 +465,15 @@ class AdminCog(commands.Cog):
         self.restart_service = restart_service
         self._cooldown_state: dict[tuple[str, int], float] = {}
 
+    async def _send_ephemeral(
+        self,
+        interaction: discord.Interaction,
+        *,
+        content: str | None = None,
+        **kwargs: object,
+    ) -> object | None:
+        return await send_managed_ephemeral(interaction, content=content, **kwargs)
+
     def _is_admin_user(self, interaction: discord.Interaction) -> bool:
         if interaction.guild is None:
             return False
@@ -481,7 +491,8 @@ class AdminCog(commands.Cog):
     async def _deny_if_not_admin(self, interaction: discord.Interaction, *, action: str, audit_id: str) -> bool:
         if self._is_admin_user(interaction):
             return False
-        await interaction.response.send_message(
+        await self._send_ephemeral(
+            interaction,
             embed=build_admin_embed(
                 title="Not Authorized",
                 description="You are not authorized to use this command.",
@@ -490,7 +501,6 @@ class AdminCog(commands.Cog):
                 reason_code="NOT_AUTHORIZED",
                 audit_id=audit_id,
             ),
-            ephemeral=True,
         )
         return True
 
@@ -761,7 +771,8 @@ class AdminCog(commands.Cog):
             clear_pending_restart_ack = getattr(self.bot.status_service, "clear_pending_restart_ack", None)  # type: ignore[attr-defined]
             if callable(clear_pending_restart_ack):
                 clear_pending_restart_ack()
-            await interaction.followup.send(
+            await self._send_ephemeral(
+                interaction,
                 embed=build_admin_embed(
                     title="Restart Failed",
                     description=execution.reason,
@@ -771,7 +782,6 @@ class AdminCog(commands.Cog):
                     audit_id=audit_id,
                     next_step="Check bot logs and restart prerequisites before trying again.",
                 ),
-                ephemeral=True,
             )
 
     async def _confirm_clear_relationship_history(
@@ -838,13 +848,14 @@ class AdminCog(commands.Cog):
             ),
             inline=False,
         )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        await self._send_ephemeral(interaction, embed=embed)
 
     @admin_group.command(name="restart", description="Admin-only graceful restart.")
     async def admin_restart(self, interaction: discord.Interaction) -> None:
         audit_id = generate_admin_audit_id(prefix="RST")
         if interaction.guild is None:
-            await interaction.response.send_message(
+            await self._send_ephemeral(
+                interaction,
                 embed=build_admin_embed(
                     title="Access Denied",
                     description="This command is only available in servers.",
@@ -853,7 +864,6 @@ class AdminCog(commands.Cog):
                     reason_code="GUILD_ONLY",
                     audit_id=audit_id,
                 ),
-                ephemeral=True,
             )
             return
 
@@ -863,7 +873,8 @@ class AdminCog(commands.Cog):
             cooldown_seconds=ADMIN_RESTART_COOLDOWN_SECONDS,
         )
         if remaining > 0:
-            await interaction.response.send_message(
+            await self._send_ephemeral(
+                interaction,
                 embed=build_admin_embed(
                     title="Restart Cooling Down",
                     description=(
@@ -875,7 +886,6 @@ class AdminCog(commands.Cog):
                     reason_code="COOLDOWN_ACTIVE",
                     audit_id=audit_id,
                 ),
-                ephemeral=True,
             )
             return
 
@@ -891,7 +901,8 @@ class AdminCog(commands.Cog):
                 decision.reason_code,
                 audit_id,
             )
-            await interaction.response.send_message(
+            await self._send_ephemeral(
+                interaction,
                 embed=build_admin_embed(
                     title="Restart Denied",
                     description=decision.reason,
@@ -901,7 +912,6 @@ class AdminCog(commands.Cog):
                     audit_id=audit_id,
                     next_step="Verify your admin allowlist or role access, then retry.",
                 ),
-                ephemeral=True,
             )
             return
 
@@ -912,7 +922,8 @@ class AdminCog(commands.Cog):
             decision.reason_code,
             audit_id,
         )
-        await interaction.response.send_message(
+        await self._send_ephemeral(
+            interaction,
             embed=build_admin_embed(
                 title="Confirm Restart",
                 description=(
@@ -925,7 +936,6 @@ class AdminCog(commands.Cog):
                 audit_id=audit_id,
                 next_step="Confirm below to continue, or cancel to leave the bot running.",
             ),
-            ephemeral=True,
             view=AdminActionConfirmView(
                 owner_id=interaction.user.id,
                 action="admin.restart",
@@ -964,7 +974,8 @@ class AdminCog(commands.Cog):
     async def config_view(self, interaction: discord.Interaction, category: str | None = None) -> None:
         audit_id = generate_admin_audit_id(prefix="CFG")
         if interaction.guild is None:
-            await interaction.response.send_message(
+            await self._send_ephemeral(
+                interaction,
                 embed=build_admin_embed(
                     title="Access Denied",
                     description="This command is only available in servers.",
@@ -973,14 +984,14 @@ class AdminCog(commands.Cog):
                     reason_code="GUILD_ONLY",
                     audit_id=audit_id,
                 ),
-                ephemeral=True,
             )
             return
         if await self._deny_if_not_admin(interaction, action="admin.config.view", audit_id=audit_id):
             return
         normalized_category = None if category is None else category.strip().lower()
         if normalized_category is not None and normalized_category not in CONFIG_CATEGORY_MAP:
-            await interaction.response.send_message(
+            await self._send_ephemeral(
+                interaction,
                 embed=build_admin_embed(
                     title="Unknown Config Category",
                     description=f"`{category}` is not a recognized config category.",
@@ -989,13 +1000,12 @@ class AdminCog(commands.Cog):
                     reason_code="UNKNOWN_CONFIG_CATEGORY",
                     audit_id=audit_id,
                 ),
-                ephemeral=True,
             )
             return
-        await interaction.response.send_message(
+        await self._send_ephemeral(
+            interaction,
             embed=self._build_config_view_embed(audit_id=audit_id, category=normalized_category),
             view=VariableSelectView(cog=self),
-            ephemeral=True,
         )
 
     @config_group.command(name="set", description="Set or clear a runtime override directly.")
@@ -1014,7 +1024,8 @@ class AdminCog(commands.Cog):
     ) -> None:
         audit_id = generate_admin_audit_id(prefix="CFG")
         if interaction.guild is None:
-            await interaction.response.send_message(
+            await self._send_ephemeral(
+                interaction,
                 embed=build_admin_embed(
                     title="Access Denied",
                     description="This command is only available in servers.",
@@ -1023,7 +1034,6 @@ class AdminCog(commands.Cog):
                     reason_code="GUILD_ONLY",
                     audit_id=audit_id,
                 ),
-                ephemeral=True,
             )
             return
         if await self._deny_if_not_admin(interaction, action="admin.config.set", audit_id=audit_id):
@@ -1035,7 +1045,8 @@ class AdminCog(commands.Cog):
                 cooldown_seconds=ADMIN_CONFIG_SET_COOLDOWN_SECONDS,
             )
             if remaining > 0:
-                await interaction.response.send_message(
+                await self._send_ephemeral(
+                    interaction,
                     embed=build_admin_embed(
                         title="Config Update Cooling Down",
                         description=(
@@ -1047,11 +1058,11 @@ class AdminCog(commands.Cog):
                         reason_code="COOLDOWN_ACTIVE",
                         audit_id=audit_id,
                     ),
-                    ephemeral=True,
                 )
                 return
         if key not in ADMIN_SETUP_VISIBLE_ENV_VARS:
-            await interaction.response.send_message(
+            await self._send_ephemeral(
+                interaction,
                 embed=build_admin_embed(
                     title="Unknown Setting",
                     description=f"`{key}` is not an editable runtime override key.",
@@ -1060,7 +1071,6 @@ class AdminCog(commands.Cog):
                     reason_code="UNKNOWN_OVERRIDE_KEY",
                     audit_id=audit_id,
                 ),
-                ephemeral=True,
             )
             return
 
@@ -1069,7 +1079,8 @@ class AdminCog(commands.Cog):
             try:
                 validate_override_value(key, raw_value)
             except ConfigError as exc:
-                await interaction.response.send_message(
+                await self._send_ephemeral(
+                    interaction,
                     embed=build_admin_embed(
                         title="Validation Failed",
                         description=f"Invalid value: {exc}",
@@ -1078,7 +1089,6 @@ class AdminCog(commands.Cog):
                         reason_code=exc.reason_code,
                         audit_id=audit_id,
                     ),
-                    ephemeral=True,
                 )
                 return
 
@@ -1100,7 +1110,7 @@ class AdminCog(commands.Cog):
             embed.add_field(name="Current Value", value=str(current_value)[:1024], inline=False)
             embed.add_field(name="Pending Value", value=str(pending_value)[:1024], inline=False)
             embed.add_field(name="Impact Summary", value=impact_summary[:1024], inline=False)
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await self._send_ephemeral(interaction, embed=embed)
             return
 
         overrides = self.get_overrides()
@@ -1128,7 +1138,7 @@ class AdminCog(commands.Cog):
         embed.add_field(name="Pending Value", value=str(pending_value)[:1024], inline=False)
         embed.add_field(name="Impact Summary", value=impact_summary[:1024], inline=False)
         embed.add_field(name="Config File", value=str(path)[:1024], inline=False)
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        await self._send_ephemeral(interaction, embed=embed)
 
     @relationship_group.command(name="create", description="Create and approve a relationship between two users.")
     @app_commands.describe(user="Primary user", target_user="Second user", relationship_type="Relationship type key")
@@ -1156,7 +1166,8 @@ class AdminCog(commands.Cog):
         audit_id = generate_admin_audit_id(prefix="RELGUIDE")
         if await self._deny_if_not_admin(interaction, action="admin.relationship.guide", audit_id=audit_id):
             return
-        await interaction.response.send_message(
+        await self._send_ephemeral(
+            interaction,
             embed=build_admin_embed(
                 title="Relationship Admin Guide",
                 description="Choose a guided workflow below for common relationship admin tasks.",
@@ -1165,7 +1176,6 @@ class AdminCog(commands.Cog):
                 reason_code="GUIDED_FLOW_OPENED",
                 audit_id=audit_id,
             ),
-            ephemeral=True,
             view=AdminRelationshipGuideView(cog=self),
         )
 
@@ -1265,7 +1275,8 @@ class AdminCog(commands.Cog):
         if await self._deny_if_not_admin(interaction, action="admin.relationship.user-clear-history", audit_id=audit_id):
             return
         self._sync_display_names(interaction.user, user)
-        await interaction.response.send_message(
+        await self._send_ephemeral(
+            interaction,
             embed=build_admin_embed(
                 title="Confirm History Reset",
                 description=(
@@ -1278,7 +1289,6 @@ class AdminCog(commands.Cog):
                 audit_id=audit_id,
                 next_step="Confirm below to continue, or cancel to keep the user's history intact.",
             ),
-            ephemeral=True,
             view=AdminActionConfirmView(
                 owner_id=interaction.user.id,
                 action="admin.relationship.user-clear-history",

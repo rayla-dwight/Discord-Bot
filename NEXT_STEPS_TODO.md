@@ -68,6 +68,9 @@ This checklist condenses the current priorities from `DEVELOPMENT_PLAN.md` and `
 - [x] Add periodic cleanup scheduling for expired temporary relationships.
 - [x] Add idempotent request/dashboard rehydration checks on startup.
 - [x] Implement the moderation/report escalation workflow for request-channel `report` actions.
+- [x] Fix member-selection flows for `cancel_request` and `end` when users do not preselect a target.
+- [x] Ensure `/relationship action:view` shows pending relationships, relationship IDs, and no duplicate forward/reverse rows.
+- [x] Add managed ephemeral response cleanup across primary interaction flows so new ephemeral responses replace older ones for the same user.
 - [ ] Define the operational audit trail destination and retention for moderator actions.
 - [ ] Add chaos-style restart and Discord API failure simulations.
 

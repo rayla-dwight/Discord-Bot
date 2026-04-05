@@ -6,6 +6,7 @@ import os
 import discord
 from discord.ext import commands
 
+from bot.utils.ephemeral import EphemeralMessageManager, send_managed_ephemeral
 from bot.services.status_service import StatusService
 from bot.services.relationship_service import RelationshipService
 from bot.services.restart_service import RestartService
@@ -57,6 +58,7 @@ class AdoptionBot(commands.Bot):
         self.relationship_updates_channel_id = relationship_updates_channel_id
         self.relationship_dashboard_channel_id = relationship_dashboard_channel_id
         self.relationship_dashboard_message_id = relationship_dashboard_message_id
+        self.ephemeral_message_manager = EphemeralMessageManager()
         self._commands_synced = False
         self._shutdown_status_reported = False
         self._restart_status_watchdog: asyncio.Task[None] | None = None
@@ -189,11 +191,12 @@ class AdoptionBot(commands.Bot):
         )
 
         if interaction.response.is_done():
-            await interaction.followup.send(message, ephemeral=True)
+            await send_managed_ephemeral(interaction, content=message)
             return
-        await interaction.response.send_message(message, ephemeral=True)
+        await send_managed_ephemeral(interaction, content=message)
 
     async def close(self) -> None:
+        await self.ephemeral_message_manager.shutdown()
         if self.restart_service.restart_requested:
             try:
                 await self._deregister_commands_for_restart()

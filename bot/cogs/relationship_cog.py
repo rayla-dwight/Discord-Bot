@@ -13,6 +13,7 @@ from bot.services.relationship_service import RelationshipService
 from bot.services.restart_service import RestartRequest, RestartService
 from bot.utils.admin_ui import build_admin_embed, generate_admin_audit_id
 from bot.utils.config import load_runtime_overrides, save_runtime_overrides
+from bot.utils.ephemeral import send_managed_ephemeral, send_managed_ephemeral_chunks
 from bot.utils.permissions import (
     check_relationship_accept_permission,
     check_relationship_create_permission,
@@ -166,7 +167,7 @@ class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
                 description=f"Valid actions: {', '.join(sorted(valid_actions))}",
                 color=EMBED_COLORS["error"],
             )
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await self.cog._send_ephemeral(interaction, embed=embed)
             return
 
         # Parse target user
@@ -205,7 +206,7 @@ class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
                     description=f"Could not find user: {target_input}",
                     color=EMBED_COLORS["error"],
                 )
-                await interaction.response.send_message(embed=embed, ephemeral=True)
+                await self.cog._send_ephemeral(interaction, embed=embed)
                 return
 
         # Update display name cache for target user if found
@@ -467,7 +468,7 @@ class RelationshipViewPagination(discord.ui.View):
     async def _ensure_owner(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id == self.viewer_id:
             return True
-        await interaction.response.send_message("Only the command invoker can use these pagination buttons.", ephemeral=True)
+        await self.cog._send_ephemeral(interaction, content="Only the command invoker can use these pagination buttons.")
         return False
 
     @discord.ui.button(label="Previous", style=discord.ButtonStyle.secondary)
@@ -735,7 +736,7 @@ class AdminQuickChannelSelect(discord.ui.ChannelSelect):
     async def callback(self, interaction: discord.Interaction) -> None:
         channel = self.values[0]
         if not isinstance(channel, discord.TextChannel):
-            await interaction.response.send_message("Please select a text channel.", ephemeral=True)
+            await self.cog._send_ephemeral(interaction, content="Please select a text channel.")
             return
         if self.action == "set_updates_channel":
             await self.cog._admin_updates_channel_set(interaction, announcement_channel=channel)
@@ -845,17 +846,17 @@ class AdminQuickUpdateSubmitButton(discord.ui.Button):
     async def callback(self, interaction: discord.Interaction) -> None:
         view = self.view
         if not isinstance(view, AdminQuickActionView):
-            await interaction.response.send_message("Update workflow is unavailable.", ephemeral=True)
+            await self.cog._send_ephemeral(interaction, content="Update workflow is unavailable.")
             return
         selected_user = getattr(view, "selected_user", None)
         attribute = getattr(view, "attribute", None)
         attribute_value = getattr(view, "attribute_value", None)
         if selected_user is None:
-            await interaction.response.send_message("Please select a user first.", ephemeral=True)
+            await self.cog._send_ephemeral(interaction, content="Please select a user first.")
             return
         request_id = self.cog._latest_request_id_for_user(selected_user.id)
         if request_id is None:
-            await interaction.response.send_message("No request found for that user.", ephemeral=True)
+            await self.cog._send_ephemeral(interaction, content="No request found for that user.")
             return
         await self.cog._admin_relationship_update_attribute(
             interaction=interaction,
@@ -993,7 +994,8 @@ class AdminConfirmResetUserView(discord.ui.View):
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
-        await interaction.response.send_message(
+        await self.cog._send_ephemeral(
+            interaction,
             embed=build_admin_embed(
                 title="Action Cancelled",
                 description="No relationship history was removed.",
@@ -1002,7 +1004,6 @@ class AdminConfirmResetUserView(discord.ui.View):
                 reason_code="ACTION_CANCELLED",
                 audit_id=generate_admin_audit_id(prefix="RELADM"),
             ),
-            ephemeral=True,
         )
 
 
@@ -1018,7 +1019,8 @@ class AdminConfirmRemoveTypeView(discord.ui.View):
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
-        await interaction.response.send_message(
+        await self.cog._send_ephemeral(
+            interaction,
             embed=build_admin_embed(
                 title="Action Cancelled",
                 description="No relationship type changes were made.",
@@ -1027,7 +1029,6 @@ class AdminConfirmRemoveTypeView(discord.ui.View):
                 reason_code="ACTION_CANCELLED",
                 audit_id=generate_admin_audit_id(prefix="RELTYPE"),
             ),
-            ephemeral=True,
         )
 
 
@@ -1060,6 +1061,15 @@ class RelationshipCog(commands.Cog):
         if configured is None:
             return None
         return set(configured)
+
+    async def _send_ephemeral(
+        self,
+        interaction: discord.Interaction,
+        *,
+        content: str | None = None,
+        **kwargs: object,
+    ) -> object | None:
+        return await send_managed_ephemeral(interaction, content=content, **kwargs)
 
     async def cog_load(self) -> None:
         self.bot.add_view(RelationshipDashboardView())
@@ -1467,13 +1477,7 @@ class RelationshipCog(commands.Cog):
         return lines
 
     async def _send_ephemeral_chunked(self, interaction: discord.Interaction, lines: list[str]) -> None:
-        chunks = self._chunk_message_lines(lines)
-        if not chunks:
-            await interaction.response.send_message("No data to display.", ephemeral=True)
-            return
-        await interaction.response.send_message(chunks[0], ephemeral=True)
-        for chunk in chunks[1:]:
-            await interaction.followup.send(chunk, ephemeral=True)
+        await send_managed_ephemeral_chunks(interaction, lines=lines)
 
     async def _post_relationship_update(
         self,
@@ -1823,7 +1827,7 @@ class RelationshipCog(commands.Cog):
                 description="This command is only available in servers.",
                 color=EMBED_COLORS["error"],
             )
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await self._send_ephemeral(interaction, embed=embed)
             return
 
         # Update display name cache
@@ -1833,14 +1837,15 @@ class RelationshipCog(commands.Cog):
         )
 
         if action is None:
-            await interaction.response.send_message(
+            await self._send_ephemeral(
+                interaction,
+                content=
                 "### Relationship actions\nChoose an action with `/relationship`.\n"
                 "- `create`: start a new relationship request\n"
                 "- `end`: end an active relationship\n"
                 "- `view`: view active relationships\n"
                 "- `accept`: accept a pending request\n"
                 "- `deny`: deny a pending request",
-                ephemeral=True,
             )
             return
 
@@ -1859,10 +1864,7 @@ class RelationshipCog(commands.Cog):
         view = RelationshipDashboardView()
 
         if interaction.guild is None:
-            await interaction.response.send_message(
-                "This command is only available in servers.",
-                ephemeral=True,
-            )
+            await self._send_ephemeral(interaction, content="This command is only available in servers.")
             return
 
         if self.relationship_dashboard_channel_id is None:
@@ -1871,21 +1873,20 @@ class RelationshipCog(commands.Cog):
 
         channel = interaction.guild.get_channel(self.relationship_dashboard_channel_id)
         if channel is None or not hasattr(channel, "send"):
-            await interaction.response.send_message(
-                "Configured relationship dashboard channel was not found. "
-                "Posting the dashboard here instead.",
+            await self._send_ephemeral(
+                interaction,
+                content="Configured relationship dashboard channel was not found. Posting the dashboard here instead.",
                 embed=embed,
                 view=view,
-                ephemeral=True,
             )
             return
 
         dashboard_message = await channel.send(embed=embed, view=view)
         if hasattr(dashboard_message, "id"):
             self._persist_dashboard_message_id(dashboard_message.id)
-        await interaction.response.send_message(
-            f"Relationship dashboard posted in {getattr(channel, 'mention', '#unknown-channel')}.",
-            ephemeral=True,
+        await self._send_ephemeral(
+            interaction,
+            content=f"Relationship dashboard posted in {getattr(channel, 'mention', '#unknown-channel')}.",
         )
 
     async def _handle_relationship_create_with_type(
@@ -1902,7 +1903,7 @@ class RelationshipCog(commands.Cog):
                 description=f"'{relationship_type}' is not a valid relationship type.",
                 color=EMBED_COLORS["error"],
             )
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await self._send_ephemeral(interaction, embed=embed)
             return
 
         await self._create_relationship_request(
@@ -1926,16 +1927,16 @@ class RelationshipCog(commands.Cog):
                 role_ids=member_role_ids,
                 required_roles=self._get_required_roles("relationship_required_roles_create"),
             ):
-                await interaction.response.send_message(
-                    "You don't have permission to create relationship requests. Contact a server administrator.",
-                    ephemeral=True,
+                await self._send_ephemeral(
+                    interaction,
+                    content="You don't have permission to create relationship requests. Contact a server administrator.",
                 )
                 return
 
             if user is None:
-                await interaction.response.send_message(
-                    "Choose who you want to start this relationship with:",
-                    ephemeral=True,
+                await self._send_ephemeral(
+                    interaction,
+                    content="Choose who you want to start this relationship with:",
                     view=RelationshipActionUserSelectView(cog=self, action="create"),
                 )
                 return
@@ -1947,14 +1948,11 @@ class RelationshipCog(commands.Cog):
 
             creatable_types = list(self.relationship_service.list_relationship_types(creatable_only=True))
             if not creatable_types:
-                await interaction.response.send_message(
-                    "No relationship types are currently available for member requests.",
-                    ephemeral=True,
-                )
+                await self._send_ephemeral(interaction, content="No relationship types are currently available for member requests.")
                 return
-            await interaction.response.send_message(
-                f"Choose the relationship type for <@{user.id}>:",
-                ephemeral=True,
+            await self._send_ephemeral(
+                interaction,
+                content=f"Choose the relationship type for <@{user.id}>:",
                 view=RelationshipCreateTypeSelectView(
                     cog=self,
                     target_user=user,
@@ -1970,9 +1968,9 @@ class RelationshipCog(commands.Cog):
                 role_ids=member_role_ids,
                 required_roles=self._get_required_roles("relationship_required_roles_accept"),
             ):
-                await interaction.response.send_message(
-                    "You don't have permission to accept relationship requests. Contact a server administrator.",
-                    ephemeral=True,
+                await self._send_ephemeral(
+                    interaction,
+                    content="You don't have permission to accept relationship requests. Contact a server administrator.",
                 )
                 return
 
@@ -1996,7 +1994,7 @@ class RelationshipCog(commands.Cog):
                 initiator_id=user.id,
                 target_id=interaction.user.id,
             )
-            await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
+            await self._send_ephemeral(interaction, content=f"{decision.reason} (code: {decision.reason_code})")
             if bool(getattr(decision, "allowed", False)):
                 # Get relationship details for announcement
                 rows = self.relationship_service.list_relationships(
@@ -2048,7 +2046,7 @@ class RelationshipCog(commands.Cog):
                 initiator_id=user.id,
                 target_id=interaction.user.id,
             )
-            await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
+            await self._send_ephemeral(interaction, content=f"{decision.reason} (code: {decision.reason_code})")
             return
 
         if action == "cancel_request":
@@ -2060,11 +2058,11 @@ class RelationshipCog(commands.Cog):
                     direction="outgoing",
                 )
                 if not rows:
-                    await interaction.response.send_message("You have no outgoing pending requests to cancel.", ephemeral=True)
+                    await self._send_ephemeral(interaction, content="You have no outgoing pending requests to cancel.")
                     return
-                await interaction.response.send_message(
-                    "Choose who you want to cancel pending requests for:",
-                    ephemeral=True,
+                await self._send_ephemeral(
+                    interaction,
+                    content="Choose who you want to cancel pending requests for:",
                     view=RelationshipActionUserSelectView(cog=self, action="cancel_request"),
                 )
                 return
@@ -2072,7 +2070,7 @@ class RelationshipCog(commands.Cog):
                 initiator_id=interaction.user.id,
                 target_id=user.id,
             )
-            await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
+            await self._send_ephemeral(interaction, content=f"{decision.reason} (code: {decision.reason_code})")
             return
 
         if action == "end":
@@ -2082,9 +2080,9 @@ class RelationshipCog(commands.Cog):
                 role_ids=member_role_ids,
                 required_roles=self._get_required_roles("relationship_required_roles_end"),
             ):
-                await interaction.response.send_message(
-                    "You don't have permission to end relationships. Contact a server administrator.",
-                    ephemeral=True,
+                await self._send_ephemeral(
+                    interaction,
+                    content="You don't have permission to end relationships. Contact a server administrator.",
                 )
                 return
 
@@ -2095,13 +2093,13 @@ class RelationshipCog(commands.Cog):
                     relationship_type=None,
                     direction="outgoing",
                 )
-                await self._send_ephemeral_chunked(
+                if not rows:
+                    await self._send_ephemeral(interaction, content="You have no active relationships to end.")
+                    return
+                await self._send_ephemeral(
                     interaction,
-                    self._format_user_prompt_lines(
-                        title="### Active relationships you can end\nUse the End button and choose a member.",
-                        rows=rows,
-                        partner_attr="object_id",
-                    ),
+                    content="Choose which member you want to end a relationship with:",
+                    view=RelationshipActionUserSelectView(cog=self, action="end"),
                 )
                 return
             decision = self.relationship_service.end_relationship_for_users(
@@ -2109,7 +2107,7 @@ class RelationshipCog(commands.Cog):
                 partner_id=user.id,
                 relationship_type=None,
             )
-            await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
+            await self._send_ephemeral(interaction, content=f"{decision.reason} (code: {decision.reason_code})")
             if bool(getattr(decision, "allowed", False)):
                 title, description, color = self._generate_relationship_announcement(
                     action="ended",
@@ -2136,7 +2134,7 @@ class RelationshipCog(commands.Cog):
             )
             rows = self._collapse_relationship_rows_for_view(rows=rows, perspective_user_id=target_id)
             if not rows:
-                await interaction.response.send_message("No relationships found for that filter.", ephemeral=True)
+                await self._send_ephemeral(interaction, content="No relationships found for that filter.")
                 return
 
             title = (
@@ -2151,14 +2149,14 @@ class RelationshipCog(commands.Cog):
                 perspective_user_id=target_id,
                 title=f"{title} · Active relationships",
             )
-            await interaction.response.send_message(
+            await self._send_ephemeral(
+                interaction,
                 embed=pagination_view.build_embed_for_page(),
                 view=pagination_view,
-                ephemeral=True,
             )
             return
 
-        await interaction.response.send_message("Unsupported action selected.", ephemeral=True)
+        await self._send_ephemeral(interaction, content="Unsupported action selected.")
 
     async def _create_relationship_request(
         self,
@@ -2176,10 +2174,7 @@ class RelationshipCog(commands.Cog):
                     rel_def = type_def
                     break
         if rel_def is None:
-            await interaction.response.send_message(
-                "Unknown relationship type. Please try again.",
-                ephemeral=True,
-            )
+            await self._send_ephemeral(interaction, content="Unknown relationship type. Please try again.")
             return
 
         request_relationship_type = relationship_type if requester_is_subject else rel_def.reverse_type
@@ -2201,9 +2196,9 @@ class RelationshipCog(commands.Cog):
                 request_id=decision.request_id,
             )
 
-        await interaction.response.send_message(
-            f"{decision.reason} (code: {decision.reason_code}, relationship_id: {decision.request_id})",
-            ephemeral=True,
+        await self._send_ephemeral(
+            interaction,
+            content=f"{decision.reason} (code: {decision.reason_code}, relationship_id: {decision.request_id})",
         )
 
     async def _post_relationship_request_message(
@@ -2271,12 +2266,12 @@ class RelationshipCog(commands.Cog):
             return
 
         if interaction.user.id != target_id:
-            await interaction.response.send_message("Only the target user can use these buttons.", ephemeral=True)
+            await self._send_ephemeral(interaction, content="Only the target user can use these buttons.")
             return
 
         if action == "accept":
             decision = self.relationship_service.accept_request(request_id=request_id, confirmer_id=interaction.user.id)
-            await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
+            await self._send_ephemeral(interaction, content=f"{decision.reason} (code: {decision.reason_code})")
             if decision.allowed and interaction.message is not None:
                 await interaction.message.edit(view=None)
                 rows = self.relationship_service.debug_relationships(request_id=request_id)
@@ -2298,7 +2293,7 @@ class RelationshipCog(commands.Cog):
 
         if action == "reject":
             decision = self.relationship_service.reject_request(request_id=request_id, confirmer_id=interaction.user.id)
-            await interaction.response.send_message(f"{decision.reason} (code: {decision.reason_code})", ephemeral=True)
+            await self._send_ephemeral(interaction, content=f"{decision.reason} (code: {decision.reason_code})")
             if decision.allowed and interaction.message is not None:
                 await interaction.message.edit(view=None)
             return
@@ -2311,7 +2306,8 @@ class RelationshipCog(commands.Cog):
                 reporter_id=interaction.user.id,
                 audit_id=audit_id,
             )
-            await interaction.response.send_message(
+            await self._send_ephemeral(
+                interaction,
                 embed=build_admin_embed(
                     title="Report Submitted",
                     description=(
@@ -2329,7 +2325,6 @@ class RelationshipCog(commands.Cog):
                         else "Ask staff to configure the relationship updates channel so reports reach the moderation queue."
                     ),
                 ),
-                ephemeral=True,
             )
             return
 
@@ -2373,8 +2368,9 @@ class RelationshipCog(commands.Cog):
         next_step: str | None = None,
         view: discord.ui.View | None = None,
     ) -> None:
-        response_kwargs = {
-            "embed": build_admin_embed(
+        await self._send_ephemeral(
+            interaction,
+            embed=build_admin_embed(
                 title=title,
                 description=description,
                 style=style,
@@ -2383,12 +2379,7 @@ class RelationshipCog(commands.Cog):
                 audit_id=generate_admin_audit_id(prefix="RELADM"),
                 next_step=next_step,
             ),
-            "ephemeral": True,
-        }
-        if view is not None:
-            response_kwargs["view"] = view
-        await interaction.response.send_message(
-            **response_kwargs,
+            view=view,
         )
 
     async def _admin_debug_relationship(
@@ -2739,7 +2730,7 @@ class RelationshipCog(commands.Cog):
                 ),
                 inline=False,
             )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        await self._send_ephemeral(interaction, embed=embed)
         return
 
         lines = ["### Relationship types"]
@@ -2877,7 +2868,8 @@ class RelationshipCog(commands.Cog):
     ) -> None:
         audit_id = generate_admin_audit_id(prefix="RELADM")
         if not self._is_admin_user(interaction):
-            await interaction.response.send_message(
+            await self._send_ephemeral(
+                interaction,
                 embed=build_admin_embed(
                     title="Not Authorized",
                     description="You are not authorized to use this command.",
@@ -2886,7 +2878,6 @@ class RelationshipCog(commands.Cog):
                     reason_code="NOT_AUTHORIZED",
                     audit_id=audit_id,
                 ),
-                ephemeral=True,
             )
             return
 
@@ -2903,16 +2894,17 @@ class RelationshipCog(commands.Cog):
                 display_name=selected_user.display_name,
             )
         if action is None:
-            await interaction.response.send_message(
+            await self._send_ephemeral(
+                interaction,
                 embed=self._build_admin_dashboard_embed(),
-                ephemeral=True,
                 view=AdminRelationshipGuidedFlowView(cog=self),
             )
             return
 
         valid_admin_actions = {value for value, _label, _description in ADMIN_ACTION_CHOICES}
         if action not in valid_admin_actions:
-            await interaction.response.send_message(
+            await self._send_ephemeral(
+                interaction,
                 embed=build_admin_embed(
                     title="Invalid Action",
                     description="Use action autocomplete to choose a valid admin workflow.",
@@ -2922,7 +2914,6 @@ class RelationshipCog(commands.Cog):
                     audit_id=audit_id,
                     next_step="Re-run `/admin_relationship` and choose an action from autocomplete.",
                 ),
-                ephemeral=True,
             )
             return
 
@@ -2942,7 +2933,8 @@ class RelationshipCog(commands.Cog):
             )
             return
 
-        await interaction.response.send_message(
+        await self._send_ephemeral(
+            interaction,
             embed=build_admin_embed(
                 title="Unsupported Action",
                 description="Unsupported admin action selected.",
@@ -2951,7 +2943,6 @@ class RelationshipCog(commands.Cog):
                 reason_code="UNSUPPORTED_ACTION",
                 audit_id=audit_id,
             ),
-            ephemeral=True,
         )
 
     @app_commands.command(name="admin_relationship_type", description="Admin relationship type management.")
@@ -2970,7 +2961,8 @@ class RelationshipCog(commands.Cog):
     ) -> None:
         audit_id = generate_admin_audit_id(prefix="RELTYPE")
         if not self._is_admin_user(interaction):
-            await interaction.response.send_message(
+            await self._send_ephemeral(
+                interaction,
                 embed=build_admin_embed(
                     title="Not Authorized",
                     description="You are not authorized to use this command.",
@@ -2979,7 +2971,6 @@ class RelationshipCog(commands.Cog):
                     reason_code="NOT_AUTHORIZED",
                     audit_id=audit_id,
                 ),
-                ephemeral=True,
             )
             return
         await self._admin_relationship_type_list(interaction)
@@ -3158,7 +3149,8 @@ class RelationshipCog(commands.Cog):
     ) -> None:
         audit_id = generate_admin_audit_id(prefix="RELREQ")
         if not self._is_admin_user(interaction):
-            await interaction.response.send_message(
+            await self._send_ephemeral(
+                interaction,
                 embed=build_admin_embed(
                     title="Not Authorized",
                     description="You are not authorized to use this command.",
@@ -3167,7 +3159,6 @@ class RelationshipCog(commands.Cog):
                     reason_code="NOT_AUTHORIZED",
                     audit_id=audit_id,
                 ),
-                ephemeral=True,
             )
             return
         if action == "view":
@@ -3201,7 +3192,8 @@ class RelationshipCog(commands.Cog):
     ) -> None:
         audit_id = generate_admin_audit_id(prefix="RELUSER")
         if not self._is_admin_user(interaction):
-            await interaction.response.send_message(
+            await self._send_ephemeral(
+                interaction,
                 embed=build_admin_embed(
                     title="Not Authorized",
                     description="You are not authorized to use this command.",
@@ -3210,7 +3202,6 @@ class RelationshipCog(commands.Cog):
                     reason_code="NOT_AUTHORIZED",
                     audit_id=audit_id,
                 ),
-                ephemeral=True,
             )
             return
         if action == "view":

@@ -17,8 +17,9 @@ class DummyInteraction:
         self.guild = guild
         self.user = user
         self.channel = channel
-        self.response = SimpleNamespace(send_message=AsyncMock(), send_modal=AsyncMock())
+        self.response = SimpleNamespace(send_message=AsyncMock(), send_modal=AsyncMock(), is_done=Mock(return_value=False))
         self.followup = SimpleNamespace(send=AsyncMock())
+        self.delete_original_response = AsyncMock()
 
 
 def test_relationship_create_rejects_dm() -> None:

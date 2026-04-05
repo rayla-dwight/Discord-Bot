@@ -2,19 +2,19 @@
 
 ## Threat model summary
 
-- **Primary risk:** unauthorized use of privileged commands (`/restart`, `/admin_setup`, admin relationship commands).
+- **Primary risk:** unauthorized use of privileged commands (`/admin restart`, `/admin config ...`, admin relationship commands).
 - **Secondary risk:** operator misconfiguration causing service interruption or unsafe runtime behavior.
 - **Tertiary risk:** insufficient audit data during moderation or incident response.
 
 ## Permission model
 
-- `/restart` is deny-by-default and uses explicit allowlists:
+- `/admin restart` is deny-by-default and uses explicit allowlists:
   - `RESTART_ADMIN_USER_IDS`
   - `RESTART_ADMIN_ROLE_IDS`
-- `/admin_setup` is restricted to:
+- `/admin config ...` is restricted to:
   - guild administrators, or
   - actors passing restart-admin authorization checks.
-- Relationship admin workflows (`/admin_relationship`, `/admin_relationship_type`, `/admin_relationship_request`, `/admin_relationship_user`) should be limited to trusted staff roles through Discord role permissions and command governance.
+- Relationship admin workflows under `/admin relationship ...` and `/admin relationship-type ...` should be limited to trusted staff roles through Discord role permissions and command governance.
 
 ## Data handling and persistence
 
@@ -24,13 +24,14 @@
 
 ## Audit and traceability
 
-- Restart command emits structured audit events with reason codes.
-- Admin setup logs authorization and validation failures.
+- Admin restart emits structured audit events with reason codes.
+- Admin config flows log authorization and validation failures.
 - Command error handling emits correlation IDs for incident triage.
-- Relationship moderation and request actions should be monitored for unauthorized interaction attempts and stale-request activity.
+- Relationship moderation and request actions should be monitored for unauthorized interaction attempts, stale-request activity, and moderator report escalations.
 
 ## Operational safeguards
 
 - Restart flow guards duplicate in-flight restart attempts.
 - Status updates use bounded retry/backoff behavior for transient Discord HTTP failures.
 - Relationship request actions rely on persistence re-checks to avoid duplicate finalization from repeated component interactions.
+- Managed ephemeral responses are cleaned up on replacement and timed expiry to reduce stale interaction clutter on moderator and user clients.

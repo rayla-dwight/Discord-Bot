@@ -45,6 +45,7 @@ Current implementation spans:
 - `/admin restart` and `/admin relationship user-clear-history` now require explicit confirmation.
 - Cooldowns now exist for `/admin restart` and `/admin config set`.
 - `/admin config ...` now includes category-oriented views plus validate-only and impact-summary support.
+- Operator-facing docs now describe the active `/admin ...` runtime surface instead of the retired legacy command names.
 
 ### What is still incomplete
 
@@ -200,7 +201,7 @@ Current implementation spans:
 
 ## Phase 8 - Rollout and docs
 
-- [ ] Update `README.md` to document the new `/admin ...` command tree.
+- [x] Update `README.md` to document the new `/admin ...` command tree.
 - [ ] Add operator migration notes for moderators.
 - [ ] Add release notes / changelog entry for the admin command migration.
 - [ ] Add a permissions matrix for `/admin ...` subcommands to the project docs.
@@ -260,7 +261,7 @@ These are the highest-value next steps from the current state:
   - `/admin restart`
 - [x] Refactor `/admin config ...` away from env-var naming toward moderator-facing categories.
 - [x] Add cooldowns and/or throttling for `/admin restart` and `/admin config set`.
-- [ ] Update `README.md` with the new `/admin ...` command tree.
+- [x] Update `README.md` with the new `/admin ...` command tree.
 - [ ] Plan the final cleanup pass that removes old admin-only logic from `relationship_cog.py` and replaces `admin_setup_cog.py`.
 
 ---

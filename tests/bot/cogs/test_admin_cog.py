@@ -15,8 +15,9 @@ class DummyInteraction:
         self.application_id = 12345
         self.token = "interaction-token"
         self.namespace = SimpleNamespace()
-        self.response = SimpleNamespace(send_message=AsyncMock(), edit_message=AsyncMock())
+        self.response = SimpleNamespace(send_message=AsyncMock(), edit_message=AsyncMock(), is_done=Mock(return_value=False))
         self.followup = SimpleNamespace(send=AsyncMock())
+        self.delete_original_response = AsyncMock()
 
 
 def test_admin_restart_rejects_unauthorized() -> None:
