@@ -14,7 +14,7 @@ def test_create_custom_relationship_type_allows_new_relationships(tmp_path):
         creatable=True,
         exclusive=False,
         allow_self=False,
-        attributes={"formal": True, "active": True},
+        config={"active": True, "formal": True, "visible_in_view": True},
     )
     
     assert saved.allowed is True
@@ -25,10 +25,11 @@ def test_create_custom_relationship_type_allows_new_relationships(tmp_path):
     assert created.allowed is True
     assert created.request_id is not None
     
-    # Verify both edges exist with custom attributes
+    # Verify both edges exist with typed config plus legacy compatibility metadata
     rows = service.debug_relationships(request_id=created.request_id)
     assert len(rows) == 2
     assert {row.relationship_type for row in rows} == {"mentor_of", "mentee_of"}
+    assert all(row.metadata["type_config"]["formal"] is True for row in rows)
     assert all(row.metadata["attributes"]["formal"] is True for row in rows)
 
 
@@ -74,25 +75,28 @@ def test_custom_type_with_self_relationship_allowed(tmp_path):
     assert len(rows) == 2
 
 
-def test_update_custom_type_attributes(tmp_path):
+def test_update_custom_type_config(tmp_path):
     service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
     
-    # Create custom type with initial attributes
+    # Create custom type with initial config
     service.admin_upsert_relationship_type(
         relationship_type="sponsor_of",
         reverse_type="sponsored_by",
-        attributes={"paid": False, "active": True},
+        config={"paid": False, "active": True, "visible_in_view": True},
     )
     
-    # Upsert same type with updated attributes
+    # Upsert same type with updated config
     updated = service.admin_upsert_relationship_type(
         relationship_type="sponsor_of",
         reverse_type="sponsored_by",
-        attributes={"paid": True, "active": False},
+        config={"paid": True, "active": False, "visible_in_view": False},
     )
     
     assert updated.allowed is True
     rel_def = dict(service.list_relationship_types())["sponsor_of"]
+    assert rel_def.config.active is False
+    assert rel_def.config.visible_in_view is False
+    assert rel_def.config.extra_flags["paid"] is True
     assert rel_def.attributes["paid"] is True
     assert rel_def.attributes["active"] is False
 
@@ -177,7 +181,7 @@ def test_comprehensive_relationship_lifecycle_with_custom_type(tmp_path):
         reverse_type="has_assistant",
         display_name="Assistant",
         creatable=True,
-        attributes={"salaried": False, "part_time": True},
+        config={"salaried": False, "part_time": True, "active": True},
     )
     
     # 2. Create request

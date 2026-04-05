@@ -342,6 +342,33 @@ def test_on_interaction_relreq_accept_tolerates_announcement_delivery_failure(tm
     interaction.message.edit.assert_awaited_once()
 
 
+def test_on_interaction_relreq_accept_skips_announcement_when_type_opted_out(tmp_path):
+    """Test accept button skips announcements when the relationship type disables create announcements."""
+    cog = make_cog_with_service(tmp_path)
+    cog.relationship_service.admin_upsert_relationship_type(
+        relationship_type="owns_pet",
+        reverse_type="owned_by",
+        config={"announce_on_create": False, "announce_on_end": True, "visible_in_view": True},
+    )
+    cog._post_relationship_update = AsyncMock()
+    interaction_guild = SimpleNamespace(id=999, get_channel=lambda _channel_id: None)
+    req = cog.relationship_service.create_request(
+        subject_id=222,
+        relationship_type="owns_pet",
+        object_id=111,
+    )
+    interaction = create_interaction(user_id=111, is_component=True, custom_id=f"relreq:accept:{req.request_id}:111")
+    interaction.guild = interaction_guild
+    interaction.message = SimpleNamespace(edit=AsyncMock())
+
+    asyncio.run(cog.on_interaction(interaction))
+
+    interaction.response.send_message.assert_awaited_once()
+    assert "REQUEST_FINALIZED" in interaction.response.send_message.await_args.args[0]
+    cog._post_relationship_update.assert_not_awaited()
+    interaction.message.edit.assert_awaited_once()
+
+
 def test_on_interaction_invalid_custom_id_format(tmp_path):
     """Test on_interaction ignores invalid custom_id formats."""
     cog = make_cog_with_service(tmp_path)

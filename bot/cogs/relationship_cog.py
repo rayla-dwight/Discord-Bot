@@ -72,32 +72,56 @@ TYPE_UPSERT_PRESETS: dict[str, dict[str, object]] = {
         "creatable": True,
         "exclusive": False,
         "allow_self": False,
-        "temporary": False,
-        "active": True,
+        "config": {
+            "temporary": False,
+            "active": True,
+            "visible_in_view": True,
+            "announce_on_create": True,
+            "announce_on_end": True,
+            "default_expiration_days": None,
+        },
     },
     "reciprocal_shared": {
         "reverse_same_as_forward": True,
         "creatable": True,
         "exclusive": False,
         "allow_self": False,
-        "temporary": False,
-        "active": True,
+        "config": {
+            "temporary": False,
+            "active": True,
+            "visible_in_view": True,
+            "announce_on_create": True,
+            "announce_on_end": True,
+            "default_expiration_days": None,
+        },
     },
     "exclusive_pair": {
         "reverse_same_as_forward": True,
         "creatable": True,
         "exclusive": True,
         "allow_self": False,
-        "temporary": False,
-        "active": True,
+        "config": {
+            "temporary": False,
+            "active": True,
+            "visible_in_view": True,
+            "announce_on_create": True,
+            "announce_on_end": True,
+            "default_expiration_days": None,
+        },
     },
     "temporary_directional": {
         "reverse_suffix": "_reverse",
         "creatable": True,
         "exclusive": False,
         "allow_self": False,
-        "temporary": True,
-        "active": True,
+        "config": {
+            "temporary": True,
+            "active": True,
+            "visible_in_view": True,
+            "announce_on_create": True,
+            "announce_on_end": True,
+            "default_expiration_days": 7,
+        },
     },
 }
 
@@ -806,8 +830,7 @@ class AdminQuickActionView(discord.ui.View):
         self.creatable: bool = True
         self.exclusive: bool = False
         self.allow_self: bool = False
-        self.temporary: bool = False
-        self.active: bool = True
+        self.type_config: dict[str, object] = self._default_type_config()
         self.selected_user: discord.User | discord.Member | None = None
         self.attribute: str | None = None
         self.attribute_value: str | None = None
@@ -827,6 +850,25 @@ class AdminQuickActionView(discord.ui.View):
             self.add_item(AdminQuickAddTypePresetSelect(cog=cog))
             self.add_item(AdminQuickAddTypeAttributesSelect(cog=cog))
             self.add_item(AdminQuickAddTypeSubmitButton(cog=cog))
+
+    @staticmethod
+    def _default_type_config() -> dict[str, object]:
+        return {
+            "temporary": False,
+            "active": True,
+            "visible_in_view": True,
+            "announce_on_create": True,
+            "announce_on_end": True,
+            "default_expiration_days": None,
+        }
+
+    def apply_type_config(self, config: dict[str, object]) -> None:
+        normalized = self._default_type_config()
+        normalized.update(config)
+        self.type_config = normalized
+
+    def selected_type_config(self) -> dict[str, object]:
+        return dict(self.type_config)
 
 
 class AdminQuickUpdateUserSelect(discord.ui.UserSelect):
@@ -996,8 +1038,7 @@ class AdminQuickAddTypePresetSelect(discord.ui.Select):
             view.creatable = bool(preset_values.get("creatable", True))
             view.exclusive = bool(preset_values.get("exclusive", False))
             view.allow_self = bool(preset_values.get("allow_self", False))
-            view.temporary = bool(preset_values.get("temporary", False))
-            view.active = bool(preset_values.get("active", True))
+            view.apply_type_config(preset_values.get("config", {}))
         await interaction.response.defer()
 
 
@@ -1010,9 +1051,12 @@ class AdminQuickAddTypeAttributesSelect(discord.ui.Select):
             discord.SelectOption(label="Allow Self", value="allow_self", default=False),
             discord.SelectOption(label="Temporary", value="temporary", default=False),
             discord.SelectOption(label="Active", value="active", default=True),
+            discord.SelectOption(label="Visible In View", value="visible_in_view", default=True),
+            discord.SelectOption(label="Announce On Create", value="announce_on_create", default=True),
+            discord.SelectOption(label="Announce On End", value="announce_on_end", default=True),
         ]
         super().__init__(
-            placeholder="Step 3: choose relationship attributes...",
+            placeholder="Step 3: choose relationship settings...",
             min_values=0,
             max_values=len(options),
             options=options,
@@ -1025,8 +1069,20 @@ class AdminQuickAddTypeAttributesSelect(discord.ui.Select):
             view.creatable = "creatable" in chosen
             view.exclusive = "exclusive" in chosen
             view.allow_self = "allow_self" in chosen
-            view.temporary = "temporary" in chosen
-            view.active = "active" in chosen
+            view.apply_type_config(
+                {
+                    "temporary": "temporary" in chosen,
+                    "active": "active" in chosen,
+                    "visible_in_view": "visible_in_view" in chosen,
+                    "announce_on_create": "announce_on_create" in chosen,
+                    "announce_on_end": "announce_on_end" in chosen,
+                    "default_expiration_days": (
+                        view.selected_type_config().get("default_expiration_days")
+                        if "temporary" in chosen
+                        else None
+                    ),
+                }
+            )
         await interaction.response.defer()
 
 
@@ -1525,6 +1581,46 @@ class RelationshipCog(commands.Cog):
             return str(formatter(relationship_type))
         return relationship_type
 
+    @staticmethod
+    def _relationship_type_config_for_display(definition: object) -> dict[str, object]:
+        config = getattr(definition, "config", None)
+        to_storage_dict = getattr(config, "to_storage_dict", None)
+        if callable(to_storage_dict):
+            return dict(to_storage_dict())
+        attributes = getattr(definition, "attributes", None)
+        if isinstance(attributes, dict):
+            return dict(attributes)
+        return {}
+
+    def _relationship_type_config(self, relationship_type: str | None) -> dict[str, object]:
+        if not relationship_type:
+            return {}
+        relationship_types = getattr(self.relationship_service, "relationship_types", None)
+        if isinstance(relationship_types, dict):
+            definition = relationship_types.get(relationship_type)
+            if definition is not None:
+                return self._relationship_type_config_for_display(definition)
+        list_relationship_types = getattr(self.relationship_service, "list_relationship_types", None)
+        if callable(list_relationship_types):
+            for type_name, definition in list_relationship_types():
+                if type_name == relationship_type:
+                    return self._relationship_type_config_for_display(definition)
+        return {}
+
+    def _relationship_type_config_flag(self, relationship_type: str | None, key: str, default: bool = True) -> bool:
+        value = self._relationship_type_config(relationship_type).get(key, default)
+        return bool(value)
+
+    def _should_show_relationship_in_view(self, row: object) -> bool:
+        return self._relationship_type_config_flag(getattr(row, "relationship_type", None), "visible_in_view", True)
+
+    def _should_post_relationship_announcement(self, *, action: str, relationship_type: str | None) -> bool:
+        if action == "created":
+            return self._relationship_type_config_flag(relationship_type, "announce_on_create", True)
+        if action == "ended":
+            return self._relationship_type_config_flag(relationship_type, "announce_on_end", True)
+        return True
+
     def _reverse_relationship_display_name(self, relationship_type: str) -> str:
         relationship_types = getattr(self.relationship_service, "relationship_types", {})
         relation_type = relationship_types.get(relationship_type) if isinstance(relationship_types, dict) else None
@@ -1744,6 +1840,12 @@ class RelationshipCog(commands.Cog):
             announcement_action = "ended"
 
         if announcement_action is None:
+            return
+
+        if not self._should_post_relationship_announcement(
+            action=announcement_action,
+            relationship_type=getattr(row, "relationship_type", None),
+        ):
             return
 
         title, description, color = self._generate_relationship_announcement(
@@ -2173,18 +2275,19 @@ class RelationshipCog(commands.Cog):
                         relationship_type = getattr(row, "relationship_type", None)
                         break
 
-                title, description, color = self._generate_relationship_announcement(
-                    action="created",
-                    user1_id=user.id,
-                    user2_id=interaction.user.id,
-                    relationship_type=relationship_type,
-                )
-                await self._post_relationship_update(
-                    guild=interaction.guild,
-                    title=title,
-                    description=description,
-                    color=color,
-                )
+                if self._should_post_relationship_announcement(action="created", relationship_type=relationship_type):
+                    title, description, color = self._generate_relationship_announcement(
+                        action="created",
+                        user1_id=user.id,
+                        user2_id=interaction.user.id,
+                        relationship_type=relationship_type,
+                    )
+                    await self._post_relationship_update(
+                        guild=interaction.guild,
+                        title=title,
+                        description=description,
+                        color=color,
+                    )
             return
 
         if action == "reject":
@@ -2268,24 +2371,35 @@ class RelationshipCog(commands.Cog):
             )
             await self._send_ephemeral(interaction, content=f"{decision.reason} (code: {decision.reason_code})")
             if bool(getattr(decision, "allowed", False)):
-                title, description, color = self._generate_relationship_announcement(
-                    action="ended",
-                    user1_id=interaction.user.id,
-                    user2_id=user.id,
-                    relationship_type=None,  # Could be enhanced to get the actual type
-                )
-                await self._post_relationship_update(
-                    guild=interaction.guild,
-                    title=title,
-                    description=description,
-                    color=color,
-                )
+                ended_rows = self._list_relationship_records(user_id=interaction.user.id)
+                relationship_type = None
+                for row in ended_rows:
+                    if {
+                        getattr(row, "subject_id", None),
+                        getattr(row, "object_id", None),
+                    } == {interaction.user.id, user.id}:
+                        relationship_type = getattr(row, "relationship_type", None)
+                        break
+                if self._should_post_relationship_announcement(action="ended", relationship_type=relationship_type):
+                    title, description, color = self._generate_relationship_announcement(
+                        action="ended",
+                        user1_id=interaction.user.id,
+                        user2_id=user.id,
+                        relationship_type=relationship_type,
+                    )
+                    await self._post_relationship_update(
+                        guild=interaction.guild,
+                        title=title,
+                        description=description,
+                        color=color,
+                    )
             return
 
         if action == "view":
             target_user = user or interaction.user
             target_id = target_user.id
             rows = self._list_relationship_records(user_id=target_id)
+            rows = [row for row in rows if self._should_show_relationship_in_view(row)]
             if not rows:
                 fallback_rows = self.relationship_service.list_relationships(
                     user_id=target_id,
@@ -2294,6 +2408,7 @@ class RelationshipCog(commands.Cog):
                     direction="all",
                 )
                 rows = self._collapse_relationship_rows_for_view(rows=fallback_rows, perspective_user_id=target_id)
+                rows = [row for row in rows if self._should_show_relationship_in_view(row)]
             if not rows:
                 await self._send_ephemeral(interaction, content="No relationships found for that filter.")
                 return
@@ -2438,18 +2553,22 @@ class RelationshipCog(commands.Cog):
                 rows = self._list_relationship_records(request_id=request_id)
                 if rows:
                     row = rows[0]
-                    title, description, color = self._generate_relationship_announcement(
+                    if self._should_post_relationship_announcement(
                         action="created",
-                        user1_id=row.subject_id,
-                        user2_id=row.object_id,
-                        relationship_type=row.relationship_type,
-                    )
-                    await self._post_relationship_update(
-                        guild=interaction.guild,
-                        title=title,
-                        description=description,
-                        color=color,
-                    )
+                        relationship_type=getattr(row, "relationship_type", None),
+                    ):
+                        title, description, color = self._generate_relationship_announcement(
+                            action="created",
+                            user1_id=row.subject_id,
+                            user2_id=row.object_id,
+                            relationship_type=row.relationship_type,
+                        )
+                        await self._post_relationship_update(
+                            guild=interaction.guild,
+                            title=title,
+                            description=description,
+                            color=color,
+                        )
             return
 
         if action == "reject":
@@ -2575,13 +2694,13 @@ class RelationshipCog(commands.Cog):
             lines.extend(self._format_relationship_record_debug_lines(row))
 
             relation_type = self.relationship_service.relationship_types.get(row.relationship_type)
-            type_attributes = relation_type.attributes if relation_type else None
+            type_config = self._relationship_type_config_for_display(relation_type) if relation_type else None
             type_display_name = relation_type.display_name if relation_type else None
             lines.append(
                 "  type: "
                 f"display={type_display_name or row.relationship_type}, "
                 f"reverse={relation_type.reverse_type if relation_type else 'unknown'}, "
-                f"attributes={self._format_metadata(type_attributes or {})}"
+                f"config={self._format_metadata(type_config or {})}"
             )
 
         if len(rows_by_recent) > 12:
@@ -2889,7 +3008,7 @@ class RelationshipCog(commands.Cog):
                     f"Reverse: `{rel.reverse_type}`\n"
                     f"Creatable: `{rel.creatable}` | Exclusive: `{rel.exclusive}` | "
                     f"Allow self: `{rel.allow_self}`\n"
-                    f"Attributes: {self._format_metadata(rel.attributes or {})}"
+                    f"Config: {self._format_metadata(self._relationship_type_config_for_display(rel))}"
                 ),
                 inline=False,
             )
@@ -2902,7 +3021,7 @@ class RelationshipCog(commands.Cog):
                 f"• `{relationship_type}` ({rel.display_name or relationship_type})\n"
                 f"  reverse: `{rel.reverse_type}` · creatable={rel.creatable} · "
                 f"exclusive={rel.exclusive} · allow_self={rel.allow_self}\n"
-                f"  attributes: {self._format_metadata(rel.attributes or {})}"
+                f"  config: {self._format_metadata(self._relationship_type_config_for_display(rel))}"
             )
         await self._send_ephemeral_chunked(interaction, lines)
 

@@ -143,7 +143,8 @@ This workstream is now considered merged into the main development plan rather t
 4. **[TODO]** Decide whether to keep paired forward/reverse rows or replace them with a single logical relationship record plus directional presentation logic.
 5. **[IN_PROGRESS]** Introduce relationship-centric service read models so cogs do not need to manually collapse/dedupe row pairs.
    Initial aggregate pass complete: the service now exposes relationship records for user/request lookups, and the main relationship view/request-id picker paths prefer those aggregates with compatibility fallbacks for lightweight test doubles.
-6. **[TODO]** Replace `attributes: dict[str, bool]` with a typed relationship-type configuration shape that can express expiration, visibility, and announcement behavior.
+6. **[IN_PROGRESS]** Replace `attributes: dict[str, bool]` with a typed relationship-type configuration shape that can express expiration, visibility, and announcement behavior.
+   Initial service-layer pass complete: relationship types now carry a typed config object with compatibility shims for legacy `attributes` consumers, plus support for typed expiration/visibility/announcement settings. The admin relationship-type list/debug surfaces and guided add-type preset workflow now also use the typed config shape internally. New relationship rows now persist a `type_config` metadata snapshot and use typed config for view visibility and announcement behavior, with legacy `attributes` retained only as a compatibility mirror.
 7. **[TODO]** Rework admin mutation paths so structural edits re-run invariants instead of directly bypassing lifecycle validation.
 8. **[TODO]** Change expiration cleanup from hard-delete-by-default to an explicit archive/expire policy decision.
 9. **[DONE]** Add migration and regression coverage that pins current behavior before a schema redesign begins.

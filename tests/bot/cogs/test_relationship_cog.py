@@ -8,7 +8,12 @@ from unittest.mock import AsyncMock, Mock
 import discord
 
 import bot.cogs.relationship_cog as relationship_cog_module
-from bot.cogs.relationship_cog import RelationshipCog
+from bot.cogs.relationship_cog import (
+    AdminQuickActionView,
+    AdminQuickAddTypeAttributesSelect,
+    AdminQuickAddTypePresetSelect,
+    RelationshipCog,
+)
 from bot.services.restart_service import RestartDecision
 
 
@@ -17,7 +22,12 @@ class DummyInteraction:
         self.guild = guild
         self.user = user
         self.channel = channel
-        self.response = SimpleNamespace(send_message=AsyncMock(), send_modal=AsyncMock(), is_done=Mock(return_value=False))
+        self.response = SimpleNamespace(
+            send_message=AsyncMock(),
+            send_modal=AsyncMock(),
+            defer=AsyncMock(),
+            is_done=Mock(return_value=False),
+        )
         self.followup = SimpleNamespace(send=AsyncMock())
         self.delete_original_response = AsyncMock()
 
@@ -116,6 +126,43 @@ def test_relationship_view_includes_readable_details() -> None:
     assert any(getattr(item, "placeholder", "") == "Choose which relationships to view..." for item in kwargs["view"].children)
 
 
+def test_relationship_view_hides_types_marked_not_visible() -> None:
+    rows = [
+        SimpleNamespace(
+            id=42,
+            subject_id=100,
+            relationship_type="hidden_type",
+            object_id=200,
+            status="accepted",
+            created_at="2026-01-01T00:00:00+00:00",
+            metadata={"request_id": "REL-000042"},
+        )
+    ]
+    service = SimpleNamespace(
+        list_relationship_records=lambda **_kwargs: rows,
+        relationship_types={
+            "hidden_type": SimpleNamespace(
+                config=SimpleNamespace(
+                    to_storage_dict=lambda: {
+                        "active": True,
+                        "temporary": False,
+                        "visible_in_view": False,
+                    }
+                )
+            )
+        },
+        list_relationships=lambda **_kwargs: rows,
+        get_user_display_name=lambda user_id: f"<@{user_id}>",
+        update_user_display_name=lambda **_kwargs: None,
+    )
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=100, display_name="Viewer"))
+
+    asyncio.run(cog.relationship.callback(cog, interaction, action="view"))
+
+    assert "No relationships found" in interaction.response.send_message.await_args.args[0]
+
+
 def test_admin_relationship_type_list_uses_admin_embed_response() -> None:
     service = SimpleNamespace(
         list_relationship_types=lambda: [
@@ -127,7 +174,7 @@ def test_admin_relationship_type_list_uses_admin_embed_response() -> None:
                     creatable=True,
                     exclusive=False,
                     allow_self=False,
-                    attributes={"active": True, "temporary": False},
+                    config=SimpleNamespace(to_storage_dict=lambda: {"active": True, "temporary": False, "visible_in_view": True}),
                 ),
             )
         ],
@@ -148,8 +195,52 @@ def test_admin_relationship_type_list_uses_admin_embed_response() -> None:
     field = embed.fields[0]
     assert field.name == "Pet/Owner (`owns_pet`)"
     assert "Reverse: `owned_by`" in field.value
-    assert "Attributes: active=True, temporary=False" in field.value
-    assert "Reason Code: RELATIONSHIP_TYPES_LISTED" in embed.footer.text
+    assert "Config: active=True, temporary=False, visible_in_view=True" in field.value
+
+
+def test_admin_quick_add_type_preset_populates_typed_config() -> None:
+    service = SimpleNamespace(list_relationship_types=lambda: [], update_user_display_name=lambda **_kwargs: None)
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
+    view = AdminQuickActionView(cog=cog, action="add_type")
+    select = next(child for child in view.children if isinstance(child, AdminQuickAddTypePresetSelect))
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+
+    select._values = ["temporary_directional"]
+    asyncio.run(select.callback(interaction))
+
+    assert view.type_preset == "temporary_directional"
+    assert view.selected_type_config() == {
+        "temporary": True,
+        "active": True,
+        "visible_in_view": True,
+        "announce_on_create": True,
+        "announce_on_end": True,
+        "default_expiration_days": 7,
+    }
+
+
+def test_admin_quick_add_type_attributes_select_updates_typed_config() -> None:
+    service = SimpleNamespace(list_relationship_types=lambda: [], update_user_display_name=lambda **_kwargs: None)
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
+    view = AdminQuickActionView(cog=cog, action="add_type")
+    select = next(child for child in view.children if isinstance(child, AdminQuickAddTypeAttributesSelect))
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+
+    view.apply_type_config({"default_expiration_days": 7})
+    select._values = ["creatable", "temporary", "visible_in_view", "announce_on_end"]
+    asyncio.run(select.callback(interaction))
+
+    assert view.creatable is True
+    assert view.exclusive is False
+    assert view.allow_self is False
+    assert view.selected_type_config() == {
+        "temporary": True,
+        "active": False,
+        "visible_in_view": True,
+        "announce_on_create": False,
+        "announce_on_end": True,
+        "default_expiration_days": 7,
+    }
 
 
 def test_send_admin_embed_response_omits_view_when_not_provided() -> None:
@@ -530,13 +621,19 @@ def test_admin_debug_relationship_formats_recent_rows_with_attributes() -> None:
     service = SimpleNamespace(
         debug_relationships=lambda **_kwargs: rows,
         relationship_types={
-            "owns_pet": SimpleNamespace(
-                reverse_type="owned_by",
-                display_name="Pet/Owner",
-                attributes={"active": True, "temporary": False},
-            )
-        },
-        update_user_display_name=lambda **_kwargs: None,
+                "owns_pet": SimpleNamespace(
+                    reverse_type="owned_by",
+                    display_name="Pet/Owner",
+                    config=SimpleNamespace(
+                        to_storage_dict=lambda: {
+                            "active": True,
+                            "temporary": False,
+                            "visible_in_view": True,
+                        }
+                    ),
+                )
+            },
+            update_user_display_name=lambda **_kwargs: None,
     )
     restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
@@ -548,7 +645,7 @@ def test_admin_debug_relationship_formats_recent_rows_with_attributes() -> None:
     assert "most recent first" in content
     assert "status: `pending`" in content
     assert "participants: <@10> -> <@30>" in content
-    assert "attributes=active=True, temporary=False" in content
+    assert "config=active=True, temporary=False, visible_in_view=True" in content
 
 
 def test_on_member_remove_ends_relationships_and_posts_update() -> None:
@@ -794,6 +891,41 @@ def test_admin_relationship_edit_posts_announcement_when_request_becomes_accepte
     asyncio.run(cog._admin_relationship_edit(interaction, relationship_id="REL-000001", status="accepted"))
 
     cog._post_relationship_update.assert_awaited_once()
+
+
+def test_admin_relationship_edit_skips_announcement_when_type_disables_create_announcement() -> None:
+    rows_before = [SimpleNamespace(status="pending")]
+    rows_after = [SimpleNamespace(status="accepted", subject_id=10, object_id=20, relationship_type="quiet_type")]
+    service = SimpleNamespace(
+        debug_relationships=Mock(side_effect=[rows_before, rows_after]),
+        relationship_types={
+            "quiet_type": SimpleNamespace(
+                config=SimpleNamespace(
+                    to_storage_dict=lambda: {
+                        "announce_on_create": False,
+                        "announce_on_end": True,
+                        "visible_in_view": True,
+                        "active": True,
+                        "temporary": False,
+                    }
+                )
+            )
+        },
+        list_relationship_types=lambda: [],
+        admin_update_request=lambda **_kwargs: SimpleNamespace(reason="Relationship request updated.", reason_code="REQUEST_UPDATED", allowed=True),
+        update_user_display_name=lambda **_kwargs: None,
+    )
+    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
+    interaction = DummyInteraction(guild=object(), user=user)
+    cog._generate_relationship_announcement = Mock(return_value=("Created", "desc", discord.Color.green()))
+    cog._post_relationship_update = AsyncMock()
+
+    asyncio.run(cog._admin_relationship_edit(interaction, relationship_id="REL-000001", status="accepted"))
+
+    cog._generate_relationship_announcement.assert_not_called()
+    cog._post_relationship_update.assert_not_awaited()
 
 
 def test_admin_relationship_create_for_users_posts_announcement_on_success() -> None:

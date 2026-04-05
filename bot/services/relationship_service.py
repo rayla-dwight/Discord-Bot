@@ -4,7 +4,7 @@ import json
 import logging
 import sqlite3
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -25,13 +25,83 @@ RELATIONSHIP_INDEX_STATEMENTS: tuple[str, ...] = (
 
 
 @dataclass(frozen=True, slots=True)
+class RelationshipTypeConfig:
+    temporary: bool = False
+    active: bool = True
+    visible_in_view: bool = True
+    announce_on_create: bool = True
+    announce_on_end: bool = True
+    default_expiration_days: int | None = None
+    extra_flags: dict[str, bool] = field(default_factory=dict)
+
+    @classmethod
+    def from_value(cls, value: "RelationshipTypeConfig | dict[str, Any] | None") -> "RelationshipTypeConfig":
+        if isinstance(value, RelationshipTypeConfig):
+            return value
+        if not isinstance(value, dict):
+            return cls()
+        default_expiration_days = value.get("default_expiration_days")
+        try:
+            normalized_expiration_days = int(default_expiration_days) if default_expiration_days is not None else None
+        except (TypeError, ValueError):
+            normalized_expiration_days = None
+        known_keys = {
+            "temporary",
+            "active",
+            "visible_in_view",
+            "announce_on_create",
+            "announce_on_end",
+            "default_expiration_days",
+        }
+        extra_flags = {
+            key.strip().lower(): bool(flag_value)
+            for key, flag_value in value.items()
+            if isinstance(key, str) and key.strip().lower() not in known_keys
+        }
+        return cls(
+            temporary=bool(value.get("temporary", False)),
+            active=bool(value.get("active", True)),
+            visible_in_view=bool(value.get("visible_in_view", True)),
+            announce_on_create=bool(value.get("announce_on_create", True)),
+            announce_on_end=bool(value.get("announce_on_end", True)),
+            default_expiration_days=normalized_expiration_days if normalized_expiration_days and normalized_expiration_days > 0 else None,
+            extra_flags=extra_flags,
+        )
+
+    def to_storage_dict(self) -> dict[str, Any]:
+        data: dict[str, Any] = {
+            "temporary": self.temporary,
+            "active": self.active,
+            "visible_in_view": self.visible_in_view,
+            "announce_on_create": self.announce_on_create,
+            "announce_on_end": self.announce_on_end,
+        }
+        if self.default_expiration_days is not None:
+            data["default_expiration_days"] = self.default_expiration_days
+        data.update(dict(sorted(self.extra_flags.items())))
+        return data
+
+    def to_legacy_attributes(self) -> dict[str, bool]:
+        data: dict[str, bool] = {
+            "temporary": self.temporary,
+            "active": self.active,
+        }
+        data.update(dict(sorted(self.extra_flags.items())))
+        return data
+
+
+@dataclass(frozen=True, slots=True)
 class RelationshipTypeDef:
     reverse_type: str
     exclusive: bool = False
     allow_self: bool = False
     creatable: bool = True
     display_name: str | None = None
-    attributes: dict[str, bool] | None = None
+    config: RelationshipTypeConfig = field(default_factory=RelationshipTypeConfig)
+
+    @property
+    def attributes(self) -> dict[str, bool]:
+        return self.config.to_legacy_attributes()
 
 
 DEFAULT_RELATIONSHIP_TYPES: dict[str, RelationshipTypeDef] = {
@@ -39,13 +109,13 @@ DEFAULT_RELATIONSHIP_TYPES: dict[str, RelationshipTypeDef] = {
         reverse_type="owned_by",
         creatable=True,
         display_name="Pet/Owner",
-        attributes={"temporary": False, "active": True},
+        config=RelationshipTypeConfig(),
     ),
     "owned_by": RelationshipTypeDef(
         reverse_type="owns_pet",
         creatable=False,
         display_name="Owner/Pet",
-        attributes={"temporary": False, "active": True},
+        config=RelationshipTypeConfig(),
     ),
     "significant_other": RelationshipTypeDef(
         reverse_type="significant_other",
@@ -53,7 +123,7 @@ DEFAULT_RELATIONSHIP_TYPES: dict[str, RelationshipTypeDef] = {
         allow_self=False,
         creatable=True,
         display_name="Significant Other",
-        attributes={"temporary": False, "active": True},
+        config=RelationshipTypeConfig(),
     ),
     "exclusive_significant_other": RelationshipTypeDef(
         reverse_type="exclusive_significant_other",
@@ -61,7 +131,7 @@ DEFAULT_RELATIONSHIP_TYPES: dict[str, RelationshipTypeDef] = {
         allow_self=False,
         creatable=True,
         display_name="Exclusive Significant Other",
-        attributes={"temporary": False, "active": True},
+        config=RelationshipTypeConfig(),
     ),
     "family": RelationshipTypeDef(
         reverse_type="family",
@@ -69,7 +139,7 @@ DEFAULT_RELATIONSHIP_TYPES: dict[str, RelationshipTypeDef] = {
         allow_self=False,
         creatable=True,
         display_name="Family",
-        attributes={"temporary": False, "active": True},
+        config=RelationshipTypeConfig(),
     ),
     "trial": RelationshipTypeDef(
         reverse_type="trial",
@@ -77,7 +147,7 @@ DEFAULT_RELATIONSHIP_TYPES: dict[str, RelationshipTypeDef] = {
         allow_self=False,
         creatable=True,
         display_name="Trial",
-        attributes={"temporary": True, "active": True},
+        config=RelationshipTypeConfig(temporary=True, default_expiration_days=7),
     ),
 }
 
@@ -94,8 +164,10 @@ def build_relationship_type_pair(
     exclusive: bool = False,
     allow_self: bool = False,
     attributes: dict[str, bool] | None = None,
+    config: RelationshipTypeConfig | dict[str, Any] | None = None,
 ) -> dict[str, RelationshipTypeDef]:
     """Build a forward/reverse pair that can be merged into DEFAULT_RELATIONSHIP_TYPES."""
+    normalized_config = RelationshipTypeConfig.from_value(config if config is not None else attributes)
     return {
         forward_type: RelationshipTypeDef(
             reverse_type=reverse_type,
@@ -103,7 +175,7 @@ def build_relationship_type_pair(
             exclusive=exclusive,
             allow_self=allow_self,
             display_name=display_name,
-            attributes=attributes,
+            config=normalized_config,
         ),
         reverse_type: RelationshipTypeDef(
             reverse_type=forward_type,
@@ -111,7 +183,7 @@ def build_relationship_type_pair(
             exclusive=exclusive,
             allow_self=allow_self,
             display_name=display_name,
-            attributes=attributes,
+            config=normalized_config,
         ),
     }
 
@@ -260,7 +332,7 @@ class RelationshipService:
                         1 if rel.exclusive else 0,
                         1 if rel.allow_self else 0,
                         rel.display_name,
-                        json.dumps(self._normalize_type_attributes(rel.attributes), sort_keys=True),
+                        json.dumps(rel.config.to_storage_dict(), sort_keys=True),
                     ),
                 )
             # Migrate legacy default behavior: significant_other used to be exclusive,
@@ -359,7 +431,7 @@ class RelationshipService:
                 exclusive=bool(row["exclusive"]),
                 allow_self=bool(row["allow_self"]),
                 display_name=str(row["display_name"]) if row["display_name"] else None,
-                attributes=self._normalize_type_attributes(self._metadata_from_raw(row["attributes_json"])),
+                config=RelationshipTypeConfig.from_value(self._metadata_from_raw(row["attributes_json"])),
             )
             for row in rows
         }
@@ -410,9 +482,10 @@ class RelationshipService:
         exclusive: bool = False,
         allow_self: bool = False,
         attributes: dict[str, Any] | None = None,
+        config: RelationshipTypeConfig | dict[str, Any] | None = None,
     ) -> RelationshipDecision:
         with self._connect() as conn:
-            normalized_attributes = self._normalize_type_attributes(attributes)
+            normalized_config = self._normalize_type_config(config if config is not None else attributes)
             conn.execute(
                 """
                 INSERT INTO relationship_type_defs
@@ -433,7 +506,7 @@ class RelationshipService:
                     1 if exclusive else 0,
                     1 if allow_self else 0,
                     display_name,
-                    json.dumps(normalized_attributes, sort_keys=True),
+                    json.dumps(normalized_config.to_storage_dict(), sort_keys=True),
                 ),
             )
             conn.commit()
@@ -482,16 +555,23 @@ class RelationshipService:
             now = _utc_now_iso()
             request_id = self._generate_relationship_id(conn)
             base_metadata = dict(metadata or {})
+            metadata_type_config = (
+                base_metadata.get("type_config")
+                if isinstance(base_metadata.get("type_config"), dict)
+                else base_metadata.get("attributes")
+                if isinstance(base_metadata.get("attributes"), dict)
+                else rel.config
+            )
+            normalized_type_config = self._normalize_type_config(metadata_type_config)
             base_metadata["request_id"] = request_id
             base_metadata["initiator_id"] = subject_id
-            base_metadata["attributes"] = self._normalize_type_attributes(
-                base_metadata.get("attributes") if isinstance(base_metadata.get("attributes"), dict) else rel.attributes
-            )
+            base_metadata["type_config"] = normalized_type_config.to_storage_dict()
+            base_metadata["attributes"] = normalized_type_config.to_legacy_attributes()
             serialized = json.dumps(base_metadata, sort_keys=True)
 
             # Calculate expiration for temporary relationships
             expires_at = None
-            if base_metadata["attributes"].get("temporary"):
+            if normalized_type_config.temporary:
                 expiration_days = self._resolve_expiration_days(
                     relationship_type=relationship_type,
                     metadata=base_metadata,
@@ -518,7 +598,11 @@ class RelationshipService:
             return RelationshipDecision(True, "Relationship request created.", "REQUEST_CREATED", request_id=request_id)
 
     def _resolve_expiration_days(self, *, relationship_type: str, metadata: dict[str, Any]) -> int:
-        default_days = DEFAULT_TRIAL_EXPIRATION_DAYS if relationship_type == "trial" else DEFAULT_TEMPORARY_EXPIRATION_DAYS
+        rel = self.relationship_types.get(relationship_type)
+        configured_default_days = rel.config.default_expiration_days if rel is not None else None
+        default_days = configured_default_days or (
+            DEFAULT_TRIAL_EXPIRATION_DAYS if relationship_type == "trial" else DEFAULT_TEMPORARY_EXPIRATION_DAYS
+        )
         raw_days = metadata.get("expires_in_days")
         if raw_days is None:
             return default_days
@@ -1092,6 +1176,7 @@ class RelationshipService:
                         "initiator_id": owner_id,
                         "import_source": "legacy_adoption_relationships",
                         "legacy_relationship_id": legacy_id,
+                        "type_config": type_def.config.to_storage_dict(),
                         "attributes": {"temporary": False, "active": True},
                     },
                     sort_keys=True,
@@ -1427,13 +1512,14 @@ class RelationshipService:
             return {}
         return parsed if isinstance(parsed, dict) else {}
 
+    def _normalize_type_config(
+        self,
+        config: RelationshipTypeConfig | dict[str, Any] | None,
+    ) -> RelationshipTypeConfig:
+        return RelationshipTypeConfig.from_value(config)
+
     def _normalize_type_attributes(self, attributes: dict[str, Any] | None) -> dict[str, bool]:
-        normalized: dict[str, bool] = {"temporary": False, "active": True}
-        if isinstance(attributes, dict):
-            for key, value in attributes.items():
-                if isinstance(key, str):
-                    normalized[key.strip().lower()] = bool(value)
-        return normalized
+        return self._normalize_type_config(attributes).to_legacy_attributes()
 
     def _to_row(self, row: sqlite3.Row) -> RelationshipRow:
         return RelationshipRow(

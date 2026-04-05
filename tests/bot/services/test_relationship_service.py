@@ -18,6 +18,17 @@ def test_create_request_creates_forward_and_reverse_rows(tmp_path) -> None:
     assert {row.status for row in rows} == {"pending"}
     assert {row.request_id for row in rows} == {decision.request_id}
     assert {row.initiator_id for row in rows} == {10}
+    assert all(
+        row.metadata["type_config"]
+        == {
+            "temporary": False,
+            "active": True,
+            "visible_in_view": True,
+            "announce_on_create": True,
+            "announce_on_end": True,
+        }
+        for row in rows
+    )
     assert all(row.metadata["attributes"] == {"temporary": False, "active": True} for row in rows)
 
 
@@ -355,6 +366,8 @@ def test_initialize_backfills_request_identity_columns_from_metadata(tmp_path) -
         )
         metadata = (
             '{"request_id": "REL-000123", "initiator_id": 42, '
+            '"type_config": {"temporary": false, "active": true, "visible_in_view": true, '
+            '"announce_on_create": true, "announce_on_end": true}, '
             '"attributes": {"temporary": false, "active": true}}'
         )
         conn.execute(
@@ -687,6 +700,14 @@ def test_admin_upsert_relationship_type_allows_new_creatable_type(tmp_path) -> N
     assert service.get_relationship_display_name("caretaker_of") == "Caretaker/Pet"
     rows = service.debug_relationships(request_id=create.request_id)
     assert len(rows) == 2
+    assert rows[0].metadata["type_config"] == {
+        "temporary": True,
+        "active": False,
+        "visible_in_view": True,
+        "announce_on_create": True,
+        "announce_on_end": True,
+        "custom_flag": True,
+    }
     assert rows[0].metadata["attributes"] == {"temporary": True, "active": False, "custom_flag": True}
 
 
@@ -701,6 +722,59 @@ def test_relationship_type_attributes_default_when_not_specified(tmp_path) -> No
     assert saved.allowed is True
     rel_def = dict(service.list_relationship_types())["handler_of"]
     assert rel_def.attributes == {"temporary": False, "active": True}
+    assert rel_def.config.visible_in_view is True
+    assert rel_def.config.announce_on_create is True
+    assert rel_def.config.announce_on_end is True
+
+
+def test_admin_upsert_relationship_type_supports_typed_config_fields(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    saved = service.admin_upsert_relationship_type(
+        relationship_type="foster_of",
+        reverse_type="fostered_by",
+        display_name="Foster",
+        config={
+            "temporary": True,
+            "active": True,
+            "visible_in_view": False,
+            "announce_on_create": False,
+            "announce_on_end": True,
+            "default_expiration_days": 14,
+            "custom_flag": True,
+        },
+    )
+
+    assert saved.allowed is True
+    rel_def = dict(service.list_relationship_types())["foster_of"]
+    assert rel_def.config.temporary is True
+    assert rel_def.config.visible_in_view is False
+    assert rel_def.config.announce_on_create is False
+    assert rel_def.config.announce_on_end is True
+    assert rel_def.config.default_expiration_days == 14
+    assert rel_def.config.extra_flags == {"custom_flag": True}
+    assert rel_def.attributes == {"temporary": True, "active": True, "custom_flag": True}
+
+
+def test_type_config_default_expiration_days_drives_temporary_request_expiration(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    assert service.admin_upsert_relationship_type(
+        relationship_type="guest_of",
+        reverse_type="hosts_guest",
+        config={"temporary": True, "default_expiration_days": 3},
+    ).allowed is True
+
+    decision = service.create_request(subject_id=1, relationship_type="guest_of", object_id=2)
+
+    assert decision.allowed is True
+    rows = service.debug_relationships(request_id=decision.request_id)
+    assert len(rows) == 2
+    expected_min = datetime.now(timezone.utc) + timedelta(days=2, hours=23)
+    expected_max = datetime.now(timezone.utc) + timedelta(days=3, hours=1)
+    for row in rows:
+        assert row.expires_at is not None
+        expires_at = datetime.fromisoformat(row.expires_at)
+        assert expected_min <= expires_at <= expected_max
 
 
 def test_admin_remove_relationship_type_blocks_new_requests_for_it(tmp_path) -> None:
@@ -734,6 +808,28 @@ def test_create_temporary_relationship_sets_expiration(tmp_path) -> None:
     assert len(rows) == 2
     for row in rows:
         assert row.expires_at is not None
+        assert row.metadata["type_config"]["temporary"] is True
+        assert row.metadata["attributes"]["temporary"] is True
+
+
+def test_create_temporary_relationship_accepts_typed_type_config_metadata(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    decision = service.create_request(
+        subject_id=10,
+        relationship_type="owns_pet",
+        object_id=20,
+        metadata={"type_config": {"temporary": True, "visible_in_view": False, "announce_on_create": False}},
+    )
+
+    assert decision.allowed is True
+    rows = service.debug_relationships(request_id=decision.request_id)
+    assert len(rows) == 2
+    for row in rows:
+        assert row.expires_at is not None
+        assert row.metadata["type_config"]["temporary"] is True
+        assert row.metadata["type_config"]["visible_in_view"] is False
+        assert row.metadata["type_config"]["announce_on_create"] is False
         assert row.metadata["attributes"]["temporary"] is True
 
 
