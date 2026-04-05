@@ -58,20 +58,6 @@ class AdminRelationshipGuideView(discord.ui.View):
             view=AdminRelationshipUserPickerView(cog=self.cog, mode="clear_history"),
         )
 
-    @discord.ui.button(label="Remove Type", style=discord.ButtonStyle.secondary)
-    async def remove_type(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
-        await interaction.response.edit_message(
-            embed=build_admin_embed(
-                title="Remove Relationship Type",
-                description="Pick a relationship type to start the removal flow.",
-                style="warning",
-                action="admin.relationship-type.remove",
-                reason_code="GUIDED_FLOW_OPENED",
-                audit_id=generate_admin_audit_id(prefix="RELGUIDE"),
-            ),
-            view=AdminRelationshipTypePickerView(cog=self.cog),
-        )
-
     @discord.ui.button(label="Request View", style=discord.ButtonStyle.secondary)
     async def request_view(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await interaction.response.edit_message(
@@ -209,51 +195,6 @@ class AdminRelationshipUserPickerView(discord.ui.View):
     def __init__(self, *, cog: "AdminCog", mode: str) -> None:
         super().__init__(timeout=180)
         self.add_item(AdminRelationshipUserPicker(cog=cog, mode=mode))
-
-
-class AdminRelationshipTypePicker(discord.ui.Select):
-    def __init__(self, *, cog: "AdminCog") -> None:
-        self.cog = cog
-        definitions = cog._relationship_cog().relationship_service.list_relationship_types()
-        options = [
-            discord.SelectOption(
-                label=(definition.display_name or relationship_type)[:100],
-                value=relationship_type,
-                description=f"Key: {relationship_type}"[:100],
-            )
-            for relationship_type, definition in definitions[:25]
-        ]
-        if not options:
-            options = [discord.SelectOption(label="No types configured", value="__none__", description="Nothing to remove")]
-        super().__init__(
-            placeholder="Select relationship type...",
-            min_values=1,
-            max_values=1,
-            options=options,
-        )
-
-    async def callback(self, interaction: discord.Interaction) -> None:
-        relationship_type = self.values[0]
-        if relationship_type == "__none__":
-            await interaction.response.send_message(
-                embed=build_admin_embed(
-                    title="No Relationship Types",
-                    description="No relationship types are configured.",
-                    style="info",
-                    action="admin.relationship-type.remove",
-                    reason_code="NO_RELATIONSHIP_TYPES",
-                    audit_id=generate_admin_audit_id(prefix="RELTYPE"),
-                ),
-                ephemeral=True,
-            )
-            return
-        await self.cog._relationship_cog()._admin_relationship_type_remove(interaction, relationship_type)
-
-
-class AdminRelationshipTypePickerView(discord.ui.View):
-    def __init__(self, *, cog: "AdminCog") -> None:
-        super().__init__(timeout=180)
-        self.add_item(AdminRelationshipTypePicker(cog=cog))
 
 
 class AdminRelationshipRequestUpdateView(discord.ui.View):
@@ -900,54 +841,7 @@ class AdminCog(commands.Cog):
         self._sync_display_names(interaction.user, user)
         await self._relationship_cog()._admin_relationship_reset_user(interaction, user=user)
 
-    @relationship_type_group.command(name="add", description="Add or update a relationship type.")
-    @app_commands.describe(
-        relationship_type="Type key",
-        reverse_type="Reverse type key",
-        display_name="Display name",
-        type_preset="Preset arguments bundle",
-    )
-    @app_commands.autocomplete(
-        relationship_type=_relationship_type_autocomplete,
-        reverse_type=_relationship_type_autocomplete,
-    )
-    @app_commands.choices(
-        type_preset=[
-            app_commands.Choice(name="Directional Default", value="directional_default"),
-            app_commands.Choice(name="Reciprocal Shared", value="reciprocal_shared"),
-            app_commands.Choice(name="Exclusive Pair", value="exclusive_pair"),
-            app_commands.Choice(name="Temporary Directional", value="temporary_directional"),
-        ]
-    )
-    async def relationship_type_add(
-        self,
-        interaction: discord.Interaction,
-        relationship_type: str,
-        reverse_type: str | None = None,
-        display_name: str | None = None,
-        type_preset: str = "directional_default",
-    ) -> None:
-        audit_id = generate_admin_audit_id(prefix="RELTYPE")
-        if await self._deny_if_not_admin(interaction, action="admin.relationship-type.add", audit_id=audit_id):
-            return
-        await self._relationship_cog()._admin_relationship_type_upsert(
-            interaction,
-            relationship_type,
-            reverse_type,
-            display_name=display_name,
-            type_preset=type_preset,
-        )
-
-    @relationship_type_group.command(name="remove", description="Remove a relationship type.")
-    @app_commands.describe(relationship_type="Type key")
-    @app_commands.autocomplete(relationship_type=_relationship_type_autocomplete)
-    async def relationship_type_remove(self, interaction: discord.Interaction, relationship_type: str) -> None:
-        audit_id = generate_admin_audit_id(prefix="RELTYPE")
-        if await self._deny_if_not_admin(interaction, action="admin.relationship-type.remove", audit_id=audit_id):
-            return
-        await self._relationship_cog()._admin_relationship_type_remove(interaction, relationship_type)
-
-    @relationship_type_group.command(name="list", description="List all relationship types.")
+    @relationship_type_group.command(name="list", description="View all relationship types.")
     async def relationship_type_list(self, interaction: discord.Interaction) -> None:
         audit_id = generate_admin_audit_id(prefix="RELTYPE")
         if await self._deny_if_not_admin(interaction, action="admin.relationship-type.list", audit_id=audit_id):

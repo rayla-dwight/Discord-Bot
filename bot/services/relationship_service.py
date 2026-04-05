@@ -888,11 +888,13 @@ class RelationshipService:
         object_id: int,
         reverse_type: str,
     ) -> bool:
+        now = _utc_now_iso()
         existing = conn.execute(
             """
             SELECT 1
             FROM relationships
             WHERE status IN ('pending','accepted')
+              AND (expires_at IS NULL OR expires_at >= ?)
               AND (
                 (subject_id = ? AND relationship_type = ? AND object_id = ?)
                 OR
@@ -900,7 +902,7 @@ class RelationshipService:
               )
             LIMIT 1
             """,
-            (subject_id, relationship_type, object_id, object_id, reverse_type, subject_id),
+            (now, subject_id, relationship_type, object_id, object_id, reverse_type, subject_id),
         ).fetchone()
         return existing is not None
 

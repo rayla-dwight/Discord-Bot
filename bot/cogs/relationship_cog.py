@@ -716,7 +716,7 @@ class AdminQuickTypeSelect(discord.ui.Select):
         )
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        await self.cog._admin_relationship_type_remove(interaction, relationship_type=self.values[0])
+        await self.cog._admin_relationship_type_management_disabled(interaction)
 
 
 class AdminQuickChannelSelect(discord.ui.ChannelSelect):
@@ -977,29 +977,7 @@ class AdminQuickAddTypeSubmitButton(discord.ui.Button):
         super().__init__(label="Create / Update Type", style=discord.ButtonStyle.success)
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        view = self.view
-        if not isinstance(view, AdminQuickActionView):
-            await interaction.response.send_message("Add type workflow is unavailable.", ephemeral=True)
-            return
-        relationship_type = getattr(view, "relationship_type", None)
-        type_preset = getattr(view, "type_preset", "directional_default")
-        if not relationship_type:
-            await interaction.response.send_message(
-                "Please select a relationship type first.",
-                ephemeral=True,
-            )
-            return
-        await self.cog._admin_relationship_type_upsert(
-            interaction,
-            relationship_type=relationship_type,
-            reverse_type=None,
-            type_preset=type_preset,
-            creatable=getattr(view, "creatable", True),
-            exclusive=getattr(view, "exclusive", False),
-            allow_self=getattr(view, "allow_self", False),
-            temporary=getattr(view, "temporary", False),
-            active=getattr(view, "active", True),
-        )
+        await self.cog._admin_relationship_type_management_disabled(interaction)
 
 
 class AdminConfirmResetUserView(discord.ui.View):
@@ -1025,7 +1003,7 @@ class AdminConfirmRemoveTypeView(discord.ui.View):
 
     @discord.ui.button(label="Confirm Remove Type", style=discord.ButtonStyle.danger)
     async def confirm(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
-        await self.cog._admin_relationship_type_remove(interaction, self.relationship_type, confirmed=True)
+        await self.cog._admin_relationship_type_management_disabled(interaction)
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
@@ -2435,110 +2413,17 @@ class RelationshipCog(commands.Cog):
             style="success" if getattr(decision, "allowed", True) else "error",
         )
 
-    async def _admin_relationship_type_upsert(
-        self,
-        interaction: discord.Interaction,
-        relationship_type: str | None,
-        reverse_type: str | None,
-        display_name: str | None = None,
-        type_preset: str = "directional_default",
-    ) -> None:
-        if not relationship_type:
-            await self._send_admin_embed_response(
-                interaction,
-                title="Missing Required Input",
-                description="`type_upsert` requires `relationship_type`.",
-                action="admin.relationship-type.add",
-                reason_code="MISSING_RELATIONSHIP_TYPE",
-                style="error",
-            )
-            return
-        preset = TYPE_UPSERT_PRESETS.get(type_preset)
-        if preset is None:
-            await self._send_admin_embed_response(
-                interaction,
-                title="Invalid Type Preset",
-                description="`type_upsert` requires a valid `type_preset`.",
-                action="admin.relationship-type.add",
-                reason_code="INVALID_TYPE_PRESET",
-                style="error",
-            )
-            return
-
-        cleaned_relationship_type = relationship_type.strip()
-        resolved_reverse_type = reverse_type.strip() if reverse_type else None
-        if not resolved_reverse_type:
-            if bool(preset.get("reverse_same_as_forward")):
-                resolved_reverse_type = cleaned_relationship_type
-            else:
-                reverse_suffix = str(preset.get("reverse_suffix", "_reverse"))
-                resolved_reverse_type = f"{cleaned_relationship_type}{reverse_suffix}"
-
-        decision = self.relationship_service.admin_upsert_relationship_type(
-            relationship_type=cleaned_relationship_type,
-            reverse_type=resolved_reverse_type,
-            display_name=display_name.strip() if display_name else None,
-            creatable=bool(preset.get("creatable", True)),
-            exclusive=bool(preset.get("exclusive", False)),
-            allow_self=bool(preset.get("allow_self", False)),
-            attributes={
-                "temporary": bool(preset.get("temporary", False)),
-                "active": bool(preset.get("active", True)),
-                "type_preset": type_preset,
-            },
-        )
+    async def _admin_relationship_type_management_disabled(self, interaction: discord.Interaction) -> None:
         await self._send_admin_embed_response(
             interaction,
-            title="Relationship Type Saved" if decision.reason_code == "RELATIONSHIP_TYPE_SAVED" else "Relationship Type Result",
-            description=decision.reason,
-            action="admin.relationship-type.add",
-            reason_code=decision.reason_code,
-            style="success" if getattr(decision, "allowed", True) else "error",
-        )
-
-    async def _admin_relationship_type_remove(
-        self,
-        interaction: discord.Interaction,
-        relationship_type: str | None,
-        *,
-        confirmed: bool = False,
-    ) -> None:
-        if not relationship_type:
-            await self._send_admin_embed_response(
-                interaction,
-                title="Missing Required Input",
-                description="`remove_type` requires `relationship_type`.",
-                action="admin.relationship-type.remove",
-                reason_code="MISSING_RELATIONSHIP_TYPE",
-                style="error",
-            )
-            return
-        if not confirmed:
-            cleaned = relationship_type.strip()
-            await self._send_admin_embed_response(
-                interaction,
-                title="Confirm Relationship Type Removal",
-                description=(
-                    f"You are about to remove relationship type `{cleaned}`.\n"
-                    "Existing data using this type may be impacted."
-                ),
-                action="admin.relationship-type.remove",
-                reason_code="CONFIRMATION_REQUIRED",
-                style="warning",
-                next_step="Use the confirmation buttons below to continue or cancel.",
-                view=AdminConfirmRemoveTypeView(cog=self, relationship_type=cleaned),
-            )
-            return
-        decision = self.relationship_service.admin_remove_relationship_type(
-            relationship_type=relationship_type.strip(),
-        )
-        await self._send_admin_embed_response(
-            interaction,
-            title="Relationship Type Removed" if decision.reason_code == "RELATIONSHIP_TYPE_REMOVED" else "Relationship Type Result",
-            description=decision.reason,
-            action="admin.relationship-type.remove",
-            reason_code=decision.reason_code,
-            style="success" if getattr(decision, "allowed", True) else "error",
+            title="Relationship Type Editing Disabled",
+            description=(
+                "Relationship type add/remove/edit flows are developer-managed only. "
+                "Admins can still use `/admin relationship-type list` to view configured types."
+            ),
+            action="admin.relationship-type",
+            reason_code="RELATIONSHIP_TYPE_EDIT_DISABLED",
+            style="warning",
         )
 
     async def _admin_relationship_type_list(self, interaction: discord.Interaction) -> None:
@@ -2600,62 +2485,6 @@ class RelationshipCog(commands.Cog):
             ephemeral=True,
         )
 
-    async def _admin_announcement_template_set(
-        self,
-        interaction: discord.Interaction,
-        template_scope: str | None,
-        template_text: str | None,
-    ) -> None:
-        if template_scope not in ANNOUNCEMENT_TEMPLATE_KEYS:
-            await interaction.response.send_message(
-                "Provide `template_scope` as one of: pet, partner, generic, ended, member_left.",
-                ephemeral=True,
-            )
-            return
-
-        key = ANNOUNCEMENT_TEMPLATE_KEYS[template_scope]
-        cleaned = (template_text or "").strip()
-
-        if cleaned and template_scope != "member_left":
-            if ("[[initiator]]" not in cleaned and "{user1}" not in cleaned) or (
-                "[[target]]" not in cleaned and "{user2}" not in cleaned
-            ):
-                await interaction.response.send_message(
-                    "Pair templates must include initiator and target placeholders: "
-                    "`[[initiator]]` + `[[target]]` (or legacy `{user1}` + `{user2}`).",
-                    ephemeral=True,
-                )
-                return
-        if cleaned and template_scope == "member_left":
-            if "[[member]]" not in cleaned and "{user}" not in cleaned:
-                await interaction.response.send_message(
-                    "Member-left templates must include `[[member]]` (or legacy `{user}`).",
-                    ephemeral=True,
-                )
-                return
-
-        overrides = load_runtime_overrides()
-        if cleaned:
-            overrides[key] = cleaned
-        else:
-            overrides.pop(key, None)
-        save_runtime_overrides(overrides)
-
-        if not cleaned:
-            await interaction.response.send_message(
-                f"Cleared custom template override for `{template_scope}`.",
-                ephemeral=True,
-            )
-            return
-
-        if template_scope == "member_left":
-            preview = cleaned.replace("[[member]]", "<@111>").replace("[[count]]", "3")
-        else:
-            preview = cleaned.replace("[[initiator]]", "<@111>").replace("[[target]]", "<@222>")
-        await interaction.response.send_message(
-            f"Saved `{template_scope}` template. Preview:\n{preview}",
-            ephemeral=True,
-        )
 
     async def _admin_action_autocomplete(
         self, _interaction: discord.Interaction, current: str
@@ -2790,37 +2619,17 @@ class RelationshipCog(commands.Cog):
 
     @app_commands.command(name="admin_relationship_type", description="Admin relationship type management.")
     @app_commands.describe(
-        action="Type management action",
-        relationship_type="Type key for add/remove actions",
-        reverse_type="Reverse type key for add action (optional)",
-        display_name="Display name for add action (optional)",
-        type_preset="Preset arguments bundle for add action",
-    )
-    @app_commands.autocomplete(
-        relationship_type=_admin_relationship_type_autocomplete,
-        reverse_type=_admin_relationship_type_autocomplete,
+        action="Type management action (view-only)",
     )
     @app_commands.choices(
         action=[
-            app_commands.Choice(name="add", value="add"),
-            app_commands.Choice(name="remove", value="remove"),
             app_commands.Choice(name="list", value="list"),
-        ],
-        type_preset=[
-            app_commands.Choice(name="Directional Default", value="directional_default"),
-            app_commands.Choice(name="Reciprocal Shared", value="reciprocal_shared"),
-            app_commands.Choice(name="Exclusive Pair", value="exclusive_pair"),
-            app_commands.Choice(name="Temporary Directional", value="temporary_directional"),
         ],
     )
     async def admin_relationship_type(
         self,
         interaction: discord.Interaction,
         action: str,
-        relationship_type: str | None = None,
-        reverse_type: str | None = None,
-        display_name: str | None = None,
-        type_preset: str = "directional_default",
     ) -> None:
         audit_id = generate_admin_audit_id(prefix="RELTYPE")
         if not self._is_admin_user(interaction):
@@ -2835,31 +2644,6 @@ class RelationshipCog(commands.Cog):
                 ),
                 ephemeral=True,
             )
-            return
-        if action == "add":
-            if not relationship_type:
-                await interaction.response.send_message(
-                    embed=build_admin_embed(
-                        title="Missing Required Input",
-                        description="add requires `relationship_type`.",
-                        style="error",
-                        action="relationship-type.add",
-                        reason_code="MISSING_RELATIONSHIP_TYPE",
-                        audit_id=audit_id,
-                    ),
-                    ephemeral=True,
-                )
-                return
-            await self._admin_relationship_type_upsert(
-                interaction,
-                relationship_type,
-                reverse_type,
-                display_name=display_name,
-                type_preset=type_preset,
-            )
-            return
-        if action == "remove":
-            await self._admin_relationship_type_remove(interaction, relationship_type)
             return
         await self._admin_relationship_type_list(interaction)
 
@@ -3075,5 +2859,3 @@ async def setup(bot: commands.Bot) -> None:
     if command_guild_id is None:
         raise ValueError("command_guild_id is required for RelationshipCog setup.")
     await bot.add_cog(RelationshipCog(bot, service, restart_service), guild=discord.Object(id=command_guild_id))
-
-

@@ -179,6 +179,27 @@ def test_on_ready_reports_online_when_channel_present(tmp_path: Path) -> None:
     status_service.report_online.assert_awaited_once_with(channel)
 
 
+def test_on_ready_fetches_status_channel_when_cache_misses(tmp_path: Path) -> None:
+    status_service = SimpleNamespace(report_online=AsyncMock())
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=status_service,
+        status_channel_id=99,
+        command_guild_id=None,
+        shutdown_grace_seconds=15,
+        relationship_service=_relationship_service_for_test(tmp_path),
+        relationship_requests_channel_id=None,
+    )
+    channel = object()
+    bot.get_channel = lambda _id: None
+    bot.fetch_channel = AsyncMock(return_value=channel)
+
+    asyncio.run(bot.on_ready())
+
+    bot.fetch_channel.assert_awaited_once_with(99)
+    status_service.report_online.assert_awaited_once_with(channel)
+
+
 def test_on_ready_reports_pending_restart_success_before_online(tmp_path: Path) -> None:
     status_service = SimpleNamespace(
         has_pending_restart_ack=lambda: True,
@@ -385,6 +406,12 @@ def test_on_ready_skips_when_status_channel_missing(tmp_path: Path) -> None:
         relationship_requests_channel_id=None,
     )
     bot.get_channel = lambda _id: None
+    bot.fetch_channel = AsyncMock(
+        side_effect=discord.NotFound(
+            response=SimpleNamespace(status=404, reason="Not Found"),
+            message="missing",
+        )
+    )
 
     asyncio.run(bot.on_ready())
 

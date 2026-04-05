@@ -20,7 +20,9 @@
    - `audit.command.restart.approved`
    - `audit.command.restart.execution`
 4. Verify process exits with code `85` and the service manager relaunches it.
-5. Confirm bot returns online and status messaging reflects the restart lifecycle.
+5. Confirm prestart hook ran and `git_pull.log` shows virtualenv activation + `git pull` before bot start.
+6. Confirm bot returns online and status messaging reflects the restart lifecycle.
+7. Run one relationship interaction immediately after restart (create/view/accept) to verify first-action health.
 
 ## Runtime override rollback
 

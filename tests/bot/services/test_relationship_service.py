@@ -606,6 +606,24 @@ def test_trial_relationship_invalid_override_falls_back_to_7_days(tmp_path) -> N
         assert expected_min <= expires_at <= expected_max
 
 
+def test_trial_duplicate_check_ignores_expired_relationships(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+
+    first = service.create_request(subject_id=1, relationship_type="trial", object_id=2)
+    assert first.allowed is True
+
+    with service._connect() as conn:
+        conn.execute(
+            "UPDATE relationships SET expires_at = '2000-01-01T00:00:00+00:00' WHERE metadata LIKE ?",
+            (f'%"request_id": "{first.request_id}"%',),
+        )
+        conn.commit()
+
+    second = service.create_request(subject_id=1, relationship_type="trial", object_id=2)
+    assert second.allowed is True
+    assert second.reason_code == "REQUEST_CREATED"
+
+
 def test_temporary_non_trial_relationship_uses_30_day_default(tmp_path) -> None:
     service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
 

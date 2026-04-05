@@ -133,8 +133,12 @@ class AdoptionBot(commands.Bot):
 
         channel = self.get_channel(self.status_channel_id)
         if channel is None:
-            logger.warning("STATUS_CHANNEL_ID=%s not found in cache.", self.status_channel_id)
-            return
+            logger.warning("STATUS_CHANNEL_ID=%s not found in cache; attempting fetch.", self.status_channel_id)
+            try:
+                channel = await self.fetch_channel(self.status_channel_id)
+            except (discord.HTTPException, discord.Forbidden, discord.NotFound):
+                logger.warning("Failed to fetch STATUS_CHANNEL_ID=%s.", self.status_channel_id, exc_info=True)
+                return
         await self.status_service.report_online(channel)
 
     async def on_app_command_error(

@@ -1,10 +1,19 @@
 #!/bin/bash
 
 LOG_FILE="/home/ubuntu/adoption_bot/git_pull.log"
+VENV_PATH="/home/ubuntu/adoption_bot/.venv/bin/activate"
 
 cd /home/ubuntu/adoption_bot || exit 0
 
 echo "==== $(date) ====" >> "$LOG_FILE"
+
+if [ -f "$VENV_PATH" ]; then
+    # shellcheck disable=SC1090
+    source "$VENV_PATH"
+    echo "Activated virtual environment: $VENV_PATH" >> "$LOG_FILE"
+else
+    echo "Virtual environment not found at $VENV_PATH; continuing without activation." >> "$LOG_FILE"
+fi
 
 /usr/bin/git pull >> "$LOG_FILE" 2>&1
 STATUS=$?

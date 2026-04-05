@@ -373,9 +373,9 @@ def test_admin_edit_relationship_invalid_metadata_json(tmp_path):
         metadata_json="not valid json",
     ))
     
-    assert interaction.response.send_message.called
-    call_args = str(interaction.response.send_message.call_args)
-    assert "json" in call_args.lower()
+    kwargs = interaction.response.send_message.call_args.kwargs
+    assert kwargs["embed"] is not None
+    assert "json" in kwargs["embed"].description.lower()
 
 
 def test_admin_edit_relationship_metadata_not_object(tmp_path):
@@ -390,9 +390,9 @@ def test_admin_edit_relationship_metadata_not_object(tmp_path):
         metadata_json='["not", "object"]',
     ))
     
-    assert interaction.response.send_message.called
-    call_args = str(interaction.response.send_message.call_args)
-    assert "object" in call_args.lower()
+    kwargs = interaction.response.send_message.call_args.kwargs
+    assert kwargs["embed"] is not None
+    assert "object" in kwargs["embed"].description.lower()
 
 
 def test_admin_type_list_displays_types(tmp_path):
@@ -405,62 +405,15 @@ def test_admin_type_list_displays_types(tmp_path):
     assert interaction.response.send_message.called
 
 
-def test_admin_type_upsert_requires_relationship_type(tmp_path):
-    """Test admin type_upsert requires relationship_type."""
+def test_admin_type_upsert_is_disabled(tmp_path):
+    """Relationship-type mutation flows are disabled for admins."""
     cog = make_cog_with_service(tmp_path)
     interaction = create_interaction()
     interaction.user = SimpleNamespace(id=111, guild_permissions=SimpleNamespace(administrator=True), roles=[])
 
-    asyncio.run(cog._admin_relationship_type_upsert(interaction, relationship_type=None, reverse_type="test"))
+    asyncio.run(cog._admin_relationship_type_management_disabled(interaction))
 
-    interaction.response.send_message.assert_called_with(
-        "type_upsert requires `relationship_type`.",
-        ephemeral=True,
-    )
-
-
-def test_admin_type_upsert_uses_preset_defaults_when_reverse_type_missing(tmp_path):
-    """Test type_upsert uses preset defaults and auto-generates reverse type when omitted."""
-    cog = make_cog_with_service(tmp_path)
-    interaction = create_interaction()
-    interaction.user = SimpleNamespace(id=111, guild_permissions=SimpleNamespace(administrator=True), roles=[])
-
-    asyncio.run(cog._admin_relationship_type_upsert(
-        interaction,
-        relationship_type="test_type",
-        reverse_type=None,
-        display_name="Test Type",
-        type_preset="temporary_directional",
-    ))
-
-    # Check that the type was added
-    types = cog.relationship_service.list_relationship_types(creatable_only=True)
-    relation = dict(types)["test_type"]
-    assert relation.reverse_type == "test_type_reverse"
-    assert relation.attributes["temporary"] is True
-    interaction.response.send_message.assert_called_with(
-        "Relationship type saved. (code: RELATIONSHIP_TYPE_SAVED)",
-        ephemeral=True,
-    )
-
-
-def test_admin_type_upsert_reciprocal_preset_uses_same_reverse_key(tmp_path):
-    """Test reciprocal preset resolves reverse key to the same relationship type."""
-    cog = make_cog_with_service(tmp_path)
-    interaction = create_interaction()
-    interaction.user = SimpleNamespace(id=111, guild_permissions=SimpleNamespace(administrator=True), roles=[])
-
-    asyncio.run(cog._admin_relationship_type_upsert(
-        interaction,
-        relationship_type="bonded",
-        reverse_type=None,
-        display_name="Bonded",
-        type_preset="reciprocal_shared",
-    ))
-
-    rel = dict(cog.relationship_service.list_relationship_types())["bonded"]
-    assert rel.reverse_type == "bonded"
-    assert rel.exclusive is False
+    assert interaction.response.send_message.called
 
 
 def test_admin_reset_user_no_user(tmp_path):

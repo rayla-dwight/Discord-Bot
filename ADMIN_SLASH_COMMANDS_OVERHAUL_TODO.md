@@ -13,8 +13,6 @@ Active admin-facing slash commands now register under `/admin ...`:
 - `/admin relationship request-update`
 - `/admin relationship user-view`
 - `/admin relationship user-clear-history`
-- `/admin relationship-type add`
-- `/admin relationship-type remove`
 - `/admin relationship-type list`
 
 Legacy admin command names have been retired from runtime registration.
@@ -51,6 +49,7 @@ Current implementation spans:
 - Destructive actions are not consistently using preflight previews plus explicit confirmation.
 - Config UX is still env-var-first instead of moderator-task-first.
 - Legacy admin implementation code still exists behind the new runtime surface and needs explicit cleanup once replacements are complete.
+- Relationship type mutation and announcement-template mutation flows need to remain developer-only and must not be reintroduced to the admin slash surface.
 
 ---
 
@@ -71,7 +70,7 @@ Current implementation spans:
 ### 3) Discoverability is better, but not solved
 
 - Naming is now more task-oriented, but request workflows still depend on moderators knowing request IDs.
-- Relationship type management still exposes internal type keys directly.
+- Relationship type viewing still exposes internal type keys directly.
 - Config management still speaks in env vars rather than server outcomes.
 
 ### 4) Safety and confirmation UX is still uneven
@@ -79,7 +78,6 @@ Current implementation spans:
 - Destructive actions exist:
   - restart
   - clear relationship history
-  - remove relationship type
 - These actions do not yet share a consistent preflight preview + confirmation contract.
 
 ### 5) Auditability is improved, but not complete
@@ -113,7 +111,7 @@ Current implementation spans:
   - `/admin relationship request-update`
   - `/admin relationship user-view`
   - `/admin relationship user-clear-history`
-  - `/admin relationship-type add|remove|list`
+  - `/admin relationship-type list`
 - [x] Retire legacy admin command names from runtime registration.
 - [ ] Add command-level cooldowns where spam could be disruptive (especially restart/config).
 - [ ] Remove obsolete legacy admin command decorators and dead compatibility scaffolding once the replacement flows are complete.
@@ -169,7 +167,7 @@ Current implementation spans:
   - Channels
   - Permissions
   - Relationship behavior
-  - Announcements/templates
+  - Announcements/templates (developer-managed; read-only hints only for moderators)
   - Runtime/safety
 - [ ] Show current + pending value and impact summary before save.
 - [ ] Add validate-only mode.
@@ -255,7 +253,6 @@ These are the highest-value next steps from the current state:
 - [ ] Expand guided selectors and confirmation views across the remaining `/admin relationship ...` workflows that still rely on raw slash parameters.
 - [ ] Add preflight preview + mandatory confirmation for destructive actions:
   - `/admin relationship user-clear-history`
-  - `/admin relationship-type remove`
   - `/admin restart`
 - [ ] Refactor `/admin config ...` away from env-var naming toward moderator-facing categories.
 - [ ] Add cooldowns and/or throttling for `/admin restart` and `/admin config set`.

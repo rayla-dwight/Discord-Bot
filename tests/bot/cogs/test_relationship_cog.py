@@ -545,13 +545,9 @@ def test_admin_relationship_reset_user_calls_service() -> None:
     assert embed.title == "Relationship History Reset"
 
 
-def test_admin_relationship_type_remove_prompts_with_embed() -> None:
+def test_admin_relationship_type_management_disabled_message() -> None:
     service = SimpleNamespace(
         list_relationship_types=lambda: [],
-        admin_remove_relationship_type=lambda **_kwargs: SimpleNamespace(
-            reason="Relationship type removed.",
-            reason_code="RELATIONSHIP_TYPE_REMOVED",
-        ),
         update_user_display_name=lambda **_kwargs: None,
     )
     restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
@@ -561,9 +557,8 @@ def test_admin_relationship_type_remove_prompts_with_embed() -> None:
         user=SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser"),
     )
 
-    asyncio.run(cog._admin_relationship_type_remove(interaction, relationship_type="owns_pet"))
+    asyncio.run(cog._admin_relationship_type_management_disabled(interaction))
     embed = interaction.response.send_message.await_args.kwargs["embed"]
-    assert embed.title == "Confirm Relationship Type Removal"
-    assert "remove relationship type" in embed.description
-    assert "Reason Code: CONFIRMATION_REQUIRED" in embed.footer.text
-    assert interaction.response.send_message.await_args.kwargs["view"] is not None
+    assert embed.title == "Relationship Type Editing Disabled"
+    assert "developer-managed only" in embed.description
+    assert "Reason Code: RELATIONSHIP_TYPE_EDIT_DISABLED" in embed.footer.text
