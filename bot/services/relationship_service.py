@@ -473,21 +473,25 @@ class RelationshipService:
             pairs = self._find_pending_pairs_for_users(conn, initiator_id=initiator_id, target_id=target_id)
             if not pairs:
                 return RelationshipDecision(False, "No pending outgoing request found for that user.", "PENDING_REQUEST_NOT_FOUND")
-            if len(pairs) > 1:
-                return RelationshipDecision(
-                    False,
-                    "Multiple pending requests found for that user. Use relationship ID to disambiguate.",
-                    "MULTIPLE_PENDING_REQUESTS",
-                )
-
-            request_id, rows = pairs[0]
             conn.execute("BEGIN")
+            request_ids: list[str] = []
+            row_ids: list[int] = []
+            for request_id, rows in pairs:
+                request_ids.append(request_id)
+                row_ids.extend([int(rows[0]["id"]), int(rows[1]["id"])])
+            placeholders = ", ".join("?" for _ in row_ids)
             conn.execute(
-                "UPDATE relationships SET status='rejected', confirmed_at=NULL WHERE id IN (?, ?)",
-                (rows[0]["id"], rows[1]["id"]),
+                f"UPDATE relationships SET status='rejected', confirmed_at=NULL WHERE id IN ({placeholders})",
+                row_ids,
             )
             conn.commit()
-            return RelationshipDecision(True, "Relationship request cancelled.", "REQUEST_CANCELLED", request_id=request_id)
+            if len(request_ids) == 1:
+                return RelationshipDecision(True, "Relationship request cancelled.", "REQUEST_CANCELLED", request_id=request_ids[0])
+            return RelationshipDecision(
+                True,
+                f"Cancelled {len(request_ids)} pending relationship requests for that user.",
+                "REQUESTS_CANCELLED",
+            )
 
     def end_relationship_for_users(
         self,

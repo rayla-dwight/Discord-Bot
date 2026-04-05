@@ -121,6 +121,24 @@ def test_cancel_request_for_users_marks_pending_as_rejected(tmp_path) -> None:
     assert {row.status for row in rows} == {"rejected"}
 
 
+def test_cancel_request_for_users_cancels_all_pending_pairs_for_target(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    first = service.create_request(subject_id=100, relationship_type="owns_pet", object_id=200)
+    second = service.create_request(subject_id=100, relationship_type="significant_other", object_id=200)
+    assert first.allowed is True
+    assert second.allowed is True
+
+    cancelled = service.cancel_request_for_users(initiator_id=100, target_id=200)
+
+    assert cancelled.allowed is True
+    assert cancelled.reason_code == "REQUESTS_CANCELLED"
+    assert cancelled.request_id is None
+    first_rows = service.debug_relationships(request_id=first.request_id)
+    second_rows = service.debug_relationships(request_id=second.request_id)
+    assert {row.status for row in first_rows} == {"rejected"}
+    assert {row.status for row in second_rows} == {"rejected"}
+
+
 def test_get_pending_request_id_for_users_returns_request_id(tmp_path) -> None:
     service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
     create = service.create_request(subject_id=100, relationship_type="owns_pet", object_id=200)

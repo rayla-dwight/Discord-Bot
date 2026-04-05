@@ -317,7 +317,7 @@ def test_cancel_request_with_user_no_request(tmp_path):
 
 
 def test_cancel_request_without_user_shows_outgoing_list(tmp_path):
-    """Test cancel_request action without user shows outgoing requests."""
+    """Test cancel_request action without user shows a member picker for outgoing requests."""
     cog = make_cog(tmp_path)
     
     # Create multiple outgoing requests
@@ -329,12 +329,15 @@ def test_cancel_request_without_user_shows_outgoing_list(tmp_path):
     asyncio.run(cog._run_relationship_action(interaction, action="cancel_request", user=None))
     
     assert interaction.response.send_message.called
+    kwargs = interaction.response.send_message.await_args.kwargs
+    assert kwargs["view"] is not None
+    assert "cancel pending requests" in interaction.response.send_message.await_args.args[0].lower()
 
 
 # ====== VIEW ACTION TESTS ======
 
 def test_view_of_self_shows_active_relationships(tmp_path):
-    """Test view action on self shows active relationships."""
+    """Test view action on self shows relationship rows."""
     cog = make_cog(tmp_path)
     
     # Create and accept relationships
@@ -347,6 +350,25 @@ def test_view_of_self_shows_active_relationships(tmp_path):
     asyncio.run(cog._run_relationship_action(interaction, action="view", user=None))
     
     assert interaction.response.send_message.called
+
+
+def test_view_of_self_includes_pending_relationships(tmp_path):
+    """Test view action includes pending relationships in the paginated embed."""
+    cog = make_cog(tmp_path)
+
+    accepted = cog.relationship_service.create_request(subject_id=111, relationship_type="owns_pet", object_id=222)
+    cog.relationship_service.accept_request(request_id=accepted.request_id, confirmer_id=222)
+    pending = cog.relationship_service.create_request(subject_id=111, relationship_type="significant_other", object_id=333)
+    assert pending.allowed is True
+
+    interaction = create_interaction(user_id=111)
+
+    asyncio.run(cog._run_relationship_action(interaction, action="view", user=None))
+
+    kwargs = interaction.response.send_message.await_args.kwargs
+    embed = kwargs["embed"]
+    assert "pending" in embed.description.lower()
+    assert "<@333>" in embed.description
 
 
 def test_view_of_other_user_shows_their_relationships(tmp_path):
@@ -380,8 +402,8 @@ def test_view_user_with_no_relationships(tmp_path):
     assert "no" in call_args.lower() or "found" in call_args.lower()
 
 
-def test_view_user_with_only_pending_no_active(tmp_path):
-    """Test view shows no active when only pending requests exist."""
+def test_view_user_with_only_pending_shows_pending_rows(tmp_path):
+    """Test view shows pending relationships instead of hiding them."""
     cog = make_cog(tmp_path)
     
     # Create but don't accept request
@@ -392,10 +414,10 @@ def test_view_user_with_only_pending_no_active(tmp_path):
     
     asyncio.run(cog._run_relationship_action(interaction, action="view", user=target_user))
     
-    assert interaction.response.send_message.called
-    call_args = str(interaction.response.send_message.call_args)
-    # Should say no active relationships (only pending exists)
-    assert "active" in call_args.lower() or "no" in call_args.lower()
+    kwargs = interaction.response.send_message.await_args.kwargs
+    embed = kwargs["embed"]
+    assert "pending" in embed.description.lower()
+    assert "<@111>" in embed.description
 
 
 def test_view_self_with_no_results(tmp_path):

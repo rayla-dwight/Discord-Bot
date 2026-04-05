@@ -1379,8 +1379,8 @@ class RelationshipCog(commands.Cog):
         start_index: int,
         display_names: dict[int, str],
     ) -> list[str]:
-        header = f"{'#':<3} {'Partner':<18} {'Type':<16} {'Since':<10}"
-        separator = f"{'-' * 3} {'-' * 18} {'-' * 16} {'-' * 10}"
+        header = f"{'#':<3} {'Partner':<18} {'Type':<16} {'Status':<9} {'Since':<10}"
+        separator = f"{'-' * 3} {'-' * 18} {'-' * 16} {'-' * 9} {'-' * 10}"
         lines = [header, separator]
 
         for index, row in enumerate(rows, start=start_index):
@@ -1392,8 +1392,9 @@ class RelationshipCog(commands.Cog):
             )
             created_at = getattr(row, "created_at", None) or ""
             since = str(created_at)[:10]
+            status = str(getattr(row, "status", "") or "")[:9]
             partner = display_names.get(partner_id, f"<@{partner_id}>")
-            lines.append(f"{index:<3} {partner:<18} {relationship_type[:16]:<16} {since:<10}")
+            lines.append(f"{index:<3} {partner:<18} {relationship_type[:16]:<16} {status:<9} {since:<10}")
 
         return lines
 
@@ -1983,13 +1984,13 @@ class RelationshipCog(commands.Cog):
                     relationship_type=None,
                     direction="outgoing",
                 )
-                await self._send_ephemeral_chunked(
-                    interaction,
-                    self._format_user_prompt_lines(
-                        title="### Outgoing requests you can cancel\nUse the Cancel button and choose a member.",
-                        rows=rows,
-                        partner_attr="object_id",
-                    ),
+                if not rows:
+                    await interaction.response.send_message("You have no outgoing pending requests to cancel.", ephemeral=True)
+                    return
+                await interaction.response.send_message(
+                    "Choose who you want to cancel pending requests for:",
+                    ephemeral=True,
+                    view=RelationshipActionUserSelectView(cog=self, action="cancel_request"),
                 )
                 return
             decision = self.relationship_service.cancel_request_for_users(
@@ -2062,23 +2063,15 @@ class RelationshipCog(commands.Cog):
                 await interaction.response.send_message("No relationships found for that filter.", ephemeral=True)
                 return
 
-            all_active_rows = [row for row in rows if getattr(row, "status", None) == "accepted"]
             title = (
                 f"{target_user.display_name}'s relationships"
                 if hasattr(target_user, "display_name")
                 else f"Relationship view for <@{target_id}>"
             )
-            if not all_active_rows:
-                await interaction.response.send_message(
-                    f"### {title}\nNo active relationships found right now.",
-                    ephemeral=True,
-                )
-                return
-
             pagination_view = RelationshipViewPagination(
                 cog=self,
                 viewer_id=interaction.user.id,
-                rows=all_active_rows,
+                rows=rows,
                 perspective_user_id=target_id,
                 title=f"{title} · Active relationships",
             )
