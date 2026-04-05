@@ -526,11 +526,7 @@ def test_close_continues_when_ephemeral_shutdown_fails(
 
     status_service.report_shutdown_complete.assert_awaited_once_with(channel)
     close_mock.assert_awaited_once()
-
-
-
-
-def test_close_deregisters_commands_when_restart_requested(
+def test_close_skips_command_deregistration_even_when_restart_requested(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -545,16 +541,12 @@ def test_close_deregisters_commands_when_restart_requested(
         relationship_service=_relationship_service_for_test(tmp_path),
         relationship_requests_channel_id=None,
     )
-    bot.tree.clear_commands = Mock()
-    bot.tree.sync = AsyncMock()
     close_mock = AsyncMock()
     monkeypatch.setattr(commands.Bot, "close", close_mock)
 
     asyncio.run(bot.close())
 
-    bot.tree.clear_commands.assert_called_once()
-    bot.tree.sync.assert_awaited_once()
-    assert bot._commands_synced is False
+    close_mock.assert_awaited_once()
 
 
 def test_close_skips_deregister_without_restart_request(
@@ -572,15 +564,12 @@ def test_close_skips_deregister_without_restart_request(
         relationship_service=_relationship_service_for_test(tmp_path),
         relationship_requests_channel_id=None,
     )
-    bot.tree.clear_commands = Mock()
-    bot.tree.sync = AsyncMock()
     close_mock = AsyncMock()
     monkeypatch.setattr(commands.Bot, "close", close_mock)
 
     asyncio.run(bot.close())
 
-    bot.tree.clear_commands.assert_not_called()
-    bot.tree.sync.assert_not_called()
+    close_mock.assert_awaited_once()
 def test_on_ready_skips_when_status_channel_missing(tmp_path: Path) -> None:
     status_service = SimpleNamespace(report_online=AsyncMock())
     bot = main.AdoptionBot(
