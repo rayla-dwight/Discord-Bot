@@ -250,13 +250,35 @@ def test_on_interaction_relreq_reject_button(tmp_path):
 def test_on_interaction_relreq_report_button(tmp_path):
     """Test on_interaction handles report button."""
     cog = make_cog_with_service(tmp_path)
-    interaction = create_interaction(user_id=111, is_component=True, custom_id="relreq:report:REL-001:111")
+    updates_channel = SimpleNamespace(send=AsyncMock())
+    cog.relationship_updates_channel_id = 777
+    interaction_guild = SimpleNamespace(id=999, get_channel=lambda channel_id: updates_channel if channel_id == 777 else None)
+    req = cog.relationship_service.create_request(
+        subject_id=222,
+        relationship_type="owns_pet",
+        object_id=111,
+    )
+    interaction = create_interaction(user_id=111, is_component=True, custom_id=f"relreq:report:{req.request_id}:111")
+    interaction.guild = interaction_guild
     
     asyncio.run(cog.on_interaction(interaction))
     
     assert interaction.response.send_message.called
-    call_args = str(interaction.response.send_message.call_args)
-    assert "flag" in call_args.lower() or "report" in call_args.lower()
+    embed = interaction.response.send_message.call_args.kwargs["embed"]
+    assert embed.title == "Report Submitted"
+    updates_channel.send.assert_awaited_once()
+
+
+def test_on_interaction_relreq_report_button_without_destination(tmp_path):
+    """Test report button falls back cleanly when no moderation destination exists."""
+    cog = make_cog_with_service(tmp_path)
+    interaction = create_interaction(user_id=111, is_component=True, custom_id="relreq:report:REL-001:111")
+
+    asyncio.run(cog.on_interaction(interaction))
+
+    embed = interaction.response.send_message.call_args.kwargs["embed"]
+    assert embed.title == "Report Submitted"
+    assert "no moderator review channel is configured" in embed.description.lower()
 
 
 def test_on_interaction_invalid_custom_id_format(tmp_path):

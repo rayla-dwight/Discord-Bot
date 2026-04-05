@@ -1320,6 +1320,66 @@ class RelationshipCog(commands.Cog):
         embed = discord.Embed(title=title, description=description, color=color)
         await channel.send(embed=embed)
 
+    async def _post_relationship_report(
+        self,
+        *,
+        guild: discord.Guild | None,
+        request_id: str,
+        reporter_id: int,
+        audit_id: str,
+    ) -> bool:
+        if guild is None or self.relationship_updates_channel_id is None:
+            return False
+
+        channel = guild.get_channel(self.relationship_updates_channel_id)
+        if channel is None:
+            logger.warning(
+                "Relationship report destination not found. guild_id=%s channel_id=%s request_id=%s audit_id=%s",
+                guild.id,
+                self.relationship_updates_channel_id,
+                request_id,
+                audit_id,
+            )
+            return False
+
+        rows = self.relationship_service.debug_relationships(request_id=request_id)
+        if rows:
+            row = rows[0]
+            relationship_label = self._relationship_display_name(str(row.relationship_type))
+            description = (
+                f"Request `{request_id}` was reported for moderator review.\n"
+                f"Reporter: <@{reporter_id}>\n"
+                f"Subject: <@{row.subject_id}>\n"
+                f"Target: <@{row.object_id}>\n"
+                f"Type: `{relationship_label}`\n"
+                f"Status: `{row.status}`"
+            )
+        else:
+            description = (
+                f"Request `{request_id}` was reported for moderator review.\n"
+                f"Reporter: <@{reporter_id}>\n"
+                "Request details were not found in the current relationship store."
+            )
+
+        embed = build_admin_embed(
+            title="Relationship Request Reported",
+            description=description,
+            style="warning",
+            action="relationship.request.report",
+            reason_code="REPORT_ESCALATED",
+            audit_id=audit_id,
+            next_step="Review the request context and decide whether moderator follow-up is needed.",
+        )
+        await channel.send(embed=embed)
+        logger.info(
+            "audit.relationship_request.reported guild_id=%s request_id=%s reporter_id=%s audit_id=%s",
+            guild.id,
+            request_id,
+            reporter_id,
+            audit_id,
+        )
+        return True
+
     def _generate_relationship_announcement(
         self,
         *,
@@ -2075,8 +2135,31 @@ class RelationshipCog(commands.Cog):
             return
 
         if action == "report":
+            audit_id = generate_admin_audit_id(prefix="RELRPT")
+            escalated = await self._post_relationship_report(
+                guild=interaction.guild,
+                request_id=request_id,
+                reporter_id=interaction.user.id,
+                audit_id=audit_id,
+            )
             await interaction.response.send_message(
-                "Thanks. This request has been flagged for moderator review.",
+                embed=build_admin_embed(
+                    title="Report Submitted",
+                    description=(
+                        "Thanks. This request has been flagged for moderator review."
+                        if escalated
+                        else "Thanks. Your report was recorded, but no moderator review channel is configured right now."
+                    ),
+                    style="warning" if escalated else "info",
+                    action="relationship.request.report",
+                    reason_code="REPORT_ESCALATED" if escalated else "REPORT_RECORDED_NO_DESTINATION",
+                    audit_id=audit_id,
+                    next_step=(
+                        "Moderators can review the staff channel entry for this request."
+                        if escalated
+                        else "Ask staff to configure the relationship updates channel so reports reach the moderation queue."
+                    ),
+                ),
                 ephemeral=True,
             )
             return
