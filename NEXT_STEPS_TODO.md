@@ -6,17 +6,17 @@ This checklist condenses the current priorities from `DEVELOPMENT_PLAN.md` and `
 
 ## P0 - Restore a stable baseline
 
-- [ ] Fix failing tests in `tests/bot/test_main.py` caused by `AdoptionBot` constructor/signature drift.
-- [ ] Fix assertion drift in affected cog tests, especially restart/admin response expectations.
-- [ ] Fix the failing request-channel test caused by service-test-double mismatch.
-- [ ] Run the full test suite and confirm coverage margin is back to green.
+- [x] Fix failing tests in `tests/bot/test_main.py` caused by `AdoptionBot` constructor/signature drift.
+- [x] Fix assertion drift in affected cog tests, especially restart/admin response expectations.
+- [x] Fix the failing request-channel test caused by service-test-double mismatch.
+- [x] Run the full test suite and confirm coverage margin is back to green.
 
 ## P1 - Lock down command registration and startup reliability
 
-- [ ] Add regression tests proving slash commands sync only to `COMMAND_GUILD_ID`.
-- [ ] Add regression tests proving legacy admin commands are not registered anymore.
+- [x] Add regression tests proving slash commands sync only to `COMMAND_GUILD_ID`.
+- [x] Add regression tests proving legacy admin commands are not registered anymore.
 - [ ] Add startup smoke coverage for first interaction after restart.
-- [ ] Add instrumentation for post-restart first-interaction failures:
+- [x] Add instrumentation for post-restart first-interaction failures:
   - reason code
   - audit/correlation ID
   - command name
@@ -36,10 +36,10 @@ This checklist condenses the current priorities from `DEVELOPMENT_PLAN.md` and `
 ## P3 - Destructive action safety
 
 - [ ] Add a shared preflight preview component for destructive admin actions.
-- [ ] Add mandatory confirmation for `/admin restart`.
-- [ ] Add mandatory confirmation for `/admin relationship user-clear-history`.
+- [x] Add mandatory confirmation for `/admin restart`.
+- [x] Add mandatory confirmation for `/admin relationship user-clear-history`.
 - [ ] Define which destructive admin actions also post staff-visible audit logs.
-- [ ] Add cooldowns/throttling for:
+- [x] Add cooldowns/throttling for:
   - `/admin restart`
   - `/admin config set`
 
@@ -53,21 +53,21 @@ This checklist condenses the current priorities from `DEVELOPMENT_PLAN.md` and `
 - [ ] Expand guided flows for `/admin relationship ...` actions that still depend on raw slash parameters.
 - [ ] Decide whether to finish or remove the older `_build_admin_quick_action_view` path.
 - [ ] Add preflight validation screens showing parsed inputs and expected side effects.
-- [ ] Add moderator-facing in-app help for the `/admin ...` tree.
+- [x] Add moderator-facing in-app help for the `/admin ...` tree.
 
 ## P5 - Config UX cleanup
 
-- [ ] Refactor `/admin config ...` from env-var wording to moderator-facing categories.
-- [ ] Add current value, pending value, and impact summary before save.
-- [ ] Add validate-only mode.
+- [x] Refactor `/admin config ...` from env-var wording to moderator-facing categories.
+- [x] Add current value, pending value, and impact summary before save.
+- [x] Add validate-only mode.
 - [ ] Add rollback helpers for single setting and category resets.
-- [ ] Keep sensitive values redacted.
+- [x] Keep sensitive values redacted.
 
 ## P6 - Relationship reliability and moderation workflows
 
-- [ ] Add periodic cleanup scheduling for expired temporary relationships.
-- [ ] Add idempotent request/dashboard rehydration checks on startup.
-- [ ] Implement the moderation/report escalation workflow for request-channel `report` actions.
+- [x] Add periodic cleanup scheduling for expired temporary relationships.
+- [x] Add idempotent request/dashboard rehydration checks on startup.
+- [x] Implement the moderation/report escalation workflow for request-channel `report` actions.
 - [ ] Define the operational audit trail destination and retention for moderator actions.
 - [ ] Add chaos-style restart and Discord API failure simulations.
 
@@ -85,10 +85,9 @@ This checklist condenses the current priorities from `DEVELOPMENT_PLAN.md` and `
 
 ## Suggested working order
 
-1. Stabilize tests.
-2. Prove guild-only registration and startup reliability.
-3. Finish admin response consistency.
-4. Add destructive-action confirmation and throttling.
-5. Expand guided `/admin relationship ...` workflows.
-6. Rework config UX.
-7. Finish cleanup and docs.
+1. Finish remaining admin response consistency work.
+2. Add startup smoke coverage and failure-path simulations.
+3. Define audit trail destination/retention for moderator actions.
+4. Expand guided `/admin relationship ...` workflows.
+5. Add rollback helpers for config UX.
+6. Finish cleanup and docs.

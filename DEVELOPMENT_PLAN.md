@@ -4,12 +4,12 @@
 
 ## Current snapshot (as of 2026-04-05)
 
-- **Core commands live:** `/ping`, `/restart`, `/admin_setup`, `/relationship`, `/admin_relationship`.
+- **Core commands live:** `/ping`, `/restart`, `/relationship`, `/admin ...`.
 - **Architecture state:** Cog/service/util separation is established and covered by tests.
 - **Operational state:** Supervisor-compatible restart flow and runtime override controls are in place.
 - **Command registration policy:** Slash commands are intended to be registered directly to the configured guild via `COMMAND_GUILD_ID`, not synced globally.
 - **Domain state:** Relationship workflows include request lifecycle, admin controls, and channel-based interaction support, with admin relationship-type editing intentionally moving to developer-only ownership.
-- **Quality state:** Full test suite is currently **not green** (constructor/signature drift in `tests/bot/test_main.py` and assertion drift in select cog tests).
+- **Quality state:** Full test suite is green, with recent regression coverage added for guild-scoped sync, admin confirmations/cooldowns, report escalation, dashboard rehydration, and periodic cleanup scheduling.
 
 ---
 
@@ -66,9 +66,9 @@ Admin slash command overhaul planning is tracked separately in [ADMIN_SLASH_COMM
 2. **[DONE]** User lifecycle actions (create/accept/reject/cancel/end/view).
 3. **[DONE]** Admin relationship tooling.
 4. **[DONE]** Request channel projection and interaction handling.
-5. **[TODO]** Expanded moderation/report escalation workflow integration.
-6. **[IN_PROGRESS]** Reliability hardening for startup/restart edge cases (first interaction after restart, status cache misses, stale temporary rows).
-7. **[IN_PROGRESS]** Testing stabilization: relationship/importer tests exist, but a request-channel test currently fails due to service-test-double mismatch and should be updated with current service shape.
+5. **[DONE]** Expanded moderation/report escalation workflow integration.
+6. **[IN_PROGRESS]** Reliability hardening for startup/restart edge cases (startup smoke coverage and broader failure simulations remain).
+7. **[DONE]** Testing stabilization for constructor drift, restart/admin assertions, and request-channel test-double alignment.
 
 ### D) Reliability and operations
 
@@ -78,18 +78,18 @@ Admin slash command overhaul planning is tracked separately in [ADMIN_SLASH_COMM
 4. **[DONE]** Security notes and threat model.
 5. **[DONE]** Guild-scoped slash command registration contract (`COMMAND_GUILD_ID`) with no intentional global sync path.
 6. **[TODO]** Additional chaos-style restart and Discord API failure simulations.
-7. **[IN_PROGRESS]** Test harness drift cleanup: align `AdoptionBot` tests with current constructor contract (`settings` requirement) and restart-cog response assertions.
+7. **[DONE]** Test harness drift cleanup: `AdoptionBot` constructor expectations, restart/admin assertions, and guild-scope regression coverage are aligned.
 
 ---
 
 ## 3) Next priorities (ordered)
 
-1. **[IN_PROGRESS]** Restore green test suite and coverage margin: resolve remaining failures and drift in the targeted bot/cog test modules.
-2. **[TODO]** Add regression coverage proving every slash-command cog continues to register only to `COMMAND_GUILD_ID` and never sync globally.
-3. **[TODO]** Expanded moderation/report escalation workflow: connect request-channel `report` interactions to a staff-review path (channel/webhook/log pipeline) with traceable audit metadata.
+1. **[DONE]** Restore green test suite and coverage margin.
+2. **[DONE]** Add regression coverage proving slash-command setup remains guild-scoped to `COMMAND_GUILD_ID`.
+3. **[DONE]** Expanded moderation/report escalation workflow for request-channel `report` interactions with audit metadata.
 4. **[TODO]** Family tree visualization system: implement `/family_tree` in `bot/cogs/relationship_cog.py` with traversal logic in `bot/services/relationship_service.py`.
 5. **[TODO]** Chaos-style resilience simulations: add restart/Discord API fault-injection coverage to validate graceful degradation behavior.
-6. **[TODO]** Admin-surface hardening: keep relationship-type and announcement-template mutation workflows developer-only.
+6. **[DONE]** Admin-surface hardening: relationship-type and announcement-template mutation flows remain developer-only.
 
 ---
 
@@ -99,9 +99,9 @@ Admin slash command overhaul planning is tracked separately in [ADMIN_SLASH_COMM
 2. **[DONE]** Add regression test for trial duplicate false-positive when prior rows are expired.
 3. **[DONE]** Improve `on_ready` status reporting by falling back to `fetch_channel(...)` when the status channel is not yet cached.
 4. **[TODO]** Add startup smoke test that performs a relationship command immediately after restart in staging.
-5. **[TODO]** Add instrumentation for first-interaction failures post-restart (reason code + correlation id + command name).
-6. **[TODO]** Add periodic cleanup scheduling for expired temporary relationships (not only manual cleanup paths).
-7. **[TODO]** Add idempotent dashboard/request-view rehydration checks during startup to reduce first-use cold path surprises.
+5. **[DONE]** Add instrumentation for first-interaction failures post-restart (reason code + correlation id + command name).
+6. **[DONE]** Add periodic cleanup scheduling for expired temporary relationships (not only manual cleanup paths).
+7. **[DONE]** Add idempotent dashboard/request-view rehydration checks during startup to reduce first-use cold path surprises.
 
 ## Relationship flawless testing checklist
 

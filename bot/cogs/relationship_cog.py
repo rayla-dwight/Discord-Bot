@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from datetime import datetime
@@ -22,6 +23,7 @@ from bot.utils.permissions import (
 logger = logging.getLogger(__name__)
 DASHBOARD_MARKER_TEXT = "relationship-dashboard-static-v1"
 RELATIONSHIP_VIEW_PAGE_SIZE = 8
+CLEANUP_EXPIRED_RELATIONSHIPS_INTERVAL_SECONDS = 3600
 
 # UI Constants
 EMBED_COLORS = {
@@ -1044,6 +1046,7 @@ class RelationshipCog(commands.Cog):
         self.relationship_updates_channel_id = getattr(bot, "relationship_updates_channel_id", None)
         self.relationship_dashboard_channel_id = getattr(bot, "relationship_dashboard_channel_id", None)
         self.relationship_dashboard_message_id = getattr(bot, "relationship_dashboard_message_id", None)
+        self._expired_relationship_cleanup_task: asyncio.Task[None] | None = None
 
     def _get_required_roles(self, setting_name: str) -> set[int] | None:
         """Return role-gate configuration for a relationship action.
@@ -1061,6 +1064,118 @@ class RelationshipCog(commands.Cog):
 
     async def cog_load(self) -> None:
         self.bot.add_view(RelationshipDashboardView())
+        if self._expired_relationship_cleanup_task is None:
+            self._expired_relationship_cleanup_task = asyncio.create_task(
+                self._run_periodic_expired_relationship_cleanup()
+            )
+
+    async def cog_unload(self) -> None:
+        if self._expired_relationship_cleanup_task is not None:
+            self._expired_relationship_cleanup_task.cancel()
+            self._expired_relationship_cleanup_task = None
+
+    async def _run_periodic_expired_relationship_cleanup(self) -> None:
+        while True:
+            try:
+                removed = self.relationship_service.cleanup_expired_relationships()
+                if removed > 0:
+                    logger.info("Cleaned up expired temporary relationship rows. removed=%s", removed)
+                await asyncio.sleep(CLEANUP_EXPIRED_RELATIONSHIPS_INTERVAL_SECONDS)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.warning("Expired relationship cleanup cycle failed.", exc_info=True)
+                await asyncio.sleep(CLEANUP_EXPIRED_RELATIONSHIPS_INTERVAL_SECONDS)
+
+    @staticmethod
+    def _is_dashboard_channel(channel: object | None) -> bool:
+        return (
+            channel is not None
+            and hasattr(channel, "send")
+            and hasattr(channel, "fetch_message")
+            and hasattr(channel, "history")
+        )
+
+    async def _resolve_dashboard_channel(self) -> object | None:
+        if self.relationship_dashboard_channel_id is None:
+            return None
+
+        channel = self.bot.get_channel(self.relationship_dashboard_channel_id)
+        if self._is_dashboard_channel(channel):
+            return channel
+
+        fetch_channel = getattr(self.bot, "fetch_channel", None)
+        if callable(fetch_channel):
+            try:
+                channel = await fetch_channel(self.relationship_dashboard_channel_id)
+            except (discord.HTTPException, discord.Forbidden, discord.NotFound):
+                logger.warning(
+                    "Failed to fetch relationship dashboard channel. channel_id=%s",
+                    self.relationship_dashboard_channel_id,
+                    exc_info=True,
+                )
+                return None
+            if self._is_dashboard_channel(channel):
+                return channel
+
+        logger.warning(
+            "Relationship dashboard channel not found or unsupported. channel_id=%s",
+            self.relationship_dashboard_channel_id,
+        )
+        return None
+
+    async def _find_existing_dashboard_message(self, channel: object) -> discord.Message | None:
+        dashboard_message: discord.Message | None = None
+        if self.relationship_dashboard_message_id is not None:
+            try:
+                dashboard_message = await channel.fetch_message(self.relationship_dashboard_message_id)
+            except discord.NotFound:
+                logger.info(
+                    "Saved relationship dashboard message not found. channel_id=%s message_id=%s",
+                    getattr(channel, "id", None),
+                    self.relationship_dashboard_message_id,
+                )
+
+        if dashboard_message is not None:
+            return dashboard_message
+
+        async for message in channel.history(limit=50):
+            if getattr(getattr(message, "author", None), "id", None) != getattr(self.bot.user, "id", None):
+                continue
+            if not message.embeds:
+                continue
+            footer = message.embeds[0].footer
+            if footer and footer.text == DASHBOARD_MARKER_TEXT:
+                return message
+        return None
+
+    async def _rehydrate_dashboard_message(self) -> discord.Message | None:
+        if self.relationship_dashboard_channel_id is None or self.bot.user is None:
+            return None
+
+        channel = await self._resolve_dashboard_channel()
+        if channel is None:
+            return None
+
+        dashboard_message = await self._find_existing_dashboard_message(channel)
+        if dashboard_message is None:
+            dashboard_message = await channel.send(embed=self._build_dashboard_embed(), view=RelationshipDashboardView())
+            logger.info(
+                "Posted relationship dashboard. channel_id=%s message_id=%s",
+                getattr(channel, "id", None),
+                dashboard_message.id,
+            )
+        else:
+            await dashboard_message.edit(embed=self._build_dashboard_embed(), view=RelationshipDashboardView())
+            logger.info(
+                "Updated relationship dashboard. channel_id=%s message_id=%s",
+                getattr(channel, "id", None),
+                dashboard_message.id,
+            )
+
+        if self.relationship_dashboard_message_id != dashboard_message.id:
+            self._persist_dashboard_message_id(dashboard_message.id)
+        return dashboard_message
 
     @staticmethod
     def _format_timestamp(raw_timestamp: str | None) -> str:
@@ -1666,7 +1781,9 @@ class RelationshipCog(commands.Cog):
             )
             return
 
-        await channel.send(embed=embed, view=view)
+        dashboard_message = await channel.send(embed=embed, view=view)
+        if hasattr(dashboard_message, "id"):
+            self._persist_dashboard_message_id(dashboard_message.id)
         await interaction.response.send_message(
             f"Relationship dashboard posted in {getattr(channel, 'mention', '#unknown-channel')}.",
             ephemeral=True,
@@ -2034,50 +2151,7 @@ class RelationshipCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:
-        if self.relationship_dashboard_channel_id is None:
-            return
-        if self.bot.user is None:
-            return
-
-        channel = self.bot.get_channel(self.relationship_dashboard_channel_id)
-        if not isinstance(channel, discord.TextChannel):
-            logger.warning(
-                "Relationship dashboard channel not found or unsupported. channel_id=%s",
-                self.relationship_dashboard_channel_id,
-            )
-            return
-
-        dashboard_message: discord.Message | None = None
-        if self.relationship_dashboard_message_id is not None:
-            try:
-                dashboard_message = await channel.fetch_message(self.relationship_dashboard_message_id)
-            except discord.NotFound:
-                logger.info(
-                    "Saved relationship dashboard message not found. channel_id=%s message_id=%s",
-                    channel.id,
-                    self.relationship_dashboard_message_id,
-                )
-
-        if dashboard_message is None:
-            async for message in channel.history(limit=50):
-                if message.author.id != self.bot.user.id:
-                    continue
-                if not message.embeds:
-                    continue
-                footer = message.embeds[0].footer
-                if footer and footer.text == DASHBOARD_MARKER_TEXT:
-                    dashboard_message = message
-                    break
-
-        if dashboard_message is None:
-            dashboard_message = await channel.send(embed=self._build_dashboard_embed(), view=RelationshipDashboardView())
-            logger.info("Posted relationship dashboard. channel_id=%s message_id=%s", channel.id, dashboard_message.id)
-        else:
-            await dashboard_message.edit(embed=self._build_dashboard_embed(), view=RelationshipDashboardView())
-            logger.info("Updated relationship dashboard. channel_id=%s message_id=%s", channel.id, dashboard_message.id)
-
-        if self.relationship_dashboard_message_id != dashboard_message.id:
-            self._persist_dashboard_message_id(dashboard_message.id)
+        await self._rehydrate_dashboard_message()
 
     @commands.Cog.listener()
     async def on_interaction(self, interaction: discord.Interaction) -> None:

@@ -3,10 +3,11 @@ from __future__ import annotations
 import asyncio
 import inspect
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import discord
 
+import bot.cogs.relationship_cog as relationship_cog_module
 from bot.cogs.relationship_cog import RelationshipCog
 from bot.services.restart_service import RestartDecision
 
@@ -150,9 +151,57 @@ def test_relationship_dashboard_posts_public_view() -> None:
     assert kwargs["embed"].title == "❤️ Relationship Dashboard"
 
 
-def test_relationship_dashboard_posts_in_configured_channel() -> None:
+def test_cog_load_starts_expired_relationship_cleanup_task(monkeypatch) -> None:
+    created = {"task": None}
+    cog = RelationshipCog(bot=SimpleNamespace(add_view=Mock()), relationship_service=SimpleNamespace(), restart_service=SimpleNamespace())
+
+    def fake_create_task(coro):
+        created["task"] = "cleanup-task"
+        coro.close()
+        return "cleanup-task"
+
+    monkeypatch.setattr(relationship_cog_module.asyncio, "create_task", fake_create_task)
+
+    asyncio.run(cog.cog_load())
+
+    assert created["task"] == "cleanup-task"
+    assert cog._expired_relationship_cleanup_task == "cleanup-task"
+
+
+def test_cog_unload_cancels_cleanup_task() -> None:
+    cleanup_task = SimpleNamespace(cancel=Mock())
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=SimpleNamespace(), restart_service=SimpleNamespace())
+    cog._expired_relationship_cleanup_task = cleanup_task
+
+    asyncio.run(cog.cog_unload())
+
+    cleanup_task.cancel.assert_called_once()
+    assert cog._expired_relationship_cleanup_task is None
+
+
+def test_periodic_expired_relationship_cleanup_runs_service(monkeypatch) -> None:
+    service = SimpleNamespace(cleanup_expired_relationships=Mock(return_value=2))
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
+
+    async def stop_after_first_sleep(_seconds: float) -> None:
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(relationship_cog_module.asyncio, "sleep", stop_after_first_sleep)
+
+    try:
+        asyncio.run(cog._run_periodic_expired_relationship_cleanup())
+    except asyncio.CancelledError:
+        pass
+
+    service.cleanup_expired_relationships.assert_called_once()
+
+
+def test_relationship_dashboard_posts_in_configured_channel(monkeypatch) -> None:
+    monkeypatch.setattr("bot.cogs.relationship_cog.load_runtime_overrides", lambda: {})
+    monkeypatch.setattr("bot.cogs.relationship_cog.save_runtime_overrides", lambda _overrides: None)
     send = AsyncMock()
     dashboard_channel = SimpleNamespace(send=send, mention="#relationships")
+    send.return_value = SimpleNamespace(id=321)
     guild = SimpleNamespace(get_channel=lambda _id: dashboard_channel)
     bot = SimpleNamespace(relationship_dashboard_channel_id=999)
     cog = RelationshipCog(bot=bot, relationship_service=SimpleNamespace(), restart_service=SimpleNamespace())
@@ -161,6 +210,71 @@ def test_relationship_dashboard_posts_in_configured_channel() -> None:
     asyncio.run(cog.relationship_dashboard.callback(cog, interaction))
     assert send.await_count == 1
     assert "posted in #relationships" in interaction.response.send_message.await_args.args[0]
+    assert cog.relationship_dashboard_message_id == 321
+
+
+def test_on_ready_fetches_dashboard_channel_when_cache_misses(monkeypatch) -> None:
+    monkeypatch.setattr("bot.cogs.relationship_cog.load_runtime_overrides", lambda: {})
+    monkeypatch.setattr("bot.cogs.relationship_cog.save_runtime_overrides", lambda _overrides: None)
+    sent_message = SimpleNamespace(id=555)
+    async def empty_history(*, limit):
+        if False:
+            yield None
+
+    dashboard_channel = SimpleNamespace(
+        id=999,
+        send=AsyncMock(return_value=sent_message),
+        fetch_message=AsyncMock(side_effect=discord.NotFound(response=SimpleNamespace(status=404, reason="Not Found"), message="missing")),
+        history=empty_history,
+    )
+    bot = SimpleNamespace(
+        relationship_dashboard_channel_id=999,
+        relationship_dashboard_message_id=None,
+        get_channel=lambda _id: None,
+        fetch_channel=AsyncMock(return_value=dashboard_channel),
+        user=SimpleNamespace(id=77),
+    )
+    cog = RelationshipCog(bot=bot, relationship_service=SimpleNamespace(), restart_service=SimpleNamespace())
+
+    asyncio.run(cog.on_ready())
+
+    bot.fetch_channel.assert_awaited_once_with(999)
+    dashboard_channel.send.assert_awaited_once()
+    assert cog.relationship_dashboard_message_id == 555
+
+
+def test_on_ready_rehydrates_existing_dashboard_by_marker(monkeypatch) -> None:
+    monkeypatch.setattr("bot.cogs.relationship_cog.load_runtime_overrides", lambda: {})
+    monkeypatch.setattr("bot.cogs.relationship_cog.save_runtime_overrides", lambda _overrides: None)
+    existing_message = SimpleNamespace(
+        id=654,
+        author=SimpleNamespace(id=77),
+        embeds=[SimpleNamespace(footer=SimpleNamespace(text="relationship-dashboard-static-v1"))],
+        edit=AsyncMock(),
+    )
+
+    async def history_messages(*, limit):
+        yield existing_message
+
+    dashboard_channel = SimpleNamespace(
+        id=999,
+        send=AsyncMock(),
+        fetch_message=AsyncMock(side_effect=discord.NotFound(response=SimpleNamespace(status=404, reason="Not Found"), message="missing")),
+        history=history_messages,
+    )
+    bot = SimpleNamespace(
+        relationship_dashboard_channel_id=999,
+        relationship_dashboard_message_id=111,
+        get_channel=lambda _id: dashboard_channel,
+        user=SimpleNamespace(id=77),
+    )
+    cog = RelationshipCog(bot=bot, relationship_service=SimpleNamespace(), restart_service=SimpleNamespace())
+
+    asyncio.run(cog.on_ready())
+
+    existing_message.edit.assert_awaited_once()
+    dashboard_channel.send.assert_not_called()
+    assert cog.relationship_dashboard_message_id == 654
 
 
 def test_dashboard_view_button_returns_ephemeral_summary() -> None:
