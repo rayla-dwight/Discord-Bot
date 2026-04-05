@@ -112,7 +112,7 @@ def test_relationship_view_includes_readable_details() -> None:
     assert kwargs["view"] is not None
 
 
-def test_admin_relationship_type_list_uses_readable_multiline_format() -> None:
+def test_admin_relationship_type_list_uses_admin_embed_response() -> None:
     service = SimpleNamespace(
         list_relationship_types=lambda: [
             (
@@ -135,10 +135,17 @@ def test_admin_relationship_type_list_uses_readable_multiline_format() -> None:
     interaction = DummyInteraction(guild=object(), user=user)
 
     asyncio.run(cog.admin_relationship_type.callback(cog, interaction, action="list"))
-    content = interaction.response.send_message.await_args.args[0]
-    assert "Relationship types" in content
-    assert "reverse: `owned_by`" in content
-    assert "attributes: active=True, temporary=False" in content
+    kwargs = interaction.response.send_message.await_args.kwargs
+    embed = kwargs["embed"]
+    assert embed.title == "Relationship Types"
+    assert embed.description == "Configured relationship types available to the bot."
+    assert kwargs["ephemeral"] is True
+    assert len(embed.fields) == 1
+    field = embed.fields[0]
+    assert field.name == "Pet/Owner (`owns_pet`)"
+    assert "Reverse: `owned_by`" in field.value
+    assert "Attributes: active=True, temporary=False" in field.value
+    assert "Reason Code: RELATIONSHIP_TYPES_LISTED" in embed.footer.text
 
 
 def test_relationship_dashboard_posts_public_view() -> None:
@@ -275,6 +282,82 @@ def test_on_ready_rehydrates_existing_dashboard_by_marker(monkeypatch) -> None:
     existing_message.edit.assert_awaited_once()
     dashboard_channel.send.assert_not_called()
     assert cog.relationship_dashboard_message_id == 654
+
+
+def test_on_ready_recovers_when_saved_dashboard_fetch_errors(monkeypatch) -> None:
+    monkeypatch.setattr("bot.cogs.relationship_cog.load_runtime_overrides", lambda: {})
+    monkeypatch.setattr("bot.cogs.relationship_cog.save_runtime_overrides", lambda _overrides: None)
+    sent_message = SimpleNamespace(id=777)
+
+    async def empty_history(*, limit):
+        if False:
+            yield None
+
+    dashboard_channel = SimpleNamespace(
+        id=999,
+        send=AsyncMock(return_value=sent_message),
+        fetch_message=AsyncMock(
+            side_effect=discord.HTTPException(
+                response=SimpleNamespace(status=500, reason="Server Error"),
+                message="boom",
+            )
+        ),
+        history=empty_history,
+    )
+    bot = SimpleNamespace(
+        relationship_dashboard_channel_id=999,
+        relationship_dashboard_message_id=111,
+        get_channel=lambda _id: dashboard_channel,
+        user=SimpleNamespace(id=77),
+    )
+    cog = RelationshipCog(bot=bot, relationship_service=SimpleNamespace(), restart_service=SimpleNamespace())
+
+    asyncio.run(cog.on_ready())
+
+    dashboard_channel.fetch_message.assert_awaited_once_with(111)
+    dashboard_channel.send.assert_awaited_once()
+    assert cog.relationship_dashboard_message_id == 777
+
+
+def test_on_ready_tolerates_dashboard_post_failure_and_next_command_still_works(monkeypatch) -> None:
+    monkeypatch.setattr("bot.cogs.relationship_cog.load_runtime_overrides", lambda: {})
+    monkeypatch.setattr("bot.cogs.relationship_cog.save_runtime_overrides", lambda _overrides: None)
+
+    async def empty_history(*, limit):
+        if False:
+            yield None
+
+    dashboard_channel = SimpleNamespace(
+        id=999,
+        send=AsyncMock(
+            side_effect=discord.HTTPException(
+                response=SimpleNamespace(status=503, reason="Unavailable"),
+                message="send failed",
+            )
+        ),
+        fetch_message=AsyncMock(side_effect=discord.NotFound(response=SimpleNamespace(status=404, reason="Not Found"), message="missing")),
+        history=empty_history,
+    )
+    service = SimpleNamespace(
+        list_relationships=lambda **_kwargs: [],
+        update_user_display_name=lambda **_kwargs: None,
+    )
+    bot = SimpleNamespace(
+        relationship_dashboard_channel_id=999,
+        relationship_dashboard_message_id=None,
+        get_channel=lambda _id: dashboard_channel,
+        user=SimpleNamespace(id=77),
+    )
+    cog = RelationshipCog(bot=bot, relationship_service=service, restart_service=SimpleNamespace())
+
+    asyncio.run(cog.on_ready())
+
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="RestartUser"))
+    asyncio.run(cog.relationship.callback(cog, interaction, action="view"))
+
+    dashboard_channel.send.assert_awaited_once()
+    assert cog.relationship_dashboard_message_id is None
+    assert "No relationships found" in interaction.response.send_message.await_args.args[0]
 
 
 def test_dashboard_view_button_returns_ephemeral_summary() -> None:
@@ -548,6 +631,25 @@ def test_admin_relationship_rejects_configuration_actions() -> None:
     assert "Reason Code: INVALID_ACTION" in embed.footer.text
 
 
+def test_admin_relationship_returns_embedded_unsupported_action_for_legacy_fallback() -> None:
+    service = SimpleNamespace(update_user_display_name=lambda **_kwargs: None)
+    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
+    interaction = DummyInteraction(guild=object(), user=user)
+
+    valid_actions = relationship_cog_module.ADMIN_ACTION_CHOICES
+    relationship_cog_module.ADMIN_ACTION_CHOICES = valid_actions + (("mystery", "Mystery", "Legacy fallthrough"),)
+    try:
+        asyncio.run(cog.admin_relationship.callback(cog, interaction, action="mystery"))
+    finally:
+        relationship_cog_module.ADMIN_ACTION_CHOICES = valid_actions
+
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert embed.title == "Unsupported Action"
+    assert "Reason Code: UNSUPPORTED_ACTION" in embed.footer.text
+
+
 def test_admin_relationship_edit_rejects_invalid_metadata_json() -> None:
     service = SimpleNamespace(update_user_display_name=lambda **_kwargs: None)
     restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
@@ -676,3 +778,33 @@ def test_admin_relationship_type_management_disabled_message() -> None:
     assert embed.title == "Relationship Type Editing Disabled"
     assert "developer-managed only" in embed.description
     assert "Reason Code: RELATIONSHIP_TYPE_EDIT_DISABLED" in embed.footer.text
+
+
+def test_admin_updates_channel_set_uses_admin_embed_response(monkeypatch) -> None:
+    monkeypatch.setattr(relationship_cog_module, "load_runtime_overrides", lambda: {})
+    monkeypatch.setattr(relationship_cog_module, "save_runtime_overrides", lambda _overrides: None)
+    bot = SimpleNamespace()
+    cog = RelationshipCog(bot=bot, relationship_service=SimpleNamespace(), restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+    channel = SimpleNamespace(id=123, mention="#updates")
+
+    asyncio.run(cog._admin_updates_channel_set(interaction, announcement_channel=channel))
+
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert embed.title == "Updates Channel Saved"
+    assert "Reason Code: UPDATES_CHANNEL_SAVED" in embed.footer.text
+
+
+def test_admin_dashboard_channel_set_uses_admin_embed_response(monkeypatch) -> None:
+    monkeypatch.setattr(relationship_cog_module, "load_runtime_overrides", lambda: {})
+    monkeypatch.setattr(relationship_cog_module, "save_runtime_overrides", lambda _overrides: None)
+    bot = SimpleNamespace()
+    cog = RelationshipCog(bot=bot, relationship_service=SimpleNamespace(), restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+    channel = SimpleNamespace(id=456, mention="#dashboard")
+
+    asyncio.run(cog._admin_dashboard_channel_set(interaction, announcement_channel=channel))
+
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert embed.title == "Dashboard Channel Saved"
+    assert "Reason Code: DASHBOARD_CHANNEL_SAVED" in embed.footer.text

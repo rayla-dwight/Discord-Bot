@@ -1135,18 +1135,32 @@ class RelationshipCog(commands.Cog):
                     getattr(channel, "id", None),
                     self.relationship_dashboard_message_id,
                 )
+            except (discord.HTTPException, discord.Forbidden):
+                logger.warning(
+                    "Failed to fetch saved relationship dashboard message. channel_id=%s message_id=%s",
+                    getattr(channel, "id", None),
+                    self.relationship_dashboard_message_id,
+                    exc_info=True,
+                )
 
         if dashboard_message is not None:
             return dashboard_message
 
-        async for message in channel.history(limit=50):
-            if getattr(getattr(message, "author", None), "id", None) != getattr(self.bot.user, "id", None):
-                continue
-            if not message.embeds:
-                continue
-            footer = message.embeds[0].footer
-            if footer and footer.text == DASHBOARD_MARKER_TEXT:
-                return message
+        try:
+            async for message in channel.history(limit=50):
+                if getattr(getattr(message, "author", None), "id", None) != getattr(self.bot.user, "id", None):
+                    continue
+                if not message.embeds:
+                    continue
+                footer = message.embeds[0].footer
+                if footer and footer.text == DASHBOARD_MARKER_TEXT:
+                    return message
+        except (discord.HTTPException, discord.Forbidden):
+            logger.warning(
+                "Failed to scan relationship dashboard history. channel_id=%s",
+                getattr(channel, "id", None),
+                exc_info=True,
+            )
         return None
 
     async def _rehydrate_dashboard_message(self) -> discord.Message | None:
@@ -1158,20 +1172,29 @@ class RelationshipCog(commands.Cog):
             return None
 
         dashboard_message = await self._find_existing_dashboard_message(channel)
-        if dashboard_message is None:
-            dashboard_message = await channel.send(embed=self._build_dashboard_embed(), view=RelationshipDashboardView())
-            logger.info(
-                "Posted relationship dashboard. channel_id=%s message_id=%s",
+        try:
+            if dashboard_message is None:
+                dashboard_message = await channel.send(embed=self._build_dashboard_embed(), view=RelationshipDashboardView())
+                logger.info(
+                    "Posted relationship dashboard. channel_id=%s message_id=%s",
+                    getattr(channel, "id", None),
+                    dashboard_message.id,
+                )
+            else:
+                await dashboard_message.edit(embed=self._build_dashboard_embed(), view=RelationshipDashboardView())
+                logger.info(
+                    "Updated relationship dashboard. channel_id=%s message_id=%s",
+                    getattr(channel, "id", None),
+                    dashboard_message.id,
+                )
+        except (discord.HTTPException, discord.Forbidden):
+            logger.warning(
+                "Failed to post or update relationship dashboard. channel_id=%s message_id=%s",
                 getattr(channel, "id", None),
-                dashboard_message.id,
+                getattr(dashboard_message, "id", None),
+                exc_info=True,
             )
-        else:
-            await dashboard_message.edit(embed=self._build_dashboard_embed(), view=RelationshipDashboardView())
-            logger.info(
-                "Updated relationship dashboard. channel_id=%s message_id=%s",
-                getattr(channel, "id", None),
-                dashboard_message.id,
-            )
+            return None
 
         if self.relationship_dashboard_message_id != dashboard_message.id:
             self._persist_dashboard_message_id(dashboard_message.id)
@@ -2151,7 +2174,10 @@ class RelationshipCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:
-        await self._rehydrate_dashboard_message()
+        try:
+            await self._rehydrate_dashboard_message()
+        except Exception:
+            logger.warning("Relationship dashboard rehydration failed during startup.", exc_info=True)
 
     @commands.Cog.listener()
     async def on_interaction(self, interaction: discord.Interaction) -> None:
@@ -2616,6 +2642,29 @@ class RelationshipCog(commands.Cog):
             )
             return
 
+        embed = build_admin_embed(
+            title="Relationship Types",
+            description="Configured relationship types available to the bot.",
+            action="admin.relationship-type.list",
+            reason_code="RELATIONSHIP_TYPES_LISTED",
+            style="info",
+            audit_id=generate_admin_audit_id(prefix="RELTYPE"),
+        )
+        for relationship_type, rel in definitions:
+            display_name = rel.display_name or relationship_type
+            embed.add_field(
+                name=f"{display_name} (`{relationship_type}`)",
+                value=(
+                    f"Reverse: `{rel.reverse_type}`\n"
+                    f"Creatable: `{rel.creatable}` | Exclusive: `{rel.exclusive}` | "
+                    f"Allow self: `{rel.allow_self}`\n"
+                    f"Attributes: {self._format_metadata(rel.attributes or {})}"
+                ),
+                inline=False,
+            )
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+        return
+
         lines = ["### Relationship types"]
         for relationship_type, rel in definitions:
             lines.append(
@@ -2630,23 +2679,41 @@ class RelationshipCog(commands.Cog):
         self, interaction: discord.Interaction, announcement_channel: discord.TextChannel | None
     ) -> None:
         if announcement_channel is None:
-            await interaction.response.send_message("Provide `announcement_channel`.", ephemeral=True)
+            await self._send_admin_embed_response(
+                interaction,
+                title="Missing Required Input",
+                description="Provide `announcement_channel`.",
+                action="admin.relationship.config.updates-channel",
+                reason_code="MISSING_ANNOUNCEMENT_CHANNEL",
+                style="error",
+            )
             return
         overrides = load_runtime_overrides()
         overrides["RELATIONSHIP_UPDATES_CHANNEL_ID"] = str(announcement_channel.id)
         save_runtime_overrides(overrides)
         self.relationship_updates_channel_id = announcement_channel.id
         setattr(self.bot, "relationship_updates_channel_id", announcement_channel.id)
-        await interaction.response.send_message(
-            f"Relationship updates will now post in {announcement_channel.mention}.",
-            ephemeral=True,
+        await self._send_admin_embed_response(
+            interaction,
+            title="Updates Channel Saved",
+            description=f"Relationship updates will now post in {announcement_channel.mention}.",
+            action="admin.relationship.config.updates-channel",
+            reason_code="UPDATES_CHANNEL_SAVED",
+            style="success",
         )
 
     async def _admin_dashboard_channel_set(
         self, interaction: discord.Interaction, announcement_channel: discord.TextChannel | None
     ) -> None:
         if announcement_channel is None:
-            await interaction.response.send_message("Provide `announcement_channel`.", ephemeral=True)
+            await self._send_admin_embed_response(
+                interaction,
+                title="Missing Required Input",
+                description="Provide `announcement_channel`.",
+                action="admin.relationship.config.dashboard-channel",
+                reason_code="MISSING_ANNOUNCEMENT_CHANNEL",
+                style="error",
+            )
             return
         overrides = load_runtime_overrides()
         overrides["RELATIONSHIP_DASHBOARD_CHANNEL_ID"] = str(announcement_channel.id)
@@ -2656,10 +2723,16 @@ class RelationshipCog(commands.Cog):
         self.relationship_dashboard_message_id = None
         setattr(self.bot, "relationship_dashboard_channel_id", announcement_channel.id)
         setattr(self.bot, "relationship_dashboard_message_id", None)
-        await interaction.response.send_message(
-            f"Relationship dashboard channel set to {announcement_channel.mention}. "
-            "The static dashboard will be posted or updated on next bot start.",
-            ephemeral=True,
+        await self._send_admin_embed_response(
+            interaction,
+            title="Dashboard Channel Saved",
+            description=(
+                f"Relationship dashboard channel set to {announcement_channel.mention}. "
+                "The static dashboard will be posted or updated on next bot start."
+            ),
+            action="admin.relationship.config.dashboard-channel",
+            reason_code="DASHBOARD_CHANNEL_SAVED",
+            style="success",
         )
 
 
@@ -2792,7 +2865,17 @@ class RelationshipCog(commands.Cog):
             )
             return
 
-        await interaction.response.send_message("Unsupported admin action selected.", ephemeral=True)
+        await interaction.response.send_message(
+            embed=build_admin_embed(
+                title="Unsupported Action",
+                description="Unsupported admin action selected.",
+                style="error",
+                action="relationship.admin",
+                reason_code="UNSUPPORTED_ACTION",
+                audit_id=audit_id,
+            ),
+            ephemeral=True,
+        )
 
     @app_commands.command(name="admin_relationship_type", description="Admin relationship type management.")
     @app_commands.describe(

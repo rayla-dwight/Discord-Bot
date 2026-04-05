@@ -128,7 +128,10 @@ class AdoptionBot(commands.Bot):
             self._restart_status_watchdog = None
         has_pending_restart_ack = getattr(self.status_service, "has_pending_restart_ack", lambda: False)
         if has_pending_restart_ack():
-            await self.status_service.report_pending_restart_success(self)
+            try:
+                await self.status_service.report_pending_restart_success(self)
+            except Exception:
+                logger.warning("Failed to report pending restart success on ready.", exc_info=True)
         if self.status_channel_id is None:
             return
 
@@ -140,7 +143,10 @@ class AdoptionBot(commands.Bot):
             except (discord.HTTPException, discord.Forbidden, discord.NotFound):
                 logger.warning("Failed to fetch STATUS_CHANNEL_ID=%s.", self.status_channel_id, exc_info=True)
                 return
-        await self.status_service.report_online(channel)
+        try:
+            await self.status_service.report_online(channel)
+        except Exception:
+            logger.warning("Failed to report online status on ready.", exc_info=True)
 
     async def on_app_command_error(
         self,

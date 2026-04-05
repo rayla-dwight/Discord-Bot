@@ -225,6 +225,30 @@ def test_on_ready_reports_pending_restart_success_before_online(tmp_path: Path) 
     status_service.report_online.assert_awaited_once_with(channel)
 
 
+def test_on_ready_continues_when_pending_restart_success_report_fails(tmp_path: Path) -> None:
+    status_service = SimpleNamespace(
+        has_pending_restart_ack=lambda: True,
+        report_pending_restart_success=AsyncMock(side_effect=RuntimeError("ack failed")),
+        report_online=AsyncMock(),
+    )
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=status_service,
+        status_channel_id=99,
+        command_guild_id=None,
+        shutdown_grace_seconds=15,
+        relationship_service=_relationship_service_for_test(tmp_path),
+        relationship_requests_channel_id=None,
+    )
+    channel = object()
+    bot.get_channel = lambda _id: channel
+
+    asyncio.run(bot.on_ready())
+
+    status_service.report_pending_restart_success.assert_awaited_once_with(bot)
+    status_service.report_online.assert_awaited_once_with(channel)
+
+
 def test_on_ready_skips_when_no_status_channel(tmp_path: Path) -> None:
     status_service = SimpleNamespace(report_online=AsyncMock())
     bot = main.AdoptionBot(
@@ -240,6 +264,25 @@ def test_on_ready_skips_when_no_status_channel(tmp_path: Path) -> None:
     asyncio.run(bot.on_ready())
 
     status_service.report_online.assert_not_called()
+
+
+def test_on_ready_tolerates_report_online_failure(tmp_path: Path) -> None:
+    status_service = SimpleNamespace(report_online=AsyncMock(side_effect=RuntimeError("status failed")))
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=status_service,
+        status_channel_id=99,
+        command_guild_id=None,
+        shutdown_grace_seconds=15,
+        relationship_service=_relationship_service_for_test(tmp_path),
+        relationship_requests_channel_id=None,
+    )
+    channel = object()
+    bot.get_channel = lambda _id: channel
+
+    asyncio.run(bot.on_ready())
+
+    status_service.report_online.assert_awaited_once_with(channel)
 
 
 def test_restart_watchdog_reports_failure_after_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
