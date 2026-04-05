@@ -10,6 +10,7 @@
 - **Command registration policy:** Slash commands are intended to be registered directly to the configured guild via `COMMAND_GUILD_ID`, not synced globally.
 - **Domain state:** Relationship workflows include request lifecycle, admin controls, channel-based interaction support, and a unified `/admin ...` command tree with confirmations, cooldowns, guided flows, and moderator-facing config controls.
 - **Quality state:** Full test suite is green, with recent regression coverage added for guild-scoped sync, admin confirmations/cooldowns, report escalation, dashboard rehydration, periodic cleanup scheduling, managed ephemeral response cleanup, and relationship-service schema/backfill compatibility.
+- **Testing posture:** Aim for effectively complete automated coverage on high-risk bot logic when reasonable, with judgment for low-value UI boilerplate and connector/test-double noise.
 
 ---
 
@@ -95,6 +96,7 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 5. **[TODO]** Chaos-style resilience simulations: add restart/Discord API fault-injection coverage to validate graceful degradation behavior.
 6. **[DONE]** Admin-surface hardening: relationship-type and announcement-template mutation flows remain developer-only.
 7. **[IN_PROGRESS]** Relationship model overhaul: clarify status semantics, promote key metadata to first-class columns, and improve lifecycle/audit fidelity.
+8. **[TODO]** Relationship view UX: default to active relationships, with a selector-driven view switcher for pending/history and future expansion.
 
 ## Future task list
 
@@ -105,6 +107,7 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 5. **[TODO]** Operator documentation pass: permissions matrix, migration notes, rollback guidance, and release notes for the `/admin ...` surface.
 6. **[TODO]** Audit trail policy: define moderator log destination, retention, and which destructive actions must emit staff-visible records.
 7. **[IN_PROGRESS]** Relationship model refactor planning and migration safety work before major schema changes.
+8. **[TODO]** Push toward 100% automated coverage where reasonable for relationship/admin/restart flows, prioritizing business logic and regression-prone interaction paths.
 
 ---
 

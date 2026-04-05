@@ -358,14 +358,17 @@ def test_view_of_self_shows_active_relationships(tmp_path):
     
     assert interaction.response.send_message.called
     embed = interaction.response.send_message.await_args.kwargs["embed"]
+    view = interaction.response.send_message.await_args.kwargs["view"]
+    assert embed.title.endswith("· Active relationships")
     assert "1–2 of 2" in embed.description
     assert embed.description.count("<@222>") == 1
     assert embed.description.count("Relationship ID:") == 2
     assert embed.description.count("<@333>") == 1
+    assert any(getattr(item, "placeholder", "") == "Choose which relationships to view..." for item in view.children)
 
 
-def test_view_of_self_includes_pending_relationships(tmp_path):
-    """Test view action includes pending relationships in the paginated embed."""
+def test_view_of_self_defaults_to_active_relationships(tmp_path):
+    """Test view action defaults to active relationships and hides pending ones until filtered."""
     cog = make_cog(tmp_path)
 
     accepted = cog.relationship_service.create_request(subject_id=111, relationship_type="owns_pet", object_id=222)
@@ -379,9 +382,9 @@ def test_view_of_self_includes_pending_relationships(tmp_path):
 
     kwargs = interaction.response.send_message.await_args.kwargs
     embed = kwargs["embed"]
-    assert "pending" in embed.description.lower()
-    assert "<@333>" in embed.description
-    assert "Relationship ID:" in embed.description
+    assert embed.title.endswith("· Active relationships")
+    assert "<@222>" in embed.description
+    assert "<@333>" not in embed.description
     assert "```" not in embed.description
 
 
@@ -399,6 +402,32 @@ def test_view_of_self_deduplicates_relationship_pairs(tmp_path):
     embed = interaction.response.send_message.await_args.kwargs["embed"]
     assert "1–1 of 1" in embed.description
     assert embed.description.count("<@222>") == 1
+
+
+def test_relationship_view_filter_can_switch_to_history(tmp_path):
+    cog = make_cog(tmp_path)
+
+    accepted = cog.relationship_service.create_request(subject_id=111, relationship_type="owns_pet", object_id=222)
+    assert accepted.allowed is True
+    assert cog.relationship_service.accept_request(request_id=accepted.request_id, confirmer_id=222).allowed is True
+    assert cog.relationship_service.end_relationship_for_users(user_id=111, partner_id=222).allowed is True
+
+    interaction = create_interaction(user_id=111)
+
+    asyncio.run(cog._run_relationship_action(interaction, action="view", user=None))
+
+    view = interaction.response.send_message.await_args.kwargs["view"]
+    select = next(item for item in view.children if getattr(item, "placeholder", "") == "Choose which relationships to view...")
+    history_interaction = create_interaction(user_id=111)
+    history_interaction.response.edit_message = AsyncMock()
+    select._values = ["history"]
+
+    asyncio.run(select.callback(history_interaction))
+
+    edited_embed = history_interaction.response.edit_message.await_args.kwargs["embed"]
+    assert edited_embed.title.endswith("· Previous / ended relationships")
+    assert "ended" in edited_embed.description.lower()
+    assert "<@222>" in edited_embed.description
 
 
 def test_view_of_other_user_shows_their_relationships(tmp_path):
@@ -446,8 +475,9 @@ def test_view_user_with_only_pending_shows_pending_rows(tmp_path):
     
     kwargs = interaction.response.send_message.await_args.kwargs
     embed = kwargs["embed"]
-    assert "pending" in embed.description.lower()
-    assert "<@111>" in embed.description
+    view = kwargs["view"]
+    assert "no active relationships found" in embed.description.lower()
+    assert any(getattr(item, "placeholder", "") == "Choose which relationships to view..." for item in view.children)
 
 
 def test_view_self_with_no_results(tmp_path):

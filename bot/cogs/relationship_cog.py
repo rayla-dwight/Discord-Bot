@@ -51,6 +51,13 @@ EMOJIS = {
     "sparkles": "✨",
 }
 
+RELATIONSHIP_VIEW_FILTERS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "active": ("Active relationships", ("accepted",)),
+    "pending": ("Pending relationships", ("pending",)),
+    "history": ("Previous / ended relationships", ("ended", "rejected", "cancelled", "expired")),
+    "all": ("All relationships", ("accepted", "pending", "ended", "rejected", "cancelled", "expired")),
+}
+
 ANNOUNCEMENT_TEMPLATE_KEYS: dict[str, str] = {
     "pet": "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_PET",
     "partner": "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_PARTNER",
@@ -423,6 +430,7 @@ class RelationshipViewPagination(discord.ui.View):
         self.rows = rows
         self.perspective_user_id = perspective_user_id
         self.title = title
+        self.filter_mode = "active"
         self.page_index = 0
         self.page_size = RELATIONSHIP_VIEW_PAGE_SIZE
         # Collect display names for all users in the relationships
@@ -431,35 +439,51 @@ class RelationshipViewPagination(discord.ui.View):
             user_ids.add(row.subject_id)
             user_ids.add(row.object_id)
         self.display_names = {user_id: self.cog.relationship_service.get_user_display_name(user_id=user_id) or f"<@{user_id}>" for user_id in user_ids}
+        self.add_item(RelationshipViewFilterSelect(parent_view=self))
         self._sync_button_states()
 
     @property
+    def filtered_rows(self) -> list[object]:
+        _label, statuses = RELATIONSHIP_VIEW_FILTERS.get(self.filter_mode, RELATIONSHIP_VIEW_FILTERS["active"])
+        return [row for row in self.rows if getattr(row, "status", None) in statuses]
+
+    @property
+    def current_filter_label(self) -> str:
+        label, _statuses = RELATIONSHIP_VIEW_FILTERS.get(self.filter_mode, RELATIONSHIP_VIEW_FILTERS["active"])
+        return label
+
+    @property
     def total_pages(self) -> int:
-        return max(1, (len(self.rows) + self.page_size - 1) // self.page_size)
+        return max(1, (len(self.filtered_rows) + self.page_size - 1) // self.page_size)
 
     def _sync_button_states(self) -> None:
         self.prev_page.disabled = self.page_index <= 0
         self.next_page.disabled = self.page_index >= self.total_pages - 1
 
     def build_embed_for_page(self) -> discord.Embed:
-        page_rows = self.cog._slice_relationship_page(rows=self.rows, page_index=self.page_index, page_size=self.page_size)
+        filtered_rows = self.filtered_rows
+        page_rows = self.cog._slice_relationship_page(rows=filtered_rows, page_index=self.page_index, page_size=self.page_size)
+        total_rows = len(filtered_rows)
+        start_index = (self.page_index * self.page_size) + 1 if total_rows > 0 else 0
+        end_index = min((self.page_index + 1) * self.page_size, total_rows) if total_rows > 0 else 0
         entry_lines = self.cog._build_relationship_view_entry_lines(
             rows=page_rows,
             perspective_user_id=self.perspective_user_id,
-            start_index=(self.page_index * self.page_size) + 1,
+            start_index=start_index if start_index > 0 else 1,
             display_names=self.display_names,
         )
 
+        description_lines = [
+            f"{EMOJIS['info']} Showing {self.current_filter_label.lower()} {start_index}–{end_index} of {total_rows}."
+            if total_rows > 0
+            else f"{EMOJIS['info']} No {self.current_filter_label.lower()} found.",
+        ]
+        if total_rows > 0:
+            description_lines.extend(["", *entry_lines])
+
         embed = discord.Embed(
-            title=f"{EMOJIS['family']} {self.title}",
-            description="\n".join(
-                [
-                    f"{EMOJIS['info']} Showing active relationships {((self.page_index * self.page_size) + 1)}–"
-                    f"{min((self.page_index + 1) * self.page_size, len(self.rows))} of {len(self.rows)}.",
-                    "",
-                    *entry_lines,
-                ]
-            ),
+            title=f"{EMOJIS['family']} {self.title} · {self.current_filter_label}",
+            description="\n".join(description_lines),
             color=EMBED_COLORS["primary"],
         )
         embed.set_footer(text=f"{EMOJIS['arrow_left']} Page {self.page_index + 1}/{self.total_pages} {EMOJIS['arrow_right']}")
@@ -486,6 +510,36 @@ class RelationshipViewPagination(discord.ui.View):
         self.page_index = min(self.total_pages - 1, self.page_index + 1)
         self._sync_button_states()
         await interaction.response.edit_message(embed=self.build_embed_for_page(), view=self)
+
+
+class RelationshipViewFilterSelect(discord.ui.Select):
+    def __init__(self, *, parent_view: RelationshipViewPagination) -> None:
+        self.parent_view = parent_view
+        options = [
+            discord.SelectOption(
+                label=label,
+                value=value,
+                default=value == parent_view.filter_mode,
+            )
+            for value, (label, _statuses) in RELATIONSHIP_VIEW_FILTERS.items()
+        ]
+        super().__init__(
+            placeholder="Choose which relationships to view...",
+            min_values=1,
+            max_values=1,
+            row=1,
+            options=options,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        if not await self.parent_view._ensure_owner(interaction):
+            return
+        self.parent_view.filter_mode = self.values[0]
+        self.parent_view.page_index = 0
+        for option in self.options:
+            option.default = option.value == self.parent_view.filter_mode
+        self.parent_view._sync_button_states()
+        await interaction.response.edit_message(embed=self.parent_view.build_embed_for_page(), view=self.parent_view)
 
 
 class RelationshipActionUserSelect(discord.ui.UserSelect):
@@ -2254,7 +2308,7 @@ class RelationshipCog(commands.Cog):
                 viewer_id=interaction.user.id,
                 rows=rows,
                 perspective_user_id=target_id,
-                title=f"{title} · Active relationships",
+                title=title,
             )
             await self._send_ephemeral(
                 interaction,

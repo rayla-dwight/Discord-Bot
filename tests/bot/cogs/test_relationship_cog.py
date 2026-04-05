@@ -113,6 +113,7 @@ def test_relationship_view_includes_readable_details() -> None:
     assert "Relationship ID: `REL-000042`" in embed.description
     assert "```" not in embed.description
     assert kwargs["view"] is not None
+    assert any(getattr(item, "placeholder", "") == "Choose which relationships to view..." for item in kwargs["view"].children)
 
 
 def test_admin_relationship_type_list_uses_admin_embed_response() -> None:
