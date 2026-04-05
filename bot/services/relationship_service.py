@@ -757,10 +757,39 @@ class RelationshipService:
                 return RelationshipDecision(False, "Unknown relationship type.", "UNKNOWN_RELATIONSHIP_TYPE")
             if not rel_def.creatable:
                 return RelationshipDecision(False, "This relationship direction is not creatable.", "INVALID_DIRECTION")
+            if new_subject_id == new_object_id and not rel_def.allow_self:
+                return RelationshipDecision(False, "Self relationships are not allowed.", "SELF_RELATIONSHIP_INVALID")
 
             new_status = status or self._status_from_row(forward_row)
             if new_status not in {"pending", "accepted", "rejected", "cancelled", "ended", "expired"}:
                 return RelationshipDecision(False, "Unknown status.", "UNKNOWN_STATUS")
+
+            if new_status in {"pending", "accepted"} and self._has_duplicate(
+                conn,
+                new_subject_id,
+                new_relationship_type,
+                new_object_id,
+                rel_def.reverse_type,
+                exclude_request_id=request_id,
+            ):
+                return RelationshipDecision(
+                    False,
+                    "A pending or accepted relationship already exists.",
+                    "DUPLICATE_RELATIONSHIP",
+                )
+
+            if new_status == "accepted" and rel_def.exclusive and self._has_conflict_exclusive(
+                conn,
+                new_subject_id,
+                new_object_id,
+                new_relationship_type,
+                exclude_request_id=request_id,
+            ):
+                return RelationshipDecision(
+                    False,
+                    "This relationship type is exclusive.",
+                    "EXCLUSIVE_CONFLICT",
+                )
 
             new_created_at = created_at if created_at is not None else str(forward_row["created_at"])
             if confirmed_at is not None:
@@ -835,6 +864,16 @@ class RelationshipService:
                 base_metadata = metadata
             base_metadata["request_id"] = request_id
             base_metadata["initiator_id"] = new_subject_id
+            metadata_type_config = (
+                base_metadata.get("type_config")
+                if isinstance(base_metadata.get("type_config"), dict)
+                else base_metadata.get("attributes")
+                if isinstance(base_metadata.get("attributes"), dict)
+                else rel_def.config
+            )
+            normalized_type_config = self._normalize_type_config(metadata_type_config)
+            base_metadata["type_config"] = normalized_type_config.to_storage_dict()
+            base_metadata["attributes"] = normalized_type_config.to_legacy_attributes()
             serialized_metadata = json.dumps(base_metadata, sort_keys=True)
 
             conn.execute("BEGIN")
@@ -1227,23 +1266,30 @@ class RelationshipService:
         relationship_type: str,
         object_id: int,
         reverse_type: str,
+        *,
+        exclude_request_id: str | None = None,
     ) -> bool:
         now = _utc_now_iso()
-        existing = conn.execute(
-            """
+        sql = """
             SELECT 1
             FROM relationships
             WHERE COALESCE(lifecycle_status, status) IN ('pending','accepted')
               AND (expires_at IS NULL OR expires_at >= ?)
+        """
+        params: list[Any] = [now]
+        if exclude_request_id is not None:
+            sql += " AND request_id != ?"
+            params.append(exclude_request_id)
+        sql += """
               AND (
                 (subject_id = ? AND relationship_type = ? AND object_id = ?)
                 OR
                 (subject_id = ? AND relationship_type = ? AND object_id = ?)
               )
             LIMIT 1
-            """,
-            (now, subject_id, relationship_type, object_id, object_id, reverse_type, subject_id),
-        ).fetchone()
+            """
+        params.extend([subject_id, relationship_type, object_id, object_id, reverse_type, subject_id])
+        existing = conn.execute(sql, params).fetchone()
         return existing is not None
 
     def _has_conflict_exclusive(
@@ -1252,22 +1298,29 @@ class RelationshipService:
         subject_id: int,
         object_id: int,
         relationship_type: str,
+        *,
+        exclude_request_id: str | None = None,
     ) -> bool:
-        existing = conn.execute(
-            """
+        sql = """
             SELECT 1
             FROM relationships
             WHERE COALESCE(lifecycle_status, status) = 'accepted'
               AND relationship_type = ?
+        """
+        params: list[Any] = [relationship_type]
+        if exclude_request_id is not None:
+            sql += " AND request_id != ?"
+            params.append(exclude_request_id)
+        sql += """
               AND (
                 (subject_id = ? AND object_id != ?)
                 OR
                 (subject_id = ? AND object_id != ?)
               )
             LIMIT 1
-            """,
-            (relationship_type, subject_id, object_id, object_id, subject_id),
-        ).fetchone()
+            """
+        params.extend([subject_id, object_id, object_id, subject_id])
+        existing = conn.execute(sql, params).fetchone()
         return existing is not None
 
     def _find_by_request_id(self, conn: sqlite3.Connection, request_id: str) -> list[sqlite3.Row]:

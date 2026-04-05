@@ -873,6 +873,28 @@ def test_admin_relationship_edit_can_resolve_relationship_by_users() -> None:
     assert "Reason Code: REQUEST_UPDATED" in embed.footer.text
 
 
+def test_admin_relationship_edit_surfaces_service_invariant_failures() -> None:
+    service = SimpleNamespace(
+        admin_update_request=lambda **_kwargs: SimpleNamespace(
+            allowed=False,
+            reason="A pending or accepted relationship already exists.",
+            reason_code="DUPLICATE_RELATIONSHIP",
+        ),
+        update_user_display_name=lambda **_kwargs: None,
+    )
+    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
+    interaction = DummyInteraction(guild=object(), user=user)
+
+    asyncio.run(cog._admin_relationship_edit(interaction, relationship_id="REL-000001", object_user=SimpleNamespace(id=20)))
+
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert embed.title == "Request Update Result"
+    assert "pending or accepted relationship already exists" in embed.description.lower()
+    assert "Reason Code: DUPLICATE_RELATIONSHIP" in embed.footer.text
+
+
 def test_admin_relationship_edit_posts_announcement_when_request_becomes_accepted() -> None:
     rows_before = [SimpleNamespace(status="pending")]
     rows_after = [SimpleNamespace(status="accepted", subject_id=10, object_id=20, relationship_type="owns_pet")]

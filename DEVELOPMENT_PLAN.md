@@ -69,7 +69,8 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 3. **[DONE]** Admin relationship tooling.
 4. **[DONE]** Request channel projection and interaction handling.
 5. **[DONE]** Expanded moderation/report escalation workflow integration.
-6. **[IN_PROGRESS]** Reliability hardening for startup/restart edge cases (startup smoke coverage and broader failure simulations remain).
+6. **[IN_PROGRESS]** Reliability hardening for startup/restart edge cases.
+   Unit coverage now includes restart-ready smoke flow, status-channel cold-cache handling, pending-restart watchdog behavior, dashboard rehydration fallbacks, and request-channel delivery failure tolerance. Remaining work is broader chaos-style simulation depth and staging/manual restart validation.
 7. **[DONE]** Relationship UX cleanup for pending visibility, single-row relationship view output, relationship IDs, and end/cancel member selection flows.
 8. **[DONE]** Managed ephemeral response cleanup across primary user/admin interaction surfaces.
 9. **[DONE]** Testing stabilization for constructor drift, restart/admin assertions, and request-channel test-double alignment.
@@ -82,7 +83,8 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 3. **[DONE]** Production operations runbook.
 4. **[DONE]** Security notes and threat model.
 5. **[DONE]** Guild-scoped slash command registration contract (`COMMAND_GUILD_ID`) with no intentional global sync path.
-6. **[TODO]** Additional chaos-style restart and Discord API failure simulations.
+6. **[IN_PROGRESS]** Additional chaos-style restart and Discord API failure simulations.
+   Partial coverage exists for restart watchdog failures, presence/status reporting faults, dashboard rehydration failures, and request-channel/report delivery errors. Remaining work is broader fault-injection depth and environment-level validation.
 7. **[DONE]** Test harness drift cleanup: `AdoptionBot` constructor expectations, restart/admin assertions, and guild-scope regression coverage are aligned.
 
 ---
@@ -93,16 +95,18 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 2. **[DONE]** Add regression coverage proving slash-command setup remains guild-scoped to `COMMAND_GUILD_ID`.
 3. **[DONE]** Expanded moderation/report escalation workflow for request-channel `report` interactions with audit metadata.
 4. **[TODO]** Family tree visualization system: implement `/family_tree` in `bot/cogs/relationship_cog.py` with traversal logic in `bot/services/relationship_service.py`.
-5. **[TODO]** Chaos-style resilience simulations: add restart/Discord API fault-injection coverage to validate graceful degradation behavior.
+5. **[IN_PROGRESS]** Chaos-style resilience simulations: expand restart/Discord API fault-injection coverage to validate graceful degradation behavior.
 6. **[DONE]** Admin-surface hardening: relationship-type and announcement-template mutation flows remain developer-only.
 7. **[IN_PROGRESS]** Relationship model overhaul: clarify status semantics, promote key metadata to first-class columns, and improve lifecycle/audit fidelity.
-8. **[TODO]** Relationship view UX: default to active relationships, with a selector-driven view switcher for pending/history and future expansion.
+8. **[DONE]** Relationship view UX: default to active relationships, with a selector-driven view switcher for pending/history and future expansion.
 
 ## Future task list
 
 1. **[TODO]** Family tree visualization system with partner/type/status annotations and pagination for large trees.
 2. **[TODO]** Startup smoke coverage in staging that validates `/admin restart` plus the first user interaction after boot.
-3. **[TODO]** Chaos-style restart and Discord API fault simulations for status posting, dashboard rehydration, and request-channel interactions.
+   Unit-level restart smoke coverage already exists in `tests/bot/test_main.py`; this remaining item is environment-level validation.
+3. **[IN_PROGRESS]** Chaos-style restart and Discord API fault simulations for status posting, dashboard rehydration, and request-channel interactions.
+   Unit-level coverage exists for several failure paths; remaining work is broader simulation depth and staging/manual validation.
 4. **[TODO]** Final admin ownership cleanup: move or retire legacy admin-only helpers still living in `relationship_cog.py`.
 5. **[TODO]** Operator documentation pass: permissions matrix, migration notes, rollback guidance, and release notes for the `/admin ...` surface.
 6. **[TODO]** Audit trail policy: define moderator log destination, retention, and which destructive actions must emit staff-visible records.
@@ -136,16 +140,17 @@ This workstream is now considered merged into the main development plan rather t
 
 ## Relationship model overhaul backlog
 
-1. **[TODO]** Split request-state semantics from relationship-state semantics so `rejected`, `cancelled`, `ended`, and `expired` are distinct lifecycle outcomes.
+1. **[DONE]** Split request-state semantics from relationship-state semantics so `rejected`, `cancelled`, `ended`, and `expired` are distinct lifecycle outcomes.
 2. **[IN_PROGRESS]** Promote `request_id`, `initiator_id`, and other core identity fields out of `metadata` into first-class columns.
    Compatibility pass complete: `request_id` and `initiator_id` now exist as first-class columns in `relationships`, with startup backfill for older databases and regression coverage for migration safety.
-3. **[TODO]** Add explicit lifecycle timestamps and actor fields such as `ended_at`, `cancelled_at`, `rejected_at`, `confirmed_by_user_id`, and `ended_by_user_id`.
+3. **[DONE]** Add explicit lifecycle timestamps and actor fields such as `ended_at`, `cancelled_at`, `rejected_at`, `confirmed_by_user_id`, and `ended_by_user_id`.
 4. **[TODO]** Decide whether to keep paired forward/reverse rows or replace them with a single logical relationship record plus directional presentation logic.
 5. **[IN_PROGRESS]** Introduce relationship-centric service read models so cogs do not need to manually collapse/dedupe row pairs.
    Initial aggregate pass complete: the service now exposes relationship records for user/request lookups, and the main relationship view/request-id picker paths prefer those aggregates with compatibility fallbacks for lightweight test doubles.
 6. **[IN_PROGRESS]** Replace `attributes: dict[str, bool]` with a typed relationship-type configuration shape that can express expiration, visibility, and announcement behavior.
    Initial service-layer pass complete: relationship types now carry a typed config object with compatibility shims for legacy `attributes` consumers, plus support for typed expiration/visibility/announcement settings. The admin relationship-type list/debug surfaces and guided add-type preset workflow now also use the typed config shape internally. New relationship rows now persist a `type_config` metadata snapshot and use typed config for view visibility and announcement behavior, with legacy `attributes` retained only as a compatibility mirror.
-7. **[TODO]** Rework admin mutation paths so structural edits re-run invariants instead of directly bypassing lifecycle validation.
+7. **[IN_PROGRESS]** Rework admin mutation paths so structural edits re-run invariants instead of directly bypassing lifecycle validation.
+   Service-layer invariant checks now block invalid admin edits that would create self-relationship violations, duplicate active/pending pairs, or exclusive accepted-state conflicts. Remaining work is broader polish and any additional guardrails around timestamp/lifecycle editing semantics.
 8. **[TODO]** Change expiration cleanup from hard-delete-by-default to an explicit archive/expire policy decision.
 9. **[DONE]** Add migration and regression coverage that pins current behavior before a schema redesign begins.
 
@@ -157,6 +162,7 @@ This workstream is now considered merged into the main development plan rather t
 2. **[DONE]** Add regression test for trial duplicate false-positive when prior rows are expired.
 3. **[DONE]** Improve `on_ready` status reporting by falling back to `fetch_channel(...)` when the status channel is not yet cached.
 4. **[TODO]** Add startup smoke test that performs a relationship command immediately after restart in staging.
+   Unit coverage for this path already exists in `tests/bot/test_main.py`.
 5. **[DONE]** Add instrumentation for first-interaction failures post-restart (reason code + correlation id + command name).
 6. **[DONE]** Add periodic cleanup scheduling for expired temporary relationships (not only manual cleanup paths).
 7. **[DONE]** Add idempotent dashboard/request-view rehydration checks during startup to reduce first-use cold path surprises.

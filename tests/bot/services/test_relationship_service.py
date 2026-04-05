@@ -558,6 +558,78 @@ def test_admin_update_request_rejects_non_creatable_direction(tmp_path) -> None:
     assert decision.reason_code == "INVALID_DIRECTION"
 
 
+def test_admin_update_request_rejects_self_relationship_when_type_disallows_it(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    create = service.create_request(subject_id=1, relationship_type="owns_pet", object_id=2)
+
+    decision = service.admin_update_request(
+        request_id=create.request_id or "",
+        object_id=1,
+    )
+
+    assert decision.allowed is False
+    assert decision.reason_code == "SELF_RELATIONSHIP_INVALID"
+
+
+def test_admin_update_request_rejects_duplicate_pending_pair_when_retargeted(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    first = service.create_request(subject_id=1, relationship_type="owns_pet", object_id=2)
+    second = service.create_request(subject_id=1, relationship_type="owns_pet", object_id=3)
+
+    assert first.allowed is True
+    assert second.allowed is True
+
+    decision = service.admin_update_request(
+        request_id=second.request_id or "",
+        object_id=2,
+    )
+
+    assert decision.allowed is False
+    assert decision.reason_code == "DUPLICATE_RELATIONSHIP"
+
+
+def test_admin_update_request_rejects_exclusive_conflict_when_accepting(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    first = service.create_request(subject_id=1, relationship_type="exclusive_significant_other", object_id=2)
+    second = service.create_request(subject_id=1, relationship_type="exclusive_significant_other", object_id=3)
+
+    assert first.allowed is True
+    assert second.allowed is True
+    assert service.accept_request(request_id=first.request_id or "", confirmer_id=2).allowed is True
+
+    decision = service.admin_update_request(
+        request_id=second.request_id or "",
+        status="accepted",
+    )
+
+    assert decision.allowed is False
+    assert decision.reason_code == "EXCLUSIVE_CONFLICT"
+
+
+def test_admin_update_request_normalizes_typed_config_metadata(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    create = service.create_request(subject_id=1, relationship_type="owns_pet", object_id=2)
+
+    decision = service.admin_update_request(
+        request_id=create.request_id or "",
+        metadata={"type_config": {"temporary": True, "announce_on_create": False, "custom_flag": True}},
+    )
+
+    assert decision.allowed is True
+    rows = service.debug_relationships(request_id=create.request_id)
+    assert len(rows) == 2
+    for row in rows:
+        assert row.metadata["type_config"] == {
+            "temporary": True,
+            "active": True,
+            "visible_in_view": True,
+            "announce_on_create": False,
+            "announce_on_end": True,
+            "custom_flag": True,
+        }
+        assert row.metadata["attributes"] == {"temporary": True, "active": True, "custom_flag": True}
+
+
 def test_list_relationships_filters_by_direction_status_and_relationship_type(tmp_path) -> None:
     service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
     one = service.create_request(subject_id=100, relationship_type="owns_pet", object_id=200)
