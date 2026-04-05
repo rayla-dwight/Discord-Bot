@@ -741,6 +741,148 @@ def test_admin_relationship_edit_can_resolve_relationship_by_users() -> None:
     assert "Reason Code: REQUEST_UPDATED" in embed.footer.text
 
 
+def test_admin_relationship_edit_posts_announcement_when_request_becomes_accepted() -> None:
+    rows_before = [SimpleNamespace(status="pending")]
+    rows_after = [SimpleNamespace(status="accepted", subject_id=10, object_id=20, relationship_type="owns_pet")]
+    service = SimpleNamespace(
+        debug_relationships=Mock(side_effect=[rows_before, rows_after]),
+        admin_update_request=lambda **_kwargs: SimpleNamespace(reason="Relationship request updated.", reason_code="REQUEST_UPDATED", allowed=True),
+        update_user_display_name=lambda **_kwargs: None,
+    )
+    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
+    interaction = DummyInteraction(guild=object(), user=user)
+    cog._generate_relationship_announcement = Mock(return_value=("Created", "desc", discord.Color.green()))
+    cog._post_relationship_update = AsyncMock()
+
+    asyncio.run(cog._admin_relationship_edit(interaction, relationship_id="REL-000001", status="accepted"))
+
+    cog._post_relationship_update.assert_awaited_once()
+
+
+def test_admin_relationship_create_for_users_posts_announcement_on_success() -> None:
+    service = SimpleNamespace(
+        create_request=lambda **_kwargs: SimpleNamespace(allowed=True, reason="created", reason_code="REQUEST_CREATED", request_id="REL-123"),
+        accept_request=lambda **_kwargs: SimpleNamespace(allowed=True, reason="Relationship accepted.", reason_code="REQUEST_FINALIZED"),
+        debug_relationships=lambda **_kwargs: [SimpleNamespace(status="accepted", subject_id=10, object_id=20, relationship_type="owns_pet")],
+        update_user_display_name=lambda **_kwargs: None,
+    )
+    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+    cog._generate_relationship_announcement = Mock(return_value=("Created", "desc", discord.Color.green()))
+    cog._post_relationship_update = AsyncMock()
+
+    asyncio.run(
+        cog._admin_relationship_create_for_users(
+            interaction,
+            initiator=SimpleNamespace(id=10),
+            target=SimpleNamespace(id=20),
+            relationship_type="owns_pet",
+        )
+    )
+
+    cog._post_relationship_update.assert_awaited_once()
+
+
+def test_admin_relationship_approve_for_user_posts_announcement_on_success() -> None:
+    service = SimpleNamespace(
+        accept_request=lambda **_kwargs: SimpleNamespace(allowed=True, reason="Relationship accepted.", reason_code="REQUEST_FINALIZED"),
+        debug_relationships=lambda **_kwargs: [SimpleNamespace(status="accepted", subject_id=10, object_id=20, relationship_type="owns_pet")],
+        update_user_display_name=lambda **_kwargs: None,
+    )
+    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+    cog._generate_relationship_announcement = Mock(return_value=("Created", "desc", discord.Color.green()))
+    cog._post_relationship_update = AsyncMock()
+
+    asyncio.run(
+        cog._admin_relationship_approve_for_user(
+            interaction,
+            request_id="REL-123",
+            approver=SimpleNamespace(id=20),
+        )
+    )
+
+    cog._post_relationship_update.assert_awaited_once()
+
+
+def test_admin_relationship_approve_for_user_can_resolve_latest_request_from_user() -> None:
+    service = SimpleNamespace(
+        accept_request=Mock(return_value=SimpleNamespace(allowed=True, reason="Relationship accepted.", reason_code="REQUEST_FINALIZED")),
+        debug_relationships=lambda **_kwargs: [SimpleNamespace(status="accepted", subject_id=10, object_id=20, relationship_type="owns_pet")],
+        update_user_display_name=lambda **_kwargs: None,
+    )
+    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+    cog._latest_request_id_for_user = Mock(return_value="REL-123")
+    cog._generate_relationship_announcement = Mock(return_value=("Created", "desc", discord.Color.green()))
+    cog._post_relationship_update = AsyncMock()
+
+    asyncio.run(
+        cog._admin_relationship_approve_for_user(
+            interaction,
+            request_id=None,
+            approver=SimpleNamespace(id=20),
+        )
+    )
+
+    service.accept_request.assert_called_once_with(request_id="REL-123", confirmer_id=20)
+
+
+def test_admin_relationship_approve_for_user_can_infer_approver_from_request_id() -> None:
+    service = SimpleNamespace(
+        accept_request=Mock(return_value=SimpleNamespace(allowed=True, reason="Relationship accepted.", reason_code="REQUEST_FINALIZED")),
+        debug_relationships=lambda **_kwargs: [
+            SimpleNamespace(status="pending", subject_id=10, object_id=20, relationship_type="owns_pet", metadata={"initiator_id": 10}),
+            SimpleNamespace(status="pending", subject_id=20, object_id=10, relationship_type="owned_by", metadata={"initiator_id": 10}),
+        ],
+        update_user_display_name=lambda **_kwargs: None,
+    )
+    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+    cog._generate_relationship_announcement = Mock(return_value=("Created", "desc", discord.Color.green()))
+    cog._post_relationship_update = AsyncMock()
+
+    asyncio.run(
+        cog._admin_relationship_approve_for_user(
+            interaction,
+            request_id="REL-123",
+            approver=None,
+        )
+    )
+
+    service.accept_request.assert_called_once_with(request_id="REL-123", confirmer_id=20)
+
+
+def test_admin_relationship_update_attribute_can_resolve_latest_request_from_user() -> None:
+    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
+    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=SimpleNamespace(), restart_service=restart_service)
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+    cog._latest_request_id_for_user = Mock(return_value="REL-123")
+    cog._admin_relationship_edit = AsyncMock()
+
+    asyncio.run(
+        cog._admin_relationship_update_attribute(
+            interaction=interaction,
+            request_id=None,
+            user=SimpleNamespace(id=20),
+            attribute="status",
+            attribute_value="accepted",
+        )
+    )
+
+    cog._admin_relationship_edit.assert_awaited_once_with(
+        interaction=interaction,
+        relationship_id="REL-123",
+        status="accepted",
+    )
+
+
 def test_admin_relationship_reset_user_denied_when_not_admin() -> None:
     restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=False, reason="no"))
     service = SimpleNamespace(admin_reset_relationship_history_for_user=lambda **_kwargs: None)

@@ -1169,14 +1169,17 @@ class AdminCog(commands.Cog):
             view=AdminRelationshipGuideView(cog=self),
         )
 
-    @relationship_group.command(name="approve", description="Approve a pending relationship request for a selected user.")
-    @app_commands.describe(request_id="Relationship request ID", user="User approving the request")
+    @relationship_group.command(name="approve", description="Approve a pending relationship request by request ID or user.")
+    @app_commands.describe(
+        request_id="Relationship request ID; optional if selecting the user",
+        user="User approving the request; optional if selecting the request ID",
+    )
     @app_commands.autocomplete(request_id=_request_id_autocomplete)
     async def relationship_approve(
         self,
         interaction: discord.Interaction,
-        request_id: str,
-        user: discord.User,
+        request_id: str | None = None,
+        user: discord.User | None = None,
     ) -> None:
         audit_id = generate_admin_audit_id(prefix="RELADM")
         if await self._deny_if_not_admin(interaction, action="admin.relationship.approve", audit_id=audit_id):
@@ -1205,8 +1208,8 @@ class AdminCog(commands.Cog):
 
     @relationship_group.command(name="request-update", description="Update a relationship request attribute.")
     @app_commands.describe(
-        user="User tied to the request",
-        request_id="Request ID to update; if omitted, the latest request for the user will be used",
+        user="User tied to the request; optional if providing a request ID",
+        request_id="Request ID to update; optional if selecting the user",
         attribute="Attribute to update",
         attribute_value="New value for the selected attribute",
     )
@@ -1228,9 +1231,9 @@ class AdminCog(commands.Cog):
     async def relationship_request_update(
         self,
         interaction: discord.Interaction,
-        user: discord.User,
         attribute: str,
         attribute_value: str,
+        user: discord.User | None = None,
         request_id: str | None = None,
     ) -> None:
         audit_id = generate_admin_audit_id(prefix="RELREQ")
@@ -1238,10 +1241,9 @@ class AdminCog(commands.Cog):
             return
         self._sync_display_names(interaction.user, user)
         relationship_cog = self._relationship_cog()
-        resolved_request_id = request_id or relationship_cog._latest_request_id_for_user(user.id)
         await relationship_cog._admin_relationship_update_attribute(
             interaction=interaction,
-            request_id=resolved_request_id,
+            request_id=request_id,
             user=user,
             attribute=attribute,
             attribute_value=attribute_value,

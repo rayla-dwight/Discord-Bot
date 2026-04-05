@@ -548,3 +548,60 @@ def test_admin_relationship_request_picker_approve_by_id_delegates() -> None:
     kwargs = relationship_cog._admin_relationship_approve_for_user.await_args.kwargs
     assert kwargs["request_id"] == "REL-1"
     assert kwargs["approver"].id == 3
+
+
+def test_admin_relationship_approve_allows_request_id_without_user() -> None:
+    relationship_cog = SimpleNamespace(
+        _admin_relationship_approve_for_user=AsyncMock(),
+        relationship_service=SimpleNamespace(update_user_display_name=lambda **_kwargs: None),
+    )
+    bot = SimpleNamespace(get_cog=lambda name: relationship_cog if name == "RelationshipCog" else None)
+    cog = AdminCog(
+        bot=bot,
+        restart_service=SimpleNamespace(
+            validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok", reason_code="AUTHORIZED")
+        ),
+    )
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
+
+    asyncio.run(cog.relationship_approve.callback(cog, interaction, request_id="REL-1", user=None))
+
+    relationship_cog._admin_relationship_approve_for_user.assert_awaited_once_with(
+        interaction,
+        request_id="REL-1",
+        approver=None,
+    )
+
+
+def test_admin_relationship_request_update_allows_request_id_without_user() -> None:
+    relationship_cog = SimpleNamespace(
+        _admin_relationship_update_attribute=AsyncMock(),
+        relationship_service=SimpleNamespace(update_user_display_name=lambda **_kwargs: None),
+    )
+    bot = SimpleNamespace(get_cog=lambda name: relationship_cog if name == "RelationshipCog" else None)
+    cog = AdminCog(
+        bot=bot,
+        restart_service=SimpleNamespace(
+            validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok", reason_code="AUTHORIZED")
+        ),
+    )
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
+
+    asyncio.run(
+        cog.relationship_request_update.callback(
+            cog,
+            interaction,
+            user=None,
+            request_id="REL-1",
+            attribute="status",
+            attribute_value="accepted",
+        )
+    )
+
+    relationship_cog._admin_relationship_update_attribute.assert_awaited_once_with(
+        interaction=interaction,
+        request_id="REL-1",
+        user=None,
+        attribute="status",
+        attribute_value="accepted",
+    )
