@@ -111,6 +111,57 @@ def test_setup_hook_never_uses_global_command_sync(tmp_path: Path) -> None:
         assert isinstance(call.kwargs["guild"], discord.Object)
 
 
+def test_setup_hook_runs_family_tree_runtime_check(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=StatusService(),
+        status_channel_id=None,
+        command_guild_id=77,
+        shutdown_grace_seconds=15,
+        relationship_service=_relationship_service_for_test(tmp_path),
+        relationship_requests_channel_id=None,
+    )
+    bot.load_extension = AsyncMock()
+    bot.tree.clear_commands = Mock()
+    bot.tree.remove_command = Mock()
+    bot.tree.sync = AsyncMock()
+    checked = {"called": False}
+
+    def fake_check() -> None:
+        checked["called"] = True
+
+    monkeypatch.setattr(main, "ensure_graphviz_runtime", fake_check)
+
+    asyncio.run(bot.setup_hook())
+
+    assert checked["called"] is True
+
+
+def test_setup_hook_tolerates_family_tree_runtime_check_failure(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    bot = main.AdoptionBot(
+        restart_service=RestartService(allowed_users=set(), allowed_roles=set()),
+        status_service=StatusService(),
+        status_channel_id=None,
+        command_guild_id=77,
+        shutdown_grace_seconds=15,
+        relationship_service=_relationship_service_for_test(tmp_path),
+        relationship_requests_channel_id=None,
+    )
+    bot.load_extension = AsyncMock()
+    bot.tree.clear_commands = Mock()
+    bot.tree.remove_command = Mock()
+    bot.tree.sync = AsyncMock()
+    monkeypatch.setattr(
+        main,
+        "ensure_graphviz_runtime",
+        lambda: (_ for _ in ()).throw(main.FamilyTreeRenderUnavailable("missing dot")),
+    )
+
+    asyncio.run(bot.setup_hook())
+
+    bot.tree.sync.assert_awaited_once()
+
+
 def test_setup_hook_starts_restart_watchdog_when_pending_ack(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     status_service = SimpleNamespace(has_pending_restart_ack=lambda: True)
     bot = main.AdoptionBot(

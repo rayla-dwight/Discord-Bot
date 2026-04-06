@@ -20,6 +20,21 @@ class FamilyTreeRenderUnavailable(RuntimeError):
     pass
 
 
+def ensure_graphviz_runtime() -> None:
+    try:
+        import graphviz
+        from graphviz.backend import ExecutableNotFound
+    except ImportError as exc:  # pragma: no cover - exercised via fallback tests
+        raise FamilyTreeRenderUnavailable("Graphviz Python package is not installed.") from exc
+
+    try:
+        graphviz.Source("digraph readiness { root -> child }").pipe(format="png")
+    except ExecutableNotFound as exc:  # pragma: no cover - exercised via fallback tests
+        raise FamilyTreeRenderUnavailable("Graphviz system executable is not available.") from exc
+    except Exception as exc:  # pragma: no cover - defensive fallback
+        raise FamilyTreeRenderUnavailable("Graphviz runtime validation failed.") from exc
+
+
 def render_family_tree_image(
     *,
     service: _RelationshipServiceLike,
@@ -28,6 +43,7 @@ def render_family_tree_image(
     entries: list[object],
     max_depth: int,
 ) -> FamilyTreeRenderResult:
+    ensure_graphviz_runtime()
     try:
         import graphviz
         from graphviz.backend import ExecutableNotFound
@@ -51,15 +67,29 @@ def render_family_tree_image(
         since = str(getattr(entry, "created_at", "") or "")[:10] or "unknown"
         status = str(getattr(entry, "status", "unknown") or "unknown")
         request_id = getattr(entry, "request_id", None) or "n/a"
+        reverse_label = getattr(entry, "reverse_relationship_type", None)
+        reverse_display = service.get_relationship_display_name(reverse_label) if reverse_label else None
 
         source_fill = "#ffe5b4" if entry.source_user_id == root_user_id else "#f8f4ec"
         target_fill = "#ffe5b4" if entry.target_user_id == root_user_id else "#f8f4ec"
         graph.node(source_node_id, label=_escape_label(source_name), fillcolor=source_fill)
         graph.node(target_node_id, label=_escape_label(target_name), fillcolor=target_fill)
-        edge_label = f"{relationship_label}\\nstatus={status} | depth={entry.depth} | since={since}\\n{request_id}"
-        graph.edge(source_node_id, target_node_id, label=_escape_label(edge_label))
+        label_parts = [relationship_label]
+        if reverse_display and reverse_display != relationship_label:
+            label_parts.append(f"reverse={reverse_display}")
+        label_parts.append(f"status={status}")
+        label_parts.append(f"depth={entry.depth}")
+        label_parts.append(f"since={since}")
+        label_parts.append(f"id={request_id}")
+        edge_label = "\\n".join((label_parts[0], " | ".join(label_parts[1:3]), " | ".join(label_parts[3:])))
+        edge_color = "#2b8a3e" if status == "accepted" else "#7a6a58"
+        graph.edge(source_node_id, target_node_id, label=_escape_label(edge_label), color=edge_color, penwidth="1.4")
 
-    graph.attr(label=_escape_label(f"Family Tree for {root_display_name} (depth {max_depth})"), labelloc="t", fontsize="18")
+    graph.attr(
+        label=_escape_label(f"Family Tree for {root_display_name} (depth {max_depth}, edges {len(entries)})"),
+        labelloc="t",
+        fontsize="18",
+    )
 
     try:
         png_bytes = graph.pipe(format="png")

@@ -273,6 +273,13 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _parse_iso_timestamp(value: str, *, field_name: str) -> datetime:
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(f"{field_name} must be a valid ISO-8601 timestamp.") from exc
+
+
 class RelationshipService:
     def __init__(self, *, db_path: str = "relationships.sqlite3") -> None:
         self.db_path = db_path
@@ -772,7 +779,8 @@ class RelationshipService:
             if new_subject_id == new_object_id and not rel_def.allow_self:
                 return RelationshipDecision(False, "Self relationships are not allowed.", "SELF_RELATIONSHIP_INVALID")
 
-            new_status = status or self._status_from_row(forward_row)
+            current_status = self._status_from_row(forward_row)
+            new_status = status or current_status
             if new_status not in {"pending", "accepted", "rejected", "cancelled", "ended", "expired"}:
                 return RelationshipDecision(False, "Unknown status.", "UNKNOWN_STATUS")
 
@@ -808,6 +816,8 @@ class RelationshipService:
                 new_confirmed_at = confirmed_at or None
             elif new_status == "accepted":
                 new_confirmed_at = str(forward_row["confirmed_at"] or _utc_now_iso())
+            elif new_status in {"ended", "expired"}:
+                new_confirmed_at = str(forward_row["confirmed_at"]) if forward_row["confirmed_at"] else None
             else:
                 new_confirmed_at = None
             new_confirmed_by_user_id = int(forward_row["confirmed_by_user_id"]) if forward_row["confirmed_by_user_id"] is not None else None
@@ -851,7 +861,6 @@ class RelationshipService:
                 new_cancelled_at = None
                 new_cancelled_by_user_id = None
                 new_expired_at = None
-                new_confirmed_by_user_id = None
             elif new_status == "expired":
                 new_expired_at = new_expired_at or _utc_now_iso()
                 new_rejected_at = None
@@ -860,7 +869,6 @@ class RelationshipService:
                 new_cancelled_by_user_id = None
                 new_ended_at = None
                 new_ended_by_user_id = None
-                new_confirmed_by_user_id = None
             else:
                 new_confirmed_by_user_id = None
                 new_rejected_at = None
@@ -870,6 +878,98 @@ class RelationshipService:
                 new_ended_at = None
                 new_ended_by_user_id = None
                 new_expired_at = None
+
+            try:
+                created_dt = _parse_iso_timestamp(new_created_at, field_name="created_at")
+                confirmed_dt = (
+                    _parse_iso_timestamp(new_confirmed_at, field_name="confirmed_at")
+                    if new_confirmed_at
+                    else None
+                )
+                rejected_dt = (
+                    _parse_iso_timestamp(new_rejected_at, field_name="rejected_at")
+                    if new_rejected_at
+                    else None
+                )
+                cancelled_dt = (
+                    _parse_iso_timestamp(new_cancelled_at, field_name="cancelled_at")
+                    if new_cancelled_at
+                    else None
+                )
+                ended_dt = (
+                    _parse_iso_timestamp(new_ended_at, field_name="ended_at")
+                    if new_ended_at
+                    else None
+                )
+                expired_dt = (
+                    _parse_iso_timestamp(new_expired_at, field_name="expired_at")
+                    if new_expired_at
+                    else None
+                )
+            except ValueError as exc:
+                return RelationshipDecision(False, str(exc), "INVALID_TIMESTAMP")
+
+            if confirmed_dt is not None and confirmed_dt < created_dt:
+                return RelationshipDecision(
+                    False,
+                    "confirmed_at cannot be earlier than created_at.",
+                    "INVALID_LIFECYCLE_TIMESTAMPS",
+                )
+            if rejected_dt is not None and rejected_dt < created_dt:
+                return RelationshipDecision(
+                    False,
+                    "rejected_at cannot be earlier than created_at.",
+                    "INVALID_LIFECYCLE_TIMESTAMPS",
+                )
+            if cancelled_dt is not None and cancelled_dt < created_dt:
+                return RelationshipDecision(
+                    False,
+                    "cancelled_at cannot be earlier than created_at.",
+                    "INVALID_LIFECYCLE_TIMESTAMPS",
+                )
+            if ended_dt is not None and ended_dt < created_dt:
+                return RelationshipDecision(
+                    False,
+                    "ended_at cannot be earlier than created_at.",
+                    "INVALID_LIFECYCLE_TIMESTAMPS",
+                )
+            if expired_dt is not None and expired_dt < created_dt:
+                return RelationshipDecision(
+                    False,
+                    "expired_at cannot be earlier than created_at.",
+                    "INVALID_LIFECYCLE_TIMESTAMPS",
+                )
+            if new_status == "accepted" and confirmed_dt is None:
+                return RelationshipDecision(
+                    False,
+                    "Accepted relationships must include confirmed_at.",
+                    "INVALID_LIFECYCLE_TIMESTAMPS",
+                )
+            if new_status == "ended":
+                if current_status == "pending":
+                    return RelationshipDecision(
+                        False,
+                        "Pending requests cannot be ended before they are accepted.",
+                        "INVALID_STATUS_TRANSITION",
+                    )
+                if confirmed_dt is None:
+                    return RelationshipDecision(
+                        False,
+                        "Ended relationships must preserve a confirmation timestamp.",
+                        "INVALID_LIFECYCLE_TIMESTAMPS",
+                    )
+                if ended_dt is not None and ended_dt < confirmed_dt:
+                    return RelationshipDecision(
+                        False,
+                        "ended_at cannot be earlier than confirmed_at.",
+                        "INVALID_LIFECYCLE_TIMESTAMPS",
+                    )
+            if new_status == "expired" and confirmed_dt is not None and expired_dt is not None and expired_dt < confirmed_dt:
+                return RelationshipDecision(
+                    False,
+                    "expired_at cannot be earlier than confirmed_at.",
+                    "INVALID_LIFECYCLE_TIMESTAMPS",
+                )
 
             base_metadata = self._metadata_from_row(forward_row)
             if metadata is not None:
@@ -1679,7 +1779,11 @@ class RelationshipService:
             )
 
     def cleanup_expired_relationships(self) -> int:
-        """Mark expired temporary relationships. Returns the number of relationships transitioned."""
+        """Mark expired temporary relationships in place.
+
+        Expired rows remain in history with lifecycle_status='expired' so audit/read paths
+        can still inspect them later. Returns the number of directional rows transitioned.
+        """
         now = _utc_now_iso()
         with self._connect() as conn:
             cursor = conn.execute(
@@ -1687,8 +1791,6 @@ class RelationshipService:
                 UPDATE relationships
                 SET status = 'rejected',
                     lifecycle_status = 'expired',
-                    confirmed_at = NULL,
-                    confirmed_by_user_id = NULL,
                     expired_at = ?,
                     rejected_at = NULL,
                     rejected_by_user_id = NULL,

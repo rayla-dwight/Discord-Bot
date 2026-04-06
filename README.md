@@ -49,6 +49,13 @@ Modular Discord bot foundation for an 18+ NSFW pet play server, implemented with
    - `RELATIONSHIP_REQUIRED_ROLES_ACCEPT` (comma-separated role IDs; unset means no role gate)
    - `RELATIONSHIP_REQUIRED_ROLES_END` (comma-separated role IDs; unset means no role gate)
    - `BOT_RUNTIME_OVERRIDES_FILE` (default: `runtime_overrides.local.json`)
+   
+   Role-based env var notes:
+   - `RESTART_ADMIN_ROLE_IDS`: comma-separated Discord role IDs allowed to use `/admin restart`.
+   - `RELATIONSHIP_REQUIRED_ROLES_CREATE`: comma-separated Discord role IDs required for relationship creation when role gating is enabled.
+   - `RELATIONSHIP_REQUIRED_ROLES_ACCEPT`: comma-separated Discord role IDs required for accepting relationship requests when role gating is enabled.
+   - `RELATIONSHIP_REQUIRED_ROLES_END`: comma-separated Discord role IDs required for ending relationships when role gating is enabled.
+   - There is currently no separate standalone `MODERATOR_ROLE_ID` environment variable in the runtime config.
 5. Start the bot:
    - `python -m bot.main`
 
@@ -105,13 +112,24 @@ Built-in note: `trial` is included as a temporary relationship type with a defau
 
 - Python dependency: included via `graphviz` in `pyproject.toml`
 - System dependency: Graphviz must be installed on the host and the `dot` executable must be available on `PATH`
+- Runtime contract: the bot now treats Graphviz as required infrastructure and logs a startup warning if the runtime check fails
 
 Ubuntu example:
 
 ```bash
 sudo apt-get update
 sudo apt-get install -y graphviz
+dot -V
 ```
+
+## Relationship storage and expiration policy
+
+- The current roadmap intentionally keeps the paired forward/reverse row model in SQLite.
+- Relationship read paths now collapse those paired rows into logical records for user/admin views where appropriate.
+- Temporary relationship expiration is an expire-in-place policy, not a hard delete:
+  - rows transition to lifecycle status `expired`,
+  - audit/history fields are preserved,
+  - active views can exclude expired rows while admin/debug/history paths can still inspect them later.
 
 ## Deployment notes (`/admin restart` + systemd)
 

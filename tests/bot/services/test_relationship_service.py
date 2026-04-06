@@ -630,6 +630,66 @@ def test_admin_update_request_normalizes_typed_config_metadata(tmp_path) -> None
         assert row.metadata["attributes"] == {"temporary": True, "active": True, "custom_flag": True}
 
 
+def test_admin_update_request_rejects_invalid_created_at_timestamp(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    create = service.create_request(subject_id=1, relationship_type="owns_pet", object_id=2)
+
+    decision = service.admin_update_request(
+        request_id=create.request_id or "",
+        created_at="not-a-timestamp",
+    )
+
+    assert decision.allowed is False
+    assert decision.reason_code == "INVALID_TIMESTAMP"
+
+
+def test_admin_update_request_rejects_confirmed_before_created(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    create = service.create_request(subject_id=1, relationship_type="owns_pet", object_id=2)
+
+    decision = service.admin_update_request(
+        request_id=create.request_id or "",
+        status="accepted",
+        created_at="2026-02-01T02:00:00+00:00",
+        confirmed_at="2026-02-01T01:00:00+00:00",
+    )
+
+    assert decision.allowed is False
+    assert decision.reason_code == "INVALID_LIFECYCLE_TIMESTAMPS"
+
+
+def test_admin_update_request_rejects_ending_pending_request(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    create = service.create_request(subject_id=1, relationship_type="owns_pet", object_id=2)
+
+    decision = service.admin_update_request(
+        request_id=create.request_id or "",
+        status="ended",
+    )
+
+    assert decision.allowed is False
+    assert decision.reason_code == "INVALID_STATUS_TRANSITION"
+
+
+def test_admin_update_request_preserves_confirmation_history_when_ending(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    create = service.create_request(subject_id=1, relationship_type="owns_pet", object_id=2)
+    assert service.accept_request(request_id=create.request_id or "", confirmer_id=2).allowed is True
+
+    rows_before = service.debug_relationships(request_id=create.request_id)
+    decision = service.admin_update_request(
+        request_id=create.request_id or "",
+        status="ended",
+    )
+
+    assert decision.allowed is True
+    rows_after = service.debug_relationships(request_id=create.request_id)
+    assert {row.status for row in rows_after} == {"ended"}
+    assert {row.confirmed_at for row in rows_after} == {rows_before[0].confirmed_at}
+    assert {row.confirmed_by_user_id for row in rows_after} == {rows_before[0].confirmed_by_user_id}
+    assert all(row.ended_at is not None for row in rows_after)
+
+
 def test_list_relationships_filters_by_direction_status_and_relationship_type(tmp_path) -> None:
     service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
     one = service.create_request(subject_id=100, relationship_type="owns_pet", object_id=200)
@@ -1000,6 +1060,7 @@ def test_cleanup_expired_relationships_marks_even_accepted_history_as_expired(tm
     )
     assert decision.allowed is True
     assert service.accept_request(request_id=decision.request_id or "", confirmer_id=20).allowed is True
+    rows_before = service.debug_relationships(request_id=decision.request_id)
 
     with service._connect() as conn:
         conn.execute(
@@ -1015,6 +1076,8 @@ def test_cleanup_expired_relationships_marks_even_accepted_history_as_expired(tm
     assert len(rows) == 2
     assert {row.status for row in rows} == {"expired"}
     assert all(row.expired_at is not None for row in rows)
+    assert {row.confirmed_at for row in rows} == {rows_before[0].confirmed_at}
+    assert {row.confirmed_by_user_id for row in rows} == {rows_before[0].confirmed_by_user_id}
 
 
 def test_trial_relationship_defaults_to_7_day_expiration(tmp_path) -> None:

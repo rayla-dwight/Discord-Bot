@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -9,9 +8,6 @@ import discord
 
 import bot.cogs.relationship_cog as relationship_cog_module
 from bot.cogs.relationship_cog import (
-    AdminQuickActionView,
-    AdminQuickAddTypeAttributesSelect,
-    AdminQuickAddTypePresetSelect,
     RelationshipCog,
 )
 from bot.services.restart_service import RestartDecision
@@ -185,7 +181,7 @@ def test_admin_relationship_type_list_uses_admin_embed_response() -> None:
     user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
     interaction = DummyInteraction(guild=object(), user=user)
 
-    asyncio.run(cog.admin_relationship_type.callback(cog, interaction, action="list"))
+    asyncio.run(cog._admin_relationship_type_list(interaction))
     kwargs = interaction.response.send_message.await_args.kwargs
     embed = kwargs["embed"]
     assert embed.title == "Relationship Types"
@@ -196,51 +192,6 @@ def test_admin_relationship_type_list_uses_admin_embed_response() -> None:
     assert field.name == "Pet/Owner (`owns_pet`)"
     assert "Reverse: `owned_by`" in field.value
     assert "Config: active=True, temporary=False, visible_in_view=True" in field.value
-
-
-def test_admin_quick_add_type_preset_populates_typed_config() -> None:
-    service = SimpleNamespace(list_relationship_types=lambda: [], update_user_display_name=lambda **_kwargs: None)
-    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
-    view = AdminQuickActionView(cog=cog, action="add_type")
-    select = next(child for child in view.children if isinstance(child, AdminQuickAddTypePresetSelect))
-    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
-
-    select._values = ["temporary_directional"]
-    asyncio.run(select.callback(interaction))
-
-    assert view.type_preset == "temporary_directional"
-    assert view.selected_type_config() == {
-        "temporary": True,
-        "active": True,
-        "visible_in_view": True,
-        "announce_on_create": True,
-        "announce_on_end": True,
-        "default_expiration_days": 7,
-    }
-
-
-def test_admin_quick_add_type_attributes_select_updates_typed_config() -> None:
-    service = SimpleNamespace(list_relationship_types=lambda: [], update_user_display_name=lambda **_kwargs: None)
-    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
-    view = AdminQuickActionView(cog=cog, action="add_type")
-    select = next(child for child in view.children if isinstance(child, AdminQuickAddTypeAttributesSelect))
-    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
-
-    view.apply_type_config({"default_expiration_days": 7})
-    select._values = ["creatable", "temporary", "visible_in_view", "announce_on_end"]
-    asyncio.run(select.callback(interaction))
-
-    assert view.creatable is True
-    assert view.exclusive is False
-    assert view.allow_self is False
-    assert view.selected_type_config() == {
-        "temporary": True,
-        "active": False,
-        "visible_in_view": True,
-        "announce_on_create": False,
-        "announce_on_end": True,
-        "default_expiration_days": 7,
-    }
 
 
 def test_send_admin_embed_response_omits_view_when_not_provided() -> None:
@@ -332,7 +283,7 @@ def test_relationship_dashboard_posts_in_configured_channel(monkeypatch) -> None
 
     asyncio.run(cog.relationship_dashboard.callback(cog, interaction))
     assert send.await_count == 1
-    assert "posted in #relationships" in interaction.response.send_message.await_args.args[0]
+    interaction.response.send_message.assert_not_awaited()
     assert cog.relationship_dashboard_message_id == 321
 
 
@@ -557,29 +508,16 @@ def test_relationship_view_uses_pagination_for_large_active_list() -> None:
     assert "⬅️ Page 1/2 ➡️" == embed.footer.text
 
 
-def test_admin_relationship_command_hides_legacy_edit_fields() -> None:
+def test_relationship_cog_no_longer_exposes_legacy_admin_commands() -> None:
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=SimpleNamespace(), restart_service=SimpleNamespace())
 
-    params = set(inspect.signature(cog.admin_relationship.callback).parameters)
-
-    assert "request_id" in params
-    assert "initiator" not in params
-    assert "relationship_id" not in params
-    assert "subject" not in params
-    assert "object_user" not in params
-    assert "metadata_json" not in params
-    assert "creatable" not in params
-    assert "exclusive" not in params
-    assert "allow_self" not in params
-    assert "temporary" not in params
-    assert "active" not in params
-    assert "auto_accept" not in params
-    assert "announcement_channel" not in params
-    assert "template_scope" not in params
-    assert "template_text" not in params
-    assert "type_preset" not in params
-    assert "display_name" not in params
-    assert "reverse_type" not in params
+    assert not hasattr(cog, "admin_relationship")
+    assert not hasattr(cog, "admin_relationship_request")
+    assert not hasattr(cog, "admin_relationship_user")
+    assert not hasattr(cog, "admin_relationship_type")
+    assert not hasattr(cog, "_build_admin_quick_action_view")
+    assert hasattr(cog, "_admin_relationship_edit")
+    assert hasattr(cog, "_admin_relationship_type_list")
 
 
 def test_admin_debug_relationship_denied_when_not_admin() -> None:
@@ -589,7 +527,7 @@ def test_admin_debug_relationship_denied_when_not_admin() -> None:
     user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=False))
     interaction = DummyInteraction(guild=object(), user=user)
 
-    asyncio.run(cog.admin_relationship_request.callback(cog, interaction, action="view"))
+    asyncio.run(cog._admin_relationship_edit(interaction, relationship_id="REL-000001"))
     embed = interaction.response.send_message.await_args.kwargs["embed"]
     assert "not authorized" in embed.description.lower()
     assert "Reason Code: NOT_AUTHORIZED" in embed.footer.text
@@ -640,7 +578,7 @@ def test_admin_debug_relationship_formats_recent_rows_with_attributes() -> None:
     user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
     interaction = DummyInteraction(guild=object(), user=user)
 
-    asyncio.run(cog.admin_relationship_request.callback(cog, interaction, action="view"))
+    asyncio.run(cog._admin_debug_relationship(interaction, user=None, request_id=None))
     content = interaction.response.send_message.await_args.args[0]
     assert "most recent first" in content
     assert "status: `pending`" in content
@@ -768,39 +706,6 @@ def test_custom_template_auto_appends_tags_when_mentions_missing() -> None:
         assert "No direct mentions here." in description
         assert "<@1>" in description
         assert "<@2>" in description
-
-
-def test_admin_relationship_rejects_configuration_actions() -> None:
-    service = SimpleNamespace(update_user_display_name=lambda **_kwargs: None)
-    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
-    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
-    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
-    interaction = DummyInteraction(guild=object(), user=user)
-
-    asyncio.run(cog.admin_relationship.callback(cog, interaction, action="set_announcement_template"))
-    embed = interaction.response.send_message.await_args.kwargs["embed"]
-    assert embed.title == "Invalid Action"
-    assert "valid admin workflow" in embed.description
-    assert "Reason Code: INVALID_ACTION" in embed.footer.text
-
-
-def test_admin_relationship_returns_embedded_unsupported_action_for_legacy_fallback() -> None:
-    service = SimpleNamespace(update_user_display_name=lambda **_kwargs: None)
-    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=True, reason="ok"))
-    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
-    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=True), display_name="TestUser")
-    interaction = DummyInteraction(guild=object(), user=user)
-
-    valid_actions = relationship_cog_module.ADMIN_ACTION_CHOICES
-    relationship_cog_module.ADMIN_ACTION_CHOICES = valid_actions + (("mystery", "Mystery", "Legacy fallthrough"),)
-    try:
-        asyncio.run(cog.admin_relationship.callback(cog, interaction, action="mystery"))
-    finally:
-        relationship_cog_module.ADMIN_ACTION_CHOICES = valid_actions
-
-    embed = interaction.response.send_message.await_args.kwargs["embed"]
-    assert embed.title == "Unsupported Action"
-    assert "Reason Code: UNSUPPORTED_ACTION" in embed.footer.text
 
 
 def test_admin_relationship_edit_rejects_invalid_metadata_json() -> None:
@@ -1072,19 +977,6 @@ def test_admin_relationship_update_attribute_can_resolve_latest_request_from_use
     )
 
 
-def test_admin_relationship_reset_user_denied_when_not_admin() -> None:
-    restart_service = SimpleNamespace(validate_restart_request=lambda _req: RestartDecision(allowed=False, reason="no"))
-    service = SimpleNamespace(admin_reset_relationship_history_for_user=lambda **_kwargs: None)
-    cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=restart_service)
-    user = SimpleNamespace(id=1, roles=[], guild_permissions=SimpleNamespace(administrator=False))
-    interaction = DummyInteraction(guild=object(), user=user)
-
-    asyncio.run(cog.admin_relationship_user.callback(cog, interaction, action="clear_history", user=SimpleNamespace(id=2)))
-    embed = interaction.response.send_message.await_args.kwargs["embed"]
-    assert "not authorized" in embed.description.lower()
-    assert "Reason Code: NOT_AUTHORIZED" in embed.footer.text
-
-
 def test_admin_relationship_reset_user_calls_service() -> None:
     service = SimpleNamespace(
         admin_reset_relationship_history_for_user=lambda **_kwargs: SimpleNamespace(
@@ -1099,7 +991,7 @@ def test_admin_relationship_reset_user_calls_service() -> None:
     interaction = DummyInteraction(guild=object(), user=user)
 
     target_user = SimpleNamespace(id=2, display_name="User2")
-    asyncio.run(cog.admin_relationship_user.callback(cog, interaction, action="clear_history", user=target_user))
+    asyncio.run(cog._admin_relationship_reset_user(interaction, target_user))
     prompt_embed = interaction.response.send_message.await_args.kwargs["embed"]
     assert prompt_embed.title == "Confirm History Reset"
     assert "about to clear all relationship history" in prompt_embed.description

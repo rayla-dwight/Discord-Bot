@@ -540,6 +540,39 @@ def test_family_tree_command_paginates_large_graph(tmp_path, monkeypatch):
     assert view is not None
 
 
+def test_family_tree_command_large_graph_summary_matches_renderer_input(tmp_path, monkeypatch):
+    cog = make_cog(tmp_path)
+    cog.relationship_service.update_user_display_name(user_id=111, display_name="Root")
+    for offset in range(12):
+        partner_id = 400 + offset
+        cog.relationship_service.update_user_display_name(user_id=partner_id, display_name=f"User{partner_id}")
+        created = cog.relationship_service.create_request(subject_id=111, relationship_type="family", object_id=partner_id)
+        assert created.allowed is True
+        assert cog.relationship_service.accept_request(request_id=created.request_id, confirmer_id=partner_id).allowed is True
+
+    interaction = create_interaction(user_id=111)
+    captured = {}
+
+    def fake_render(**kwargs):
+        captured["entry_count"] = len(kwargs["entries"])
+        captured["max_depth"] = kwargs["max_depth"]
+        return SimpleNamespace(filename="family_tree_111.png", png_bytes=b"large-tree")
+
+    original_file = discord.File
+
+    def fake_file(*, fp, filename):
+        return original_file(fp=io.BytesIO(fp.read()), filename=filename)
+
+    monkeypatch.setattr(relationship_cog_module, "render_family_tree_image", fake_render)
+    monkeypatch.setattr(relationship_cog_module.discord, "File", fake_file)
+
+    asyncio.run(cog.family_tree.callback(cog, interaction, user=None, depth=2))
+
+    assert captured["entry_count"] == 12
+    assert captured["max_depth"] == 2
+    assert "Connected members: `12`" in interaction.response.send_message.await_args.args[0]
+
+
 def test_view_of_other_user_shows_their_relationships(tmp_path):
     """Test view action on other user shows their relationships."""
     cog = make_cog(tmp_path)

@@ -94,7 +94,7 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 1. **[DONE]** Restore green test suite and coverage margin.
 2. **[DONE]** Add regression coverage proving slash-command setup remains guild-scoped to `COMMAND_GUILD_ID`.
 3. **[DONE]** Expanded moderation/report escalation workflow for request-channel `report` interactions with audit metadata.
-4. **[IN_PROGRESS]** Family tree visualization system: `/family_tree` traversal now exists in `bot/services/relationship_service.py`, and the Discord surface is moving to Graphviz-generated image output as the primary runtime contract.
+4. **[IN_PROGRESS]** Family tree visualization system: `/family_tree` now uses Graphviz-generated image output as the primary runtime contract, with startup/runtime checks treating Graphviz as required infrastructure. Remaining work is host-level validation and any final presentation polish after live usage.
 5. **[IN_PROGRESS]** Chaos-style resilience simulations: expand restart/Discord API fault-injection coverage to validate graceful degradation behavior.
 6. **[DONE]** Admin-surface hardening: relationship-type and announcement-template mutation flows remain developer-only.
 7. **[IN_PROGRESS]** Relationship model overhaul: clarify status semantics, promote key metadata to first-class columns, and improve lifecycle/audit fidelity.
@@ -103,13 +103,14 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 ## Future task list
 
 1. **[IN_PROGRESS]** Family tree visualization system with Graphviz image rendering, partner/type/status annotations, and deployment/runtime checks that treat Graphviz as a required dependency.
+   Runtime checks are now in place and documented; remaining work is environment verification on the deployed bot host.
 2. **[TODO]** Startup smoke coverage in staging that validates `/admin restart` plus the first user interaction after boot.
    Unit-level restart smoke coverage already exists in `tests/bot/test_main.py`; this remaining item is environment-level validation.
 3. **[IN_PROGRESS]** Chaos-style restart and Discord API fault simulations for status posting, dashboard rehydration, and request-channel interactions.
    Unit-level coverage exists for several failure paths; remaining work is broader simulation depth and staging/manual validation.
-4. **[TODO]** Final admin ownership cleanup: move or retire legacy admin-only helpers still living in `relationship_cog.py`.
-5. **[TODO]** Operator documentation pass: permissions matrix, migration notes, rollback guidance, and release notes for the `/admin ...` surface.
-6. **[TODO]** Audit trail policy: define moderator log destination, retention, and which destructive actions must emit staff-visible records.
+4. **[IN_PROGRESS]** Final admin ownership cleanup: keep `relationship_cog.py` limited to shared relationship-admin helpers behind the `/admin ...` surface and retire leftover legacy admin-only scaffolding.
+5. **[DONE]** Operator documentation pass: permissions matrix, migration notes, rollback guidance, and release notes for the `/admin ...` surface.
+6. **[DONE]** Audit trail policy: define moderator log destination, retention, and which destructive actions must emit staff-visible records.
 7. **[IN_PROGRESS]** Relationship model refactor planning and migration safety work before major schema changes.
 8. **[TODO]** Push toward 100% automated coverage where reasonable for relationship/admin/restart flows, prioritizing business logic and regression-prone interaction paths.
 
@@ -131,10 +132,11 @@ This workstream is now considered merged into the main development plan rather t
 
 ### Remaining cleanup
 
-1. **[TODO]** Remove or retire legacy admin-only helper/decorator code that still exists behind the new runtime surface.
+1. **[IN_PROGRESS]** Remove or retire legacy admin-only helper/decorator code that still exists behind the new runtime surface.
+   Legacy `admin_relationship*` command objects, empty quick-action constants, and the old quick-action view stub have been removed from `relationship_cog.py`; remaining cleanup is narrowing or moving any leftover admin-only helper code that is no longer shared with `admin_cog.py`.
 2. **[TODO]** Finish the remaining guided/preflight polish for admin workflows that still rely on raw slash parameters.
-3. **[TODO]** Add permissions matrix, migration notes, rollback guidance, and release notes for operators.
-4. **[TODO]** Define final ownership boundaries between `admin_cog.py`, `admin_setup_cog.py`, and remaining admin logic in `relationship_cog.py`.
+3. **[DONE]** Add permissions matrix, migration notes, rollback guidance, and release notes for operators.
+4. **[IN_PROGRESS]** Define final ownership boundaries between `admin_cog.py`, `admin_setup_cog.py`, and remaining admin logic in `relationship_cog.py`.
 
 ---
 
@@ -144,14 +146,15 @@ This workstream is now considered merged into the main development plan rather t
 2. **[IN_PROGRESS]** Promote `request_id`, `initiator_id`, and other core identity fields out of `metadata` into first-class columns.
    Compatibility pass complete: `request_id` and `initiator_id` now exist as first-class columns in `relationships`, with startup backfill for older databases and regression coverage for migration safety.
 3. **[DONE]** Add explicit lifecycle timestamps and actor fields such as `ended_at`, `cancelled_at`, `rejected_at`, `confirmed_by_user_id`, and `ended_by_user_id`.
-4. **[TODO]** Decide whether to keep paired forward/reverse rows or replace them with a single logical relationship record plus directional presentation logic.
+4. **[DONE]** Keep paired forward/reverse rows as the chosen storage model for this roadmap, while continuing to prefer relationship-centric aggregate read models at the service boundary.
 5. **[IN_PROGRESS]** Introduce relationship-centric service read models so cogs do not need to manually collapse/dedupe row pairs.
    Initial aggregate pass complete: the service now exposes relationship records for user/request lookups, and the main relationship view/request-id picker paths prefer those aggregates with compatibility fallbacks for lightweight test doubles.
 6. **[IN_PROGRESS]** Replace `attributes: dict[str, bool]` with a typed relationship-type configuration shape that can express expiration, visibility, and announcement behavior.
    Initial service-layer pass complete: relationship types now carry a typed config object with compatibility shims for legacy `attributes` consumers, plus support for typed expiration/visibility/announcement settings. The admin relationship-type list/debug surfaces and guided add-type preset workflow now also use the typed config shape internally. New relationship rows now persist a `type_config` metadata snapshot and use typed config for view visibility and announcement behavior, with legacy `attributes` retained only as a compatibility mirror.
 7. **[IN_PROGRESS]** Rework admin mutation paths so structural edits re-run invariants instead of directly bypassing lifecycle validation.
-   Service-layer invariant checks now block invalid admin edits that would create self-relationship violations, duplicate active/pending pairs, or exclusive accepted-state conflicts. Remaining work is broader polish and any additional guardrails around timestamp/lifecycle editing semantics.
-8. **[TODO]** Change expiration cleanup from hard-delete-by-default to an explicit archive/expire policy decision.
+   Service-layer invariant checks now block invalid admin edits that would create self-relationship violations, duplicate active/pending pairs, exclusive accepted-state conflicts, and invalid lifecycle/timestamp combinations such as ending a pending request or placing lifecycle timestamps before `created_at`.
+8. **[DONE]** Expiration cleanup now follows an explicit expire-in-place policy.
+   Temporary relationships transition to `expired` while preserving history instead of being hard-deleted during normal cleanup.
 9. **[DONE]** Add migration and regression coverage that pins current behavior before a schema redesign begins.
 
 ---

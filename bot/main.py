@@ -7,6 +7,7 @@ import discord
 from discord.ext import commands
 
 from bot.utils.ephemeral import EphemeralMessageManager, send_managed_ephemeral
+from bot.utils.family_tree_renderer import FamilyTreeRenderUnavailable, ensure_graphviz_runtime
 from bot.services.status_service import StatusService
 from bot.services.relationship_service import RelationshipService
 from bot.services.restart_service import RestartService
@@ -99,6 +100,12 @@ class AdoptionBot(commands.Bot):
         await self.tree.sync(guild=command_guild)
         self._commands_synced = True
         logger.info("Synced slash commands once to guild_id=%s", self.command_guild_id)
+        try:
+            ensure_graphviz_runtime()
+        except FamilyTreeRenderUnavailable as exc:
+            logger.warning("Family tree rendering runtime check failed during startup: %s", exc)
+        else:
+            logger.info("Family tree rendering runtime check passed.")
         has_pending_restart_ack = getattr(self.status_service, "has_pending_restart_ack", lambda: False)
         if has_pending_restart_ack():
             self._restart_status_watchdog = asyncio.create_task(self._watch_pending_restart_status())
