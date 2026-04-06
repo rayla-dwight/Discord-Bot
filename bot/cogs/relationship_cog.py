@@ -1323,7 +1323,7 @@ class RelationshipCog(commands.Cog):
         embed = discord.Embed(title=title, description=description, color=color)
         try:
             await channel.send(embed=embed)
-        except (discord.HTTPException, discord.Forbidden):
+        except (discord.HTTPException, discord.Forbidden, discord.NotFound):
             logger.warning(
                 "Failed to send relationship update. guild_id=%s channel_id=%s title=%s",
                 guild.id,
@@ -1384,7 +1384,7 @@ class RelationshipCog(commands.Cog):
         )
         try:
             await channel.send(embed=embed)
-        except (discord.HTTPException, discord.Forbidden):
+        except (discord.HTTPException, discord.Forbidden, discord.NotFound):
             logger.warning(
                 "Failed to send relationship report escalation. guild_id=%s channel_id=%s request_id=%s audit_id=%s",
                 guild.id,

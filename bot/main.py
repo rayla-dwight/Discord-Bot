@@ -104,6 +104,8 @@ class AdoptionBot(commands.Bot):
             ensure_graphviz_runtime()
         except FamilyTreeRenderUnavailable as exc:
             logger.warning("Family tree rendering runtime check failed during startup: %s", exc)
+        except Exception:
+            logger.warning("Unexpected family tree runtime check failure during startup.", exc_info=True)
         else:
             logger.info("Family tree rendering runtime check passed.")
         has_pending_restart_ack = getattr(self.status_service, "has_pending_restart_ack", lambda: False)
@@ -189,10 +191,18 @@ class AdoptionBot(commands.Bot):
             f"If this keeps happening, contact staff with correlation ID `{correlation_id}`."
         )
 
-        if interaction.response.is_done():
+        try:
+            if interaction.response.is_done():
+                await send_managed_ephemeral(interaction, content=message)
+                return
             await send_managed_ephemeral(interaction, content=message)
-            return
-        await send_managed_ephemeral(interaction, content=message)
+        except Exception:
+            logger.warning(
+                "Failed to send app-command error response. correlation_id=%s command=%s",
+                correlation_id,
+                command_name,
+                exc_info=True,
+            )
 
     async def close(self) -> None:
         try:
