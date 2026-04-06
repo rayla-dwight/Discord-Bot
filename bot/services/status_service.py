@@ -47,6 +47,7 @@ class StatusService:
         self._retry_backoff_seconds = retry_backoff_seconds
         self._runtime_state_file = Path(runtime_state_file or os.getenv("STATUS_RUNTIME_STATE_FILE", "status_runtime_state.json"))
         self._git_pull_log_file = Path(git_pull_log_file or os.getenv("GIT_PULL_LOG_FILE", "/home/ubuntu/adoption_bot/git_pull.log"))
+        self._boot_started_at = self._now_iso()
 
     async def _run_with_http_retries(self, operation: str, action: Callable[[], Awaitable[T]]) -> T:
         attempt = 0
@@ -309,7 +310,7 @@ class StatusService:
 
     def _build_online_status_content(self) -> str:
         state = self._load_runtime_state()
-        start_time = state.get("current_start_time", self._now_iso())
+        start_time = self._boot_started_at
         state["current_start_time"] = start_time
         state["last_online_at"] = self._now_iso()
         self._save_runtime_state(state)

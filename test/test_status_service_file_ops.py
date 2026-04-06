@@ -53,6 +53,24 @@ def test_build_online_status_content_updates_state(tmp_path):
     assert "last_online_at" in data
 
 
+def test_build_online_status_content_replaces_stale_start_time_with_current_boot(tmp_path):
+    state_file = tmp_path / "state.json"
+    state_file.write_text(json.dumps({"current_start_time": "2026-04-01T00:00:00+00:00"}), encoding="utf-8")
+    svc = StatusService(
+        status_message_id_file=str(tmp_path / "status_id.txt"),
+        runtime_state_file=str(state_file),
+        git_pull_log_file=str(tmp_path / "git.log"),
+    )
+    svc._boot_started_at = "2026-04-05T23:59:59+00:00"
+
+    content = svc._build_online_status_content()
+
+    assert "2026-04-05T23:59:59+00:00" in content
+    assert "2026-04-01T00:00:00+00:00" not in content
+    data = json.loads(state_file.read_text(encoding="utf-8"))
+    assert data["current_start_time"] == "2026-04-05T23:59:59+00:00"
+
+
 def test_load_runtime_state_invalid_and_non_dict(tmp_path):
     state_file = tmp_path / "state.json"
     # write invalid json
