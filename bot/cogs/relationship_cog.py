@@ -1253,8 +1253,7 @@ class RelationshipCog(commands.Cog):
                 if row.subject_id == perspective_user_id
                 else self._reverse_relationship_display_name(str(row.relationship_type))
             )
-            created_at = getattr(row, "created_at", None) or ""
-            since = str(created_at)[:10]
+            since = self._format_timestamp(getattr(row, "created_at", None))
             status = str(getattr(row, "status", "") or "")[:9]
             request_id = self._row_request_id(row)
             partner = display_names.get(partner_id, f"<@{partner_id}>")
@@ -1262,7 +1261,7 @@ class RelationshipCog(commands.Cog):
             lines.append(f"Status: `{status}`")
             if isinstance(request_id, str) and request_id:
                 lines.append(f"Relationship ID: `{request_id}`")
-            lines.append(f"Since: `{since}`")
+            lines.append(f"Since: {since}")
             if index < start_index + len(rows) - 1:
                 lines.append("")
 

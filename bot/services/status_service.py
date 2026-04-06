@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import logging
-import os
 import asyncio
 import json
+import logging
+import os
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from collections.abc import Awaitable, Callable
 from typing import Protocol, TypeVar
 
 import discord
@@ -112,6 +112,16 @@ class StatusService:
     @staticmethod
     def _now_iso() -> str:
         return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+    @staticmethod
+    def _format_discord_timestamp(raw_value: str | None, *, style: str = "F") -> str:
+        if raw_value is None:
+            return "unknown"
+        try:
+            parsed = datetime.fromisoformat(raw_value.replace("Z", "+00:00"))
+        except ValueError:
+            return raw_value
+        return f"<t:{int(parsed.timestamp())}:{style}>"
 
     def _load_runtime_state(self) -> dict[str, str]:
         if not self._runtime_state_file.exists():
@@ -319,13 +329,13 @@ class StatusService:
         restart_reason = state.get("last_restart_reason", "unknown")
         error_at = state.get("last_error_at")
         error = state.get("last_error", "none")
-        error_text = f"{error_at} — {error}" if error_at else error
+        error_text = f"{self._format_discord_timestamp(error_at)} - {error}" if error_at else error
         git_pull = self._last_successful_git_pull()
 
         return (
             "✅ Bot is online\n"
-            f"• Start time (UTC): {start_time}\n"
-            f"• Last restart time (UTC): {restart_time}\n"
+            f"• Start time: {self._format_discord_timestamp(start_time)}\n"
+            f"• Last restart time: {self._format_discord_timestamp(restart_time)}\n"
             f"• Last restart reason: {restart_reason}\n"
             f"• Last error: {error_text}\n"
             f"• Last successful git pull: {git_pull}"
@@ -406,7 +416,7 @@ class StatusService:
             state["last_restart_initiated_by"] = str(initiated_by)
         self._save_runtime_state(state)
         suffix = f" by <@{initiated_by}>" if initiated_by else ""
-        await self.update_status(channel, f"🔄 Bot is restarting{suffix}…")
+        await self.update_status(channel, f"🔄 Bot is restarting{suffix}...")
 
     async def report_shutdown_complete(self, channel: StatusChannel) -> None:
         await self.update_status(channel, "🛑 Bot is now offline.")

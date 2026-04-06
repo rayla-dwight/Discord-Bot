@@ -65,10 +65,37 @@ def test_build_online_status_content_replaces_stale_start_time_with_current_boot
 
     content = svc._build_online_status_content()
 
-    assert "2026-04-05T23:59:59+00:00" in content
+    assert "<t:1775433599:F>" in content
     assert "2026-04-01T00:00:00+00:00" not in content
     data = json.loads(state_file.read_text(encoding="utf-8"))
     assert data["current_start_time"] == "2026-04-05T23:59:59+00:00"
+
+
+def test_build_online_status_content_uses_discord_timestamp_tags(tmp_path):
+    state_file = tmp_path / "state.json"
+    state_file.write_text(
+        json.dumps(
+            {
+                "last_restart_time": "2026-04-06T00:01:02+00:00",
+                "last_restart_reason": "Manual /admin restart command",
+                "last_error_at": "2026-04-06T00:03:04+00:00",
+                "last_error": "boom",
+            }
+        ),
+        encoding="utf-8",
+    )
+    svc = StatusService(
+        status_message_id_file=str(tmp_path / "status_id.txt"),
+        runtime_state_file=str(state_file),
+        git_pull_log_file=str(tmp_path / "git.log"),
+    )
+    svc._boot_started_at = "2026-04-05T23:59:59+00:00"
+
+    content = svc._build_online_status_content()
+
+    assert "• Start time: <t:1775433599:F>" in content
+    assert "• Last restart time: <t:1775433662:F>" in content
+    assert "• Last error: <t:1775433784:F> - boom" in content
 
 
 def test_report_shutdown_start_persists_restart_metadata(tmp_path):

@@ -182,6 +182,7 @@ def test_relationship_view_includes_readable_details() -> None:
     assert "<@200>" in embed.description
     assert "owns_pet" in embed.description
     assert "Relationship ID: `REL-000042`" in embed.description
+    assert "Since: <t:1767225600:f>" in embed.description
     assert "```" not in embed.description
     assert kwargs["view"] is not None
     assert any(getattr(item, "placeholder", "") == "Choose which relationships to view..." for item in kwargs["view"].children)
@@ -222,6 +223,16 @@ def test_relationship_view_hides_types_marked_not_visible() -> None:
     asyncio.run(cog.relationship.callback(cog, interaction, action="view"))
 
     assert "No relationships found" in interaction.response.send_message.await_args.args[0]
+
+
+def test_relationship_timestamp_formatter_uses_discord_tags() -> None:
+    cog = RelationshipCog(
+        bot=SimpleNamespace(),
+        relationship_service=SimpleNamespace(),
+        restart_service=SimpleNamespace(),
+    )
+
+    assert cog._format_timestamp("2026-04-02T12:34:56Z") == "<t:1775133296:f>"
 
 
 def test_admin_relationship_type_list_uses_admin_embed_response() -> None:
