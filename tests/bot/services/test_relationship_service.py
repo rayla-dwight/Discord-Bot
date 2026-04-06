@@ -700,6 +700,47 @@ def test_list_relationship_records_orders_newest_first(tmp_path) -> None:
     assert records[1].request_id == older.request_id
 
 
+def test_build_family_tree_traverses_accepted_relationship_component(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    service.update_user_display_name(user_id=1, display_name="Root")
+    service.update_user_display_name(user_id=2, display_name="BranchA")
+    service.update_user_display_name(user_id=3, display_name="BranchB")
+
+    first = service.create_request(subject_id=1, relationship_type="owns_pet", object_id=2)
+    second = service.create_request(subject_id=2, relationship_type="family", object_id=3)
+    assert first.allowed is True
+    assert second.allowed is True
+    assert service.accept_request(request_id=first.request_id or "", confirmer_id=2).allowed is True
+    assert service.accept_request(request_id=second.request_id or "", confirmer_id=3).allowed is True
+
+    entries = service.build_family_tree(user_id=1, max_depth=3)
+
+    assert len(entries) == 2
+    assert entries[0].depth == 1
+    assert entries[0].source_user_id == 1
+    assert entries[0].target_user_id == 2
+    assert entries[0].status == "accepted"
+    assert entries[1].depth == 2
+    assert entries[1].source_user_id == 2
+    assert entries[1].target_user_id == 3
+    assert entries[1].relationship_type == "family"
+
+
+def test_build_family_tree_honors_depth_limit(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    first = service.create_request(subject_id=1, relationship_type="owns_pet", object_id=2)
+    second = service.create_request(subject_id=2, relationship_type="family", object_id=3)
+    assert first.allowed is True
+    assert second.allowed is True
+    assert service.accept_request(request_id=first.request_id or "", confirmer_id=2).allowed is True
+    assert service.accept_request(request_id=second.request_id or "", confirmer_id=3).allowed is True
+
+    entries = service.build_family_tree(user_id=1, max_depth=1)
+
+    assert len(entries) == 1
+    assert entries[0].target_user_id == 2
+
+
 def test_debug_relationships_filters_by_user_id(tmp_path) -> None:
     service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
     first = service.create_request(subject_id=1, relationship_type="owns_pet", object_id=2)

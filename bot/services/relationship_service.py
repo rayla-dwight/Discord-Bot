@@ -257,6 +257,18 @@ class RelationshipRecord:
     row_ids: tuple[int, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class FamilyTreeEntry:
+    depth: int
+    source_user_id: int
+    target_user_id: int
+    relationship_type: str
+    reverse_relationship_type: str | None
+    status: RelationshipStatus
+    request_id: str | None
+    created_at: str
+
+
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -1143,6 +1155,47 @@ class RelationshipService:
                 rows = [row for row in rows if row.relationship_type == relationship_type]
             perspective_user_id = None
         return self._build_relationship_records(rows=rows, perspective_user_id=perspective_user_id)
+
+    def build_family_tree(self, *, user_id: int, max_depth: int = 3) -> list[FamilyTreeEntry]:
+        normalized_depth = max(1, min(max_depth, 5))
+        entries: list[FamilyTreeEntry] = []
+        queued_users: list[tuple[int, int]] = [(user_id, 0)]
+        visited_users: set[int] = {user_id}
+        seen_request_ids: set[str] = set()
+
+        while queued_users:
+            current_user_id, current_depth = queued_users.pop(0)
+            if current_depth >= normalized_depth:
+                continue
+
+            records = self.list_relationship_records(user_id=current_user_id, status="accepted")
+            for record in records:
+                request_id = record.request_id
+                if isinstance(request_id, str) and request_id:
+                    if request_id in seen_request_ids:
+                        continue
+                    seen_request_ids.add(request_id)
+
+                partner_id = record.object_id if record.subject_id == current_user_id else record.subject_id
+                entries.append(
+                    FamilyTreeEntry(
+                        depth=current_depth + 1,
+                        source_user_id=current_user_id,
+                        target_user_id=partner_id,
+                        relationship_type=record.relationship_type,
+                        reverse_relationship_type=record.reverse_relationship_type,
+                        status=record.status,
+                        request_id=record.request_id,
+                        created_at=record.created_at,
+                    )
+                )
+
+                if partner_id not in visited_users:
+                    visited_users.add(partner_id)
+                    queued_users.append((partner_id, current_depth + 1))
+
+        entries.sort(key=lambda entry: (entry.depth, entry.created_at, entry.request_id or ""))
+        return entries
 
     def import_legacy_adoption_relationships(self, *, legacy_db_path: str) -> LegacyImportResult:
         scanned_rows = 0

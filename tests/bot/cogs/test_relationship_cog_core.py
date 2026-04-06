@@ -430,6 +430,46 @@ def test_relationship_view_filter_can_switch_to_history(tmp_path):
     assert "<@222>" in edited_embed.description
 
 
+def test_family_tree_command_shows_empty_tree_state(tmp_path):
+    cog = make_cog(tmp_path)
+    interaction = create_interaction(user_id=111)
+
+    asyncio.run(cog.family_tree.callback(cog, interaction, user=None, depth=3))
+
+    assert interaction.response.send_message.called
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert "Family Tree" in embed.title
+    assert "No accepted family-tree relationships found" in embed.description
+
+
+def test_family_tree_command_shows_connected_relationships(tmp_path):
+    cog = make_cog(tmp_path)
+    cog.relationship_service.update_user_display_name(user_id=111, display_name="Root")
+    cog.relationship_service.update_user_display_name(user_id=222, display_name="Child")
+    cog.relationship_service.update_user_display_name(user_id=333, display_name="Cousin")
+
+    first = cog.relationship_service.create_request(subject_id=111, relationship_type="owns_pet", object_id=222)
+    second = cog.relationship_service.create_request(subject_id=222, relationship_type="family", object_id=333)
+    assert first.allowed is True
+    assert second.allowed is True
+    assert cog.relationship_service.accept_request(request_id=first.request_id, confirmer_id=222).allowed is True
+    assert cog.relationship_service.accept_request(request_id=second.request_id, confirmer_id=333).allowed is True
+
+    interaction = create_interaction(user_id=111)
+
+    asyncio.run(cog.family_tree.callback(cog, interaction, user=None, depth=3))
+
+    assert interaction.response.send_message.called
+    kwargs = interaction.response.send_message.await_args.kwargs
+    embed = kwargs["embed"]
+    assert "Family Tree" in embed.title
+    assert "Depth 1" in embed.description
+    assert "Depth 2" in embed.description
+    assert "Pet/Owner" in embed.description
+    assert "Family" in embed.description
+    assert kwargs["view"] is not None
+
+
 def test_view_of_other_user_shows_their_relationships(tmp_path):
     """Test view action on other user shows their relationships."""
     cog = make_cog(tmp_path)
