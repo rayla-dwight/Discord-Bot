@@ -4,6 +4,7 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import bot.cogs.admin_config_ui as admin_config_ui
 from bot.cogs.admin_setup_cog import AdminSetupCog, OverrideValueModal, VariableSelect, VariableSelectView
 from bot.services.restart_service import RestartDecision
 
@@ -69,7 +70,7 @@ def test_get_current_value_and_get_overrides(monkeypatch) -> None:
 
 def test_variable_select_excludes_sensitive_keys() -> None:
     cog = AdminSetupCog(bot=SimpleNamespace(), restart_service=SimpleNamespace())
-    select = VariableSelect(cog=cog)
+    select = VariableSelect(owner=cog)
     option_values = {option.value for option in select.options}
     assert "DISCORD_BOT_TOKEN" not in option_values
 
@@ -79,15 +80,15 @@ def test_variable_select_and_modal_submit(monkeypatch) -> None:
     monkeypatch.setattr(cog, "get_current_value", lambda _k: "old")
     monkeypatch.setattr(cog, "get_overrides", lambda: {"LOG_LEVEL": "INFO"})
 
-    select = VariableSelect(cog=cog)
+    select = VariableSelect(owner=cog)
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
     select._values = ["LOG_LEVEL"]
     asyncio.run(select.callback(interaction))
     interaction.response.send_modal.assert_awaited_once()
 
-    modal = OverrideValueModal(key="LOG_LEVEL", current_value="INFO", cog=cog)
+    modal = OverrideValueModal(key="LOG_LEVEL", current_value="INFO", owner=cog)
     modal.value._value = "DEBUG"
-    monkeypatch.setattr("bot.cogs.admin_setup_cog.save_runtime_overrides", lambda _o: "x.json")
+    monkeypatch.setattr(admin_config_ui, "save_runtime_overrides", lambda _o: "x.json")
     submit_interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
     asyncio.run(modal.on_submit(submit_interaction))
     submit_interaction.response.send_message.assert_awaited_once()
@@ -98,7 +99,7 @@ def test_variable_select_and_modal_submit(monkeypatch) -> None:
 
 def test_modal_rejects_invalid_value(monkeypatch) -> None:
     cog = AdminSetupCog(bot=SimpleNamespace(), restart_service=SimpleNamespace())
-    modal = OverrideValueModal(key="STATUS_CHANNEL_ID", current_value="", cog=cog)
+    modal = OverrideValueModal(key="STATUS_CHANNEL_ID", current_value="", owner=cog)
     modal.value._value = "not-int"
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
     asyncio.run(modal.on_submit(interaction))
@@ -111,5 +112,5 @@ def test_modal_rejects_invalid_value(monkeypatch) -> None:
 
 def test_variable_select_view_contains_selector() -> None:
     cog = AdminSetupCog(bot=SimpleNamespace(), restart_service=SimpleNamespace())
-    view = VariableSelectView(cog=cog)
+    view = VariableSelectView(owner=cog)
     assert len(view.children) == 1

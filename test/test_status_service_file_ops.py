@@ -71,6 +71,32 @@ def test_build_online_status_content_replaces_stale_start_time_with_current_boot
     assert data["current_start_time"] == "2026-04-05T23:59:59+00:00"
 
 
+def test_report_shutdown_start_persists_restart_metadata(tmp_path):
+    state_file = tmp_path / "state.json"
+    svc = StatusService(
+        status_message_id_file=str(tmp_path / "status_id.txt"),
+        runtime_state_file=str(state_file),
+        git_pull_log_file=str(tmp_path / "git.log"),
+    )
+    recorded = []
+
+    async def fake_update(_channel, content: str):
+        recorded.append(content)
+
+    svc.update_status = fake_update  # type: ignore[method-assign]
+    svc._now_iso = staticmethod(lambda: "2026-04-06T00:01:02+00:00")  # type: ignore[method-assign]
+
+    import asyncio
+
+    asyncio.run(svc.report_shutdown_start(object(), initiated_by=123, reason="Manual /admin restart command"))
+
+    data = json.loads(state_file.read_text(encoding="utf-8"))
+    assert data["last_restart_time"] == "2026-04-06T00:01:02+00:00"
+    assert data["last_restart_reason"] == "Manual /admin restart command"
+    assert data["last_restart_initiated_by"] == "123"
+    assert recorded == [f"{recorded[0][:1]} Bot is restarting by <@123>{recorded[0][-1:]}"]
+
+
 def test_load_runtime_state_invalid_and_non_dict(tmp_path):
     state_file = tmp_path / "state.json"
     # write invalid json

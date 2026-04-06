@@ -2121,7 +2121,7 @@ class RelationshipCog(commands.Cog):
         target: discord.User,
         relationship_type: str,
         request_id: str,
-    ) -> None:
+    ) -> bool:
         channel = interaction.guild.get_channel(self.relationship_requests_channel_id) if interaction.guild else None
         if channel is None:
             logger.warning(
@@ -2130,7 +2130,7 @@ class RelationshipCog(commands.Cog):
                 self.relationship_requests_channel_id,
                 request_id,
             )
-            return
+            return False
 
         user_facing_relationship_type = self.relationship_service.get_relationship_display_name(relationship_type)
         embed = discord.Embed(
@@ -2143,11 +2143,22 @@ class RelationshipCog(commands.Cog):
         )
         embed.add_field(name="Relationship ID", value=request_id, inline=False)
 
-        await channel.send(
-            content=f"{target.mention} you have a pending relationship request.",
-            embed=embed,
-            view=RelationshipRequestActionView(request_id=request_id, target_id=target.id),
-        )
+        try:
+            await channel.send(
+                content=f"{target.mention} you have a pending relationship request.",
+                embed=embed,
+                view=RelationshipRequestActionView(request_id=request_id, target_id=target.id),
+            )
+        except (discord.HTTPException, discord.Forbidden, discord.NotFound):
+            logger.warning(
+                "Failed to post relationship request message. guild_id=%s channel_id=%s request_id=%s",
+                getattr(interaction.guild, "id", None),
+                self.relationship_requests_channel_id,
+                request_id,
+                exc_info=True,
+            )
+            return False
+        return True
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:

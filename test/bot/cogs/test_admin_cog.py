@@ -217,6 +217,27 @@ def test_admin_relationship_user_clear_history_opens_confirmation(monkeypatch) -
     assert interaction.response.send_message.await_args.kwargs["view"] is not None
 
 
+def test_confirm_clear_relationship_history_delegates_to_relationship_cog() -> None:
+    relationship_cog = SimpleNamespace(
+        _admin_relationship_reset_user=AsyncMock(),
+        relationship_service=SimpleNamespace(update_user_display_name=lambda **_kwargs: None),
+    )
+    bot = SimpleNamespace(get_cog=lambda name: relationship_cog if name == "RelationshipCog" else None)
+    cog = AdminCog(bot=bot, restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
+    user = SimpleNamespace(id=2, display_name="User2")
+
+    asyncio.run(
+        cog._confirm_clear_relationship_history(
+            interaction,
+            audit_id="MODUSER-12345678",
+            user=user,
+        )
+    )
+
+    relationship_cog._admin_relationship_reset_user.assert_awaited_once_with(interaction, user, confirmed=True)
+
+
 def test_admin_relationship_create_delegates_to_relationship_cog(monkeypatch) -> None:
     relationship_cog = SimpleNamespace(
         _admin_relationship_create_for_users=AsyncMock(),

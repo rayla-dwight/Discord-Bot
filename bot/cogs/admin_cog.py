@@ -8,7 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot.cogs.admin_setup_cog import VariableSelectView
+from bot.cogs.admin_config_ui import VariableSelectView
 from bot.cogs.relationship_cog import RelationshipCog
 from bot.services.restart_service import RestartRequest, RestartService
 from bot.utils.admin_ui import build_admin_embed, generate_admin_audit_id
@@ -269,20 +269,14 @@ class AdminRelationshipUserPicker(discord.ui.UserSelect):
     async def callback(self, interaction: discord.Interaction) -> None:
         selected_user = self.values[0]
         self.cog._sync_display_names(interaction.user, selected_user)
-        relationship_cog = self.cog._relationship_cog()
         if self.mode == "view":
-            await relationship_cog._admin_debug_relationship(interaction, user=selected_user, request_id=None)
+            await self.cog._run_relationship_request_view(interaction, user=selected_user, request_id=None)
             return
         if self.mode == "request_view":
-            await relationship_cog._admin_debug_relationship(interaction, user=selected_user, request_id=None)
+            await self.cog._run_relationship_request_view(interaction, user=selected_user, request_id=None)
             return
         if self.mode == "approve_latest":
-            request_id = relationship_cog._latest_request_id_for_user(selected_user.id)
-            await relationship_cog._admin_relationship_approve_for_user(
-                interaction,
-                request_id=request_id,
-                approver=selected_user,
-            )
+            await self.cog._run_relationship_approve(interaction, request_id=None, user=selected_user)
             return
         if self.mode == "request_update":
             await interaction.response.edit_message(
@@ -297,7 +291,7 @@ class AdminRelationshipUserPicker(discord.ui.UserSelect):
                 view=AdminRelationshipRequestUpdateView(cog=self.cog, user=selected_user),
             )
             return
-        await relationship_cog._admin_relationship_reset_user(interaction, user=selected_user)
+        await self.cog._confirm_clear_relationship_history_prompt(interaction, user=selected_user)
 
 
 class AdminRelationshipUserPickerView(discord.ui.View):
@@ -313,11 +307,9 @@ class AdminRelationshipRequestUpdateView(discord.ui.View):
         self.user = user
 
     async def _run_update(self, interaction: discord.Interaction, *, attribute: str, attribute_value: str) -> None:
-        relationship_cog = self.cog._relationship_cog()
-        request_id = relationship_cog._latest_request_id_for_user(self.user.id)
-        await relationship_cog._admin_relationship_update_attribute(
+        await self.cog._run_relationship_request_update(
             interaction=interaction,
-            request_id=request_id,
+            request_id=None,
             user=self.user,
             attribute=attribute,
             attribute_value=attribute_value,
@@ -352,7 +344,7 @@ class AdminRelationshipSpecificRequestUpdateView(discord.ui.View):
         self.user = user
 
     async def _run_update(self, interaction: discord.Interaction, *, attribute: str, attribute_value: str) -> None:
-        await self.cog._relationship_cog()._admin_relationship_update_attribute(
+        await self.cog._run_relationship_request_update(
             interaction=interaction,
             request_id=self.request_id,
             user=self.user,
@@ -417,17 +409,11 @@ class AdminRelationshipRequestPicker(discord.ui.Select):
             )
             return
 
-        relationship_cog = self.cog._relationship_cog()
         if self.mode == "request_view_specific":
-            await relationship_cog._admin_debug_relationship(interaction, user=None, request_id=request_id)
+            await self.cog._run_relationship_request_view(interaction, user=None, request_id=request_id)
             return
         if self.mode == "approve_specific":
-            approver = self.cog._request_participant_for_action(request_id, role="approver")
-            await relationship_cog._admin_relationship_approve_for_user(
-                interaction,
-                request_id=request_id,
-                approver=approver,
-            )
+            await self.cog._run_relationship_approve(interaction, request_id=request_id, user=None)
             return
 
         scoped_user = self.cog._request_participant_for_action(request_id, role="subject")
@@ -704,6 +690,111 @@ class AdminCog(commands.Cog):
         display_name = relationship_cog.relationship_service.get_user_display_name(user_id=participant_id) or f"User {participant_id}"
         return SimpleNamespace(id=participant_id, display_name=display_name)
 
+    async def _run_relationship_create(
+        self,
+        interaction: discord.Interaction,
+        *,
+        user: discord.User,
+        target_user: discord.User,
+        relationship_type: str,
+    ) -> None:
+        await self._relationship_cog()._admin_relationship_create_for_users(
+            interaction,
+            initiator=user,
+            target=target_user,
+            relationship_type=relationship_type,
+        )
+
+    async def _run_relationship_request_view(
+        self,
+        interaction: discord.Interaction,
+        *,
+        user: discord.User | None,
+        request_id: str | None,
+    ) -> None:
+        await self._relationship_cog()._admin_debug_relationship(interaction, user=user, request_id=request_id)
+
+    async def _run_relationship_approve(
+        self,
+        interaction: discord.Interaction,
+        *,
+        request_id: str | None,
+        user: discord.User | None,
+    ) -> None:
+        approver = user
+        if request_id is not None and approver is None:
+            relationship_service = getattr(self._relationship_cog(), "relationship_service", None)
+            if hasattr(relationship_service, "debug_relationships"):
+                approver = self._request_participant_for_action(request_id, role="approver")
+        await self._relationship_cog()._admin_relationship_approve_for_user(
+            interaction,
+            request_id=request_id,
+            approver=approver,
+        )
+
+    async def _run_relationship_request_update(
+        self,
+        interaction: discord.Interaction,
+        *,
+        request_id: str | None,
+        user: discord.User | None,
+        attribute: str,
+        attribute_value: str,
+    ) -> None:
+        await self._relationship_cog()._admin_relationship_update_attribute(
+            interaction=interaction,
+            request_id=request_id,
+            user=user,
+            attribute=attribute,
+            attribute_value=attribute_value,
+        )
+
+    async def _run_relationship_type_list(self, interaction: discord.Interaction) -> None:
+        await self._relationship_cog()._admin_relationship_type_list(interaction)
+
+    async def _run_relationship_history_reset(
+        self,
+        interaction: discord.Interaction,
+        *,
+        user: discord.User,
+    ) -> None:
+        await self._relationship_cog()._admin_relationship_reset_user(interaction, user, confirmed=True)
+
+    async def _confirm_clear_relationship_history_prompt(
+        self,
+        interaction: discord.Interaction,
+        *,
+        user: discord.User,
+    ) -> None:
+        audit_id = generate_admin_audit_id(prefix="MODUSER")
+        await self._send_ephemeral(
+            interaction,
+            embed=build_admin_embed(
+                title="Confirm History Reset",
+                description=(
+                    f"You are about to clear all relationship history for <@{user.id}>.\n"
+                    "This action is destructive and cannot be undone."
+                ),
+                style="warning",
+                action="moderator.relationship.user-clear-history",
+                reason_code="CONFIRMATION_REQUIRED",
+                audit_id=audit_id,
+                next_step="Confirm below to continue, or cancel to keep the user's history intact.",
+            ),
+            view=AdminActionConfirmView(
+                owner_id=interaction.user.id,
+                action="moderator.relationship.user-clear-history",
+                audit_id=audit_id,
+                confirm_label="Confirm Reset",
+                confirm_style=discord.ButtonStyle.danger,
+                confirm_callback=lambda confirm_interaction: self._confirm_clear_relationship_history(
+                    confirm_interaction,
+                    audit_id=audit_id,
+                    user=user,
+                ),
+            ),
+        )
+
     async def _config_key_autocomplete(
         self, _interaction: discord.Interaction, current: str
     ) -> list[app_commands.Choice[str]]:
@@ -722,23 +813,22 @@ class AdminCog(commands.Cog):
     async def _request_id_autocomplete(
         self, interaction: discord.Interaction, current: str
     ) -> list[app_commands.Choice[str]]:
-        relationship_cog = self._relationship_cog()
         query = current.lower().strip()
         scoped_user = getattr(getattr(interaction, "namespace", None), "user", None)
-        if scoped_user is None:
-            request_ids = relationship_cog._collect_request_ids_for_autocomplete(interaction)
-        else:
-            request_ids = []
-            seen: set[str] = set()
-            for row in self._request_picker_rows():
-                if scoped_user.id not in {getattr(row, "subject_id", None), getattr(row, "object_id", None)}:
-                    continue
-                metadata = getattr(row, "metadata", {})
-                request_id = metadata.get("request_id") if isinstance(metadata, dict) else None
-                if not isinstance(request_id, str) or request_id in seen:
-                    continue
-                seen.add(request_id)
-                request_ids.append(request_id)
+        request_ids = []
+        seen: set[str] = set()
+        for row in self._request_picker_rows():
+            if scoped_user is not None and scoped_user.id not in {
+                getattr(row, "subject_id", None),
+                getattr(row, "object_id", None),
+            }:
+                continue
+            metadata = getattr(row, "metadata", {})
+            request_id = metadata.get("request_id") if isinstance(metadata, dict) else None
+            if not isinstance(request_id, str) or request_id in seen:
+                continue
+            seen.add(request_id)
+            request_ids.append(request_id)
         return [
             app_commands.Choice(name=request_id, value=request_id)
             for request_id in request_ids
@@ -826,18 +916,7 @@ class AdminCog(commands.Cog):
         audit_id: str,
         user: discord.User,
     ) -> None:
-        decision = self._relationship_cog().relationship_service.admin_reset_relationship_history_for_user(user_id=user.id)
-        await interaction.response.edit_message(
-            embed=build_admin_embed(
-                title="Relationship History Reset" if getattr(decision, "allowed", True) else "History Reset Result",
-                description=decision.reason,
-                style="success" if getattr(decision, "allowed", True) else "error",
-                action="moderator.relationship.user-clear-history",
-                reason_code=decision.reason_code,
-                audit_id=audit_id,
-            ),
-            view=None,
-        )
+        await self._run_relationship_history_reset(interaction, user=user)
 
     @admin_group.command(name="help", description="Show the admin command map and common workflows.")
     async def admin_help(self, interaction: discord.Interaction) -> None:
@@ -1076,7 +1155,7 @@ class AdminCog(commands.Cog):
         await self._send_ephemeral(
             interaction,
             embed=self._build_config_view_embed(audit_id=audit_id, category=normalized_category),
-            view=VariableSelectView(cog=self),
+            view=VariableSelectView(owner=self),
         )
 
     @config_group.command(name="set", description="Set or clear a runtime override directly.")
@@ -1225,10 +1304,10 @@ class AdminCog(commands.Cog):
         if await self._deny_if_not_moderator(interaction, action="moderator.relationship.create", audit_id=audit_id):
             return
         self._sync_display_names(interaction.user, user, target_user)
-        await self._relationship_cog()._admin_relationship_create_for_users(
+        await self._run_relationship_create(
             interaction,
-            initiator=user,
-            target=target_user,
+            user=user,
+            target_user=target_user,
             relationship_type=relationship_type,
         )
 
@@ -1266,11 +1345,7 @@ class AdminCog(commands.Cog):
         if await self._deny_if_not_moderator(interaction, action="moderator.relationship.approve", audit_id=audit_id):
             return
         self._sync_display_names(interaction.user, user)
-        await self._relationship_cog()._admin_relationship_approve_for_user(
-            interaction,
-            request_id=request_id,
-            approver=user,
-        )
+        await self._run_relationship_approve(interaction, request_id=request_id, user=user)
 
     @relationship_group.command(name="request-view", description="View relationship request details.")
     @app_commands.describe(user="Optional user to scope results", request_id="Optional relationship request ID")
@@ -1285,7 +1360,7 @@ class AdminCog(commands.Cog):
         if await self._deny_if_not_moderator(interaction, action="moderator.relationship.request-view", audit_id=audit_id):
             return
         self._sync_display_names(interaction.user, user)
-        await self._relationship_cog()._admin_debug_relationship(interaction, user=user, request_id=request_id)
+        await self._run_relationship_request_view(interaction, user=user, request_id=request_id)
 
     @relationship_group.command(name="request-update", description="Update a relationship request attribute.")
     @app_commands.describe(
@@ -1321,8 +1396,7 @@ class AdminCog(commands.Cog):
         if await self._deny_if_not_moderator(interaction, action="moderator.relationship.request-update", audit_id=audit_id):
             return
         self._sync_display_names(interaction.user, user)
-        relationship_cog = self._relationship_cog()
-        await relationship_cog._admin_relationship_update_attribute(
+        await self._run_relationship_request_update(
             interaction=interaction,
             request_id=request_id,
             user=user,
@@ -1337,7 +1411,7 @@ class AdminCog(commands.Cog):
         if await self._deny_if_not_moderator(interaction, action="moderator.relationship.user-view", audit_id=audit_id):
             return
         self._sync_display_names(interaction.user, user)
-        await self._relationship_cog()._admin_debug_relationship(interaction, user=user, request_id=None)
+        await self._run_relationship_request_view(interaction, user=user, request_id=None)
 
     @relationship_group.command(name="user-clear-history", description="Clear all relationship history for a user.")
     @app_commands.describe(user="Target user")
@@ -1346,40 +1420,14 @@ class AdminCog(commands.Cog):
         if await self._deny_if_not_moderator(interaction, action="moderator.relationship.user-clear-history", audit_id=audit_id):
             return
         self._sync_display_names(interaction.user, user)
-        await self._send_ephemeral(
-            interaction,
-            embed=build_admin_embed(
-                title="Confirm History Reset",
-                description=(
-                    f"You are about to clear all relationship history for <@{user.id}>.\n"
-                    "This action is destructive and cannot be undone."
-                ),
-                style="warning",
-                action="moderator.relationship.user-clear-history",
-                reason_code="CONFIRMATION_REQUIRED",
-                audit_id=audit_id,
-                next_step="Confirm below to continue, or cancel to keep the user's history intact.",
-            ),
-            view=AdminActionConfirmView(
-                owner_id=interaction.user.id,
-                action="moderator.relationship.user-clear-history",
-                audit_id=audit_id,
-                confirm_label="Confirm Reset",
-                confirm_style=discord.ButtonStyle.danger,
-                confirm_callback=lambda confirm_interaction: self._confirm_clear_relationship_history(
-                    confirm_interaction,
-                    audit_id=audit_id,
-                    user=user,
-                ),
-            ),
-        )
+        await self._confirm_clear_relationship_history_prompt(interaction, user=user)
 
     @relationship_type_group.command(name="list", description="View all relationship types.")
     async def relationship_type_list(self, interaction: discord.Interaction) -> None:
         audit_id = generate_admin_audit_id(prefix="MODTYPE")
         if await self._deny_if_not_moderator(interaction, action="moderator.relationship-type.list", audit_id=audit_id):
             return
-        await self._relationship_cog()._admin_relationship_type_list(interaction)
+        await self._run_relationship_type_list(interaction)
 
 
 async def setup(bot: commands.Bot) -> None:

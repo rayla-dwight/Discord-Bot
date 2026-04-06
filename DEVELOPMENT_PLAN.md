@@ -100,6 +100,50 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 7. **[IN_PROGRESS]** Relationship model overhaul: clarify status semantics, promote key metadata to first-class columns, and improve lifecycle/audit fidelity.
 8. **[DONE]** Relationship view UX: default to active relationships, with a selector-driven view switcher for pending/history and future expansion.
 
+## 4) Immediate execution queue
+
+This section replaces the old standalone `NEXT_STEPS_TODO.md` checklist. Keep this list focused on the next practical tasks only.
+
+### P0) Environment validation on the deployed bot host
+
+1. **[TODO]** Run staging/manual validation for `/admin restart`.
+2. **[TODO]** Verify the bot returns online cleanly after restart on the real host.
+3. **[TODO]** Verify the first relationship interaction after restart works immediately in staging.
+4. **[TODO]** Verify Graphviz is installed on the deployed host and `dot -V` succeeds.
+5. **[TODO]** Run `/family_tree` on the deployed bot and confirm it sends a PNG successfully.
+
+### P1) Reliability and resilience coverage
+
+1. **[TODO]** Expand remaining chaos-style restart and Discord API fault simulations.
+2. **[TODO]** Add any missing restart/status/dashboard/request-channel failure-path coverage that is still high risk.
+3. **[TODO]** Re-run focused restart and relationship reliability suites using a workspace-local `--basetemp` when pytest temp-path permissions are unreliable on Windows.
+
+### P2) Moderator/admin surface cleanup
+
+1. **[TODO]** Finish the remaining ownership cleanup between `bot/cogs/admin_cog.py`, `bot/cogs/admin_setup_cog.py`, and `bot/cogs/relationship_cog.py`.
+2. **[TODO]** Decide whether `bot/cogs/admin_setup_cog.py` should be retired or repurposed.
+3. **[TODO]** Finish the remaining guided/preflight polish for workflows that still depend on raw slash parameters.
+
+### P3) Coverage push
+
+1. **[TODO]** Push toward near-complete automated coverage where it is reasonable for restart lifecycle behavior.
+2. **[TODO]** Push toward near-complete automated coverage where it is reasonable for moderator/admin mutation flows.
+3. **[TODO]** Push toward near-complete automated coverage where it is reasonable for relationship history and lifecycle edge cases.
+4. **[TODO]** Push toward near-complete automated coverage where it is reasonable for family-tree traversal and rendering behavior.
+
+### P4) Final roadmap cleanup
+
+1. **[TODO]** Re-audit this development plan against the codebase after the items above are done.
+2. **[TODO]** Remove stale TODO items so only true environment-level or unresolved work remains open.
+
+### Suggested execution order
+
+1. **[TODO]** Finish environment validation on the real bot host.
+2. **[TODO]** Expand the remaining resilience and fault-injection coverage.
+3. **[TODO]** Clean up the last moderator/admin ownership boundaries.
+4. **[TODO]** Do the final coverage push.
+5. **[TODO]** Re-audit the roadmap and close what is truly done.
+
 ## Future task list
 
 1. **[IN_PROGRESS]** Family tree visualization system with Graphviz image rendering, partner/type/status annotations, and deployment/runtime checks that treat Graphviz as a required dependency.

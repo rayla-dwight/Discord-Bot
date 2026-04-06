@@ -196,6 +196,27 @@ def test_report_pending_restart_success_clears_state(tmp_path, monkeypatch) -> N
     assert kwargs["reason_code"] == "RESTART_COMPLETED"
 
 
+def test_report_pending_restart_success_clears_state_when_edit_fails(tmp_path, monkeypatch) -> None:
+    runtime_state_file = tmp_path / "status_runtime_state.json"
+    service = StatusService(runtime_state_file=str(runtime_state_file))
+    service.record_pending_restart_ack(
+        application_id=123,
+        interaction_token="token-123",
+        action="restart",
+        audit_id="RST-12345678",
+    )
+
+    async def fail_editor(*_args, **_kwargs):
+        raise make_http_error()
+
+    monkeypatch.setattr(service, "_edit_pending_restart_response", fail_editor)
+
+    result = asyncio.run(service.report_pending_restart_success(SimpleNamespace()))
+
+    assert result is False
+    assert service.has_pending_restart_ack() is False
+
+
 def test_report_pending_restart_failure_includes_last_error(tmp_path, monkeypatch) -> None:
     runtime_state_file = tmp_path / "status_runtime_state.json"
     service = StatusService(runtime_state_file=str(runtime_state_file))
@@ -217,3 +238,51 @@ def test_report_pending_restart_failure_includes_last_error(tmp_path, monkeypatc
     kwargs = editor.await_args.kwargs
     assert kwargs["title"] == "Restart Failed"
     assert "Boot exploded" in kwargs["description"]
+
+
+def test_report_pending_restart_failure_clears_state_when_edit_fails(tmp_path, monkeypatch) -> None:
+    runtime_state_file = tmp_path / "status_runtime_state.json"
+    service = StatusService(runtime_state_file=str(runtime_state_file))
+    service.record_pending_restart_ack(
+        application_id=123,
+        interaction_token="token-123",
+        action="restart",
+        audit_id="RST-12345678",
+    )
+
+    async def fail_editor(*_args, **_kwargs):
+        raise make_http_error()
+
+    monkeypatch.setattr(service, "_edit_pending_restart_response", fail_editor)
+
+    result = asyncio.run(service.report_pending_restart_failure(SimpleNamespace(), reason="The bot did not come back."))
+
+    assert result is False
+    assert service.has_pending_restart_ack() is False
+
+
+def test_report_pending_restart_failure_falls_back_to_git_pull_failure(tmp_path, monkeypatch) -> None:
+    runtime_state_file = tmp_path / "status_runtime_state.json"
+    git_pull_log_file = tmp_path / "git_pull.log"
+    git_pull_log_file.write_text(
+        "==== 2026-04-05 21:00:00 ====\nGit pull failed\nfatal: remote hung up unexpectedly\n",
+        encoding="utf-8",
+    )
+    service = StatusService(runtime_state_file=str(runtime_state_file), git_pull_log_file=str(git_pull_log_file))
+    service.record_pending_restart_ack(
+        application_id=123,
+        interaction_token="token-123",
+        action="restart",
+        audit_id="RST-12345678",
+    )
+
+    editor = AsyncMock(return_value=True)
+    monkeypatch.setattr(service, "_edit_pending_restart_response", editor)
+
+    result = asyncio.run(service.report_pending_restart_failure(SimpleNamespace(), reason="The bot did not come back."))
+
+    assert result is True
+    kwargs = editor.await_args.kwargs
+    assert kwargs["title"] == "Restart Failed"
+    assert "Last deploy error" in kwargs["description"]
+    assert "fatal: remote hung up unexpectedly" in kwargs["description"]

@@ -66,6 +66,71 @@ def test_relationship_create_posts_request_message_when_channel_configured() -> 
     assert "pending relationship request" in send.await_args.kwargs["content"]
 
 
+def test_relationship_create_tolerates_missing_request_channel_and_still_replies() -> None:
+    guild = SimpleNamespace(id=777, get_channel=lambda _id: None)
+    service = SimpleNamespace(
+        create_request=lambda **_kwargs: SimpleNamespace(
+            allowed=True,
+            reason="Relationship request created.",
+            reason_code="REQUEST_CREATED",
+            request_id="req-1",
+        ),
+        get_relationship_display_name=lambda _type: "Pet/Owner",
+        list_relationship_types=lambda **_kwargs: [("owns_pet", SimpleNamespace(display_name="Pet/Owner"))],
+    )
+    bot = SimpleNamespace(relationship_requests_channel_id=123)
+    cog = RelationshipCog(bot=bot, relationship_service=service, restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=guild, user=SimpleNamespace(id=1, mention="<@1>"), channel=SimpleNamespace(id=10))
+
+    asyncio.run(
+        cog._create_relationship_request(
+            interaction=interaction,
+            user=SimpleNamespace(id=2, mention="<@2>"),
+            relationship_type="owns_pet",
+        )
+    )
+
+    interaction.response.send_message.assert_awaited_once()
+    assert "REQUEST_CREATED" in interaction.response.send_message.await_args.args[0]
+
+
+def test_relationship_create_tolerates_request_channel_send_failure_and_still_replies() -> None:
+    request_channel = SimpleNamespace(
+        send=AsyncMock(
+            side_effect=discord.HTTPException(
+                response=SimpleNamespace(status=503, reason="Unavailable"),
+                message="send failed",
+            )
+        )
+    )
+    guild = SimpleNamespace(id=777, get_channel=lambda _id: request_channel)
+    service = SimpleNamespace(
+        create_request=lambda **_kwargs: SimpleNamespace(
+            allowed=True,
+            reason="Relationship request created.",
+            reason_code="REQUEST_CREATED",
+            request_id="req-1",
+        ),
+        get_relationship_display_name=lambda _type: "Pet/Owner",
+        list_relationship_types=lambda **_kwargs: [("owns_pet", SimpleNamespace(display_name="Pet/Owner"))],
+    )
+    bot = SimpleNamespace(relationship_requests_channel_id=123)
+    cog = RelationshipCog(bot=bot, relationship_service=service, restart_service=SimpleNamespace())
+    interaction = DummyInteraction(guild=guild, user=SimpleNamespace(id=1, mention="<@1>"), channel=SimpleNamespace(id=10))
+
+    asyncio.run(
+        cog._create_relationship_request(
+            interaction=interaction,
+            user=SimpleNamespace(id=2, mention="<@2>"),
+            relationship_type="owns_pet",
+        )
+    )
+
+    request_channel.send.assert_awaited_once()
+    interaction.response.send_message.assert_awaited_once()
+    assert "REQUEST_CREATED" in interaction.response.send_message.await_args.args[0]
+
+
 def test_relationship_opens_modal_in_guild() -> None:
     service = SimpleNamespace(update_user_display_name=lambda **_kwargs: None)
     cog = RelationshipCog(bot=SimpleNamespace(), relationship_service=service, restart_service=SimpleNamespace())
@@ -347,6 +412,32 @@ def test_on_ready_tolerates_dashboard_channel_fetch_failure_and_next_command_sti
     assert "No relationships found" in interaction.response.send_message.await_args.args[0]
 
 
+def test_on_ready_tolerates_unsupported_fetched_dashboard_channel_and_next_command_still_works(monkeypatch) -> None:
+    monkeypatch.setattr("bot.cogs.relationship_cog.load_runtime_overrides", lambda: {})
+    monkeypatch.setattr("bot.cogs.relationship_cog.save_runtime_overrides", lambda _overrides: None)
+    service = SimpleNamespace(
+        list_relationships=lambda **_kwargs: [],
+        update_user_display_name=lambda **_kwargs: None,
+    )
+    unsupported_channel = SimpleNamespace(id=999)
+    bot = SimpleNamespace(
+        relationship_dashboard_channel_id=999,
+        relationship_dashboard_message_id=None,
+        get_channel=lambda _id: None,
+        fetch_channel=AsyncMock(return_value=unsupported_channel),
+        user=SimpleNamespace(id=77),
+    )
+    cog = RelationshipCog(bot=bot, relationship_service=service, restart_service=SimpleNamespace())
+
+    asyncio.run(cog.on_ready())
+
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="RestartUser"))
+    asyncio.run(cog.relationship.callback(cog, interaction, action="view"))
+
+    bot.fetch_channel.assert_awaited_once_with(999)
+    assert "No relationships found" in interaction.response.send_message.await_args.args[0]
+
+
 def test_on_ready_rehydrates_existing_dashboard_by_marker(monkeypatch) -> None:
     monkeypatch.setattr("bot.cogs.relationship_cog.load_runtime_overrides", lambda: {})
     monkeypatch.setattr("bot.cogs.relationship_cog.save_runtime_overrides", lambda _overrides: None)
@@ -414,6 +505,36 @@ def test_on_ready_recovers_when_saved_dashboard_fetch_errors(monkeypatch) -> Non
     dashboard_channel.fetch_message.assert_awaited_once_with(111)
     dashboard_channel.send.assert_awaited_once()
     assert cog.relationship_dashboard_message_id == 777
+
+
+def test_on_ready_recovers_when_dashboard_history_scan_fails(monkeypatch) -> None:
+    monkeypatch.setattr("bot.cogs.relationship_cog.load_runtime_overrides", lambda: {})
+    monkeypatch.setattr("bot.cogs.relationship_cog.save_runtime_overrides", lambda _overrides: None)
+    sent_message = SimpleNamespace(id=888)
+
+    async def broken_history(*, limit):
+        raise discord.Forbidden(response=SimpleNamespace(status=403, reason="Forbidden"), message="history denied")
+        yield None
+
+    dashboard_channel = SimpleNamespace(
+        id=999,
+        send=AsyncMock(return_value=sent_message),
+        fetch_message=AsyncMock(side_effect=discord.NotFound(response=SimpleNamespace(status=404, reason="Not Found"), message="missing")),
+        history=broken_history,
+    )
+    bot = SimpleNamespace(
+        relationship_dashboard_channel_id=999,
+        relationship_dashboard_message_id=None,
+        get_channel=lambda _id: dashboard_channel,
+        user=SimpleNamespace(id=77),
+    )
+    cog = RelationshipCog(bot=bot, relationship_service=SimpleNamespace(), restart_service=SimpleNamespace())
+
+    asyncio.run(cog.on_ready())
+
+    dashboard_channel.fetch_message.assert_not_awaited()
+    dashboard_channel.send.assert_awaited_once()
+    assert cog.relationship_dashboard_message_id == 888
 
 
 def test_on_ready_tolerates_dashboard_post_failure_and_next_command_still_works(monkeypatch) -> None:
