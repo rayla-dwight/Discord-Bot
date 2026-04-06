@@ -100,11 +100,11 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 7. **[IN_PROGRESS]** Relationship model overhaul: clarify status semantics, promote key metadata to first-class columns, and improve lifecycle/audit fidelity.
 8. **[DONE]** Relationship view UX: default to active relationships, with a selector-driven view switcher for pending/history and future expansion.
 
-## 4) Immediate execution queue
+## 4) Open work and execution plan
 
-This section replaces the old standalone `NEXT_STEPS_TODO.md` checklist. Keep this list focused on the next practical tasks only.
+This is the single source of truth for active and incomplete work. The old standalone `NEXT_STEPS_TODO.md` checklist has been retired.
 
-### P0) Environment validation on the deployed bot host
+### P0) Real-host validation
 
 1. **[TODO]** Run staging/manual validation for `/admin restart`.
 2. **[TODO]** Verify the bot returns online cleanly after restart on the real host.
@@ -112,51 +112,46 @@ This section replaces the old standalone `NEXT_STEPS_TODO.md` checklist. Keep th
 4. **[TODO]** Verify Graphviz is installed on the deployed host and `dot -V` succeeds.
 5. **[TODO]** Run `/family_tree` on the deployed bot and confirm it sends a PNG successfully.
 
-### P1) Reliability and resilience coverage
+### P1) Resilience and fault injection
 
-1. **[TODO]** Expand remaining chaos-style restart and Discord API fault simulations.
-2. **[TODO]** Add any missing restart/status/dashboard/request-channel failure-path coverage that is still high risk.
-3. **[TODO]** Re-run focused restart and relationship reliability suites using a workspace-local `--basetemp` when pytest temp-path permissions are unreliable on Windows.
+1. **[IN_PROGRESS]** Expand chaos-style restart and Discord API fault-injection coverage.
+   Partial coverage now exists for restart watchdog failures, status/presence faults, dashboard rehydration failures, request-channel/report delivery failures, and startup edge cases. Remaining work is broader simulation depth plus staging/manual validation.
+2. **[TODO]** Add any remaining high-risk restart/status/dashboard/request-channel failure-path coverage.
+3. **[TODO]** Re-run focused restart and relationship reliability suites with a workspace-local `--basetemp` when Windows temp-path permissions are unreliable.
 
-### P2) Moderator/admin surface cleanup
+### P2) Moderator/admin boundary cleanup
 
-1. **[TODO]** Finish the remaining ownership cleanup between `bot/cogs/admin_cog.py`, `bot/cogs/admin_setup_cog.py`, and `bot/cogs/relationship_cog.py`.
-2. **[TODO]** Decide whether `bot/cogs/admin_setup_cog.py` should be retired or repurposed.
-3. **[TODO]** Finish the remaining guided/preflight polish for workflows that still depend on raw slash parameters.
+1. **[IN_PROGRESS]** Finish the remaining ownership cleanup between `bot/cogs/admin_cog.py`, `bot/cogs/admin_setup_cog.py`, and `bot/cogs/relationship_cog.py`.
+2. **[TODO]** Decide whether `bot/cogs/admin_setup_cog.py` should be retired or repurposed as a thin compatibility layer.
+3. **[TODO]** Finish guided/preflight polish for workflows that still depend on raw slash parameters.
+4. **[TODO]** Remove or narrow leftover legacy admin-only helper code in `relationship_cog.py` that is no longer truly shared.
 
-### P3) Coverage push
+### P3) Relationship model overhaul
+
+1. **[IN_PROGRESS]** Promote the remaining core identity fields out of `metadata` into first-class columns where appropriate.
+2. **[IN_PROGRESS]** Expand relationship-centric service read models so cogs no longer need to collapse or dedupe row pairs manually.
+3. **[IN_PROGRESS]** Finish migrating relationship-type behavior off legacy `attributes` and onto the typed config shape.
+4. **[IN_PROGRESS]** Continue reworking admin mutation paths so structural edits consistently re-run invariants instead of bypassing lifecycle validation.
+
+### P4) Coverage push
 
 1. **[TODO]** Push toward near-complete automated coverage where it is reasonable for restart lifecycle behavior.
 2. **[TODO]** Push toward near-complete automated coverage where it is reasonable for moderator/admin mutation flows.
 3. **[TODO]** Push toward near-complete automated coverage where it is reasonable for relationship history and lifecycle edge cases.
 4. **[TODO]** Push toward near-complete automated coverage where it is reasonable for family-tree traversal and rendering behavior.
 
-### P4) Final roadmap cleanup
+### P5) Final roadmap cleanup
 
 1. **[TODO]** Re-audit this development plan against the codebase after the items above are done.
 2. **[TODO]** Remove stale TODO items so only true environment-level or unresolved work remains open.
 
 ### Suggested execution order
 
-1. **[TODO]** Finish environment validation on the real bot host.
+1. **[TODO]** Finish the remaining code-only work first: admin boundary cleanup, guided workflow polish, and relationship-model internals.
 2. **[TODO]** Expand the remaining resilience and fault-injection coverage.
-3. **[TODO]** Clean up the last moderator/admin ownership boundaries.
-4. **[TODO]** Do the final coverage push.
+3. **[TODO]** Do the final targeted coverage push.
+4. **[TODO]** Finish environment validation on the real bot host.
 5. **[TODO]** Re-audit the roadmap and close what is truly done.
-
-## Future task list
-
-1. **[IN_PROGRESS]** Family tree visualization system with Graphviz image rendering, partner/type/status annotations, and deployment/runtime checks that treat Graphviz as a required dependency.
-   Runtime checks are now in place and documented; remaining work is environment verification on the deployed bot host.
-2. **[TODO]** Startup smoke coverage in staging that validates `/admin restart` plus the first user interaction after boot.
-   Unit-level restart smoke coverage already exists in `test/bot/test_main.py`; this remaining item is environment-level validation.
-3. **[IN_PROGRESS]** Chaos-style restart and Discord API fault simulations for status posting, dashboard rehydration, and request-channel interactions.
-   Unit-level coverage exists for several failure paths; remaining work is broader simulation depth and staging/manual validation.
-4. **[IN_PROGRESS]** Final admin ownership cleanup: keep `relationship_cog.py` limited to shared relationship-admin helpers behind the `/admin ...` surface and retire leftover legacy admin-only scaffolding.
-5. **[DONE]** Operator documentation pass: permissions matrix, migration notes, rollback guidance, and release notes for the `/admin ...` surface.
-6. **[DONE]** Audit trail policy: define moderator log destination, retention, and which destructive actions must emit staff-visible records.
-7. **[IN_PROGRESS]** Relationship model refactor planning and migration safety work before major schema changes.
-8. **[TODO]** Push toward 100% automated coverage where reasonable for relationship/admin/restart flows, prioritizing business logic and regression-prone interaction paths.
 
 ---
 
@@ -174,13 +169,11 @@ This workstream is now considered merged into the main development plan rather t
 6. **[DONE]** `/admin config ...` is task-oriented instead of purely env-var-oriented.
 7. **[DONE]** Relationship type mutation and announcement-template mutation remain developer-only.
 
-### Remaining cleanup
+### Remaining cleanup reference
 
-1. **[IN_PROGRESS]** Remove or retire legacy admin-only helper/decorator code that still exists behind the new runtime surface.
-   Legacy `admin_relationship*` command objects, empty quick-action constants, and the old quick-action view stub have been removed from `relationship_cog.py`; remaining cleanup is narrowing or moving any leftover admin-only helper code that is no longer shared with `admin_cog.py`.
-2. **[TODO]** Finish the remaining guided/preflight polish for admin workflows that still rely on raw slash parameters.
-3. **[DONE]** Add permissions matrix, migration notes, rollback guidance, and release notes for operators.
-4. **[IN_PROGRESS]** Define final ownership boundaries between `admin_cog.py`, `admin_setup_cog.py`, and remaining admin logic in `relationship_cog.py`.
+Open admin-surface cleanup is tracked in `Section 4: Open work and execution plan`.
+
+1. **[DONE]** Add permissions matrix, migration notes, rollback guidance, and release notes for operators.
 
 ---
 
@@ -203,13 +196,12 @@ This workstream is now considered merged into the main development plan rather t
 
 ---
 
-## Relationship reliability todo (from current notes)
+## Relationship reliability reference notes
 
 1. **[DONE]** Fix duplicate detection so expired temporary/trial rows do not block new requests for the same pair/type.
 2. **[DONE]** Add regression test for trial duplicate false-positive when prior rows are expired.
 3. **[DONE]** Improve `on_ready` status reporting by falling back to `fetch_channel(...)` when the status channel is not yet cached.
-4. **[TODO]** Add startup smoke test that performs a relationship command immediately after restart in staging.
-   Unit coverage for this path already exists in `test/bot/test_main.py`.
+4. Environment-level restart smoke validation is tracked in `Section 4: Open work and execution plan`.
 5. **[DONE]** Add instrumentation for first-interaction failures post-restart (reason code + correlation id + command name).
 6. **[DONE]** Add periodic cleanup scheduling for expired temporary relationships (not only manual cleanup paths).
 7. **[DONE]** Add idempotent dashboard/request-view rehydration checks during startup to reduce first-use cold path surprises.

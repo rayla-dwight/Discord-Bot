@@ -51,7 +51,7 @@ Modular Discord bot foundation for an 18+ NSFW pet play server, implemented with
    - `RELATIONSHIP_REQUIRED_ROLES_ACCEPT` (comma-separated role IDs; unset means no role gate)
    - `RELATIONSHIP_REQUIRED_ROLES_END` (comma-separated role IDs; unset means no role gate)
    - `BOT_RUNTIME_OVERRIDES_FILE` (default: `runtime_overrides.local.json`)
-   
+
    Role-based env var notes:
    - `RESTART_ADMIN_ROLE_IDS`: comma-separated Discord role IDs allowed to use `/admin restart`.
    - `RELATIONSHIP_REQUIRED_ROLES_CREATE`: comma-separated Discord role IDs required for relationship creation when role gating is enabled.
@@ -67,6 +67,7 @@ Modular Discord bot foundation for an 18+ NSFW pet play server, implemented with
 - **Run tests locally:**
    - `pip install -e .[dev]`
    - `python -m pytest`
+- **Pytest cache behavior:** The repo disables pytest's cache provider by default to avoid Windows temp/cache permission issues in some environments.
 - **Coverage options:** The project config uses `--cov=bot --cov-report=term-missing --cov-fail-under=80` via `pyproject.toml`'s pytest settings.
 - **Contributing:** When adding features or behavior, include tests covering new code paths and run the coverage check locally before opening PRs.
 - **Current test-suite status (2026-04-05):** focused regression suites covering `main`, admin flows, relationship flows, and the shared ephemeral response manager are green.
@@ -156,8 +157,6 @@ sudo systemctl status adoption-bot
 
 ## Additional docs
 
-- `docs/operations.md` — deployment and incident runbook.
-- `docs/security.md` — threat model and admin permission policy.
-- `docs/phase3_relationship_request_channel_plan.md` — relationship request channel flow details.
-- `DEVELOPMENT_PLAN.md` — phased roadmap and current status snapshot.
-- `NEXT_STEPS_TODO.md` — short execution-focused queue for the next tasks.
+- `docs/operations.md` - deployment and incident runbook.
+- `docs/security.md` - threat model and admin permission policy.
+- `DEVELOPMENT_PLAN.md` - roadmap, current status snapshot, and active execution plan.
