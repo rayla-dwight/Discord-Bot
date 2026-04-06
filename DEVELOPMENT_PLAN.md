@@ -4,11 +4,11 @@
 
 ## Current snapshot (as of 2026-04-05)
 
-- **Core commands live:** `/ping`, `/relationship`, `/relationship_dashboard`, `/admin ...`.
+- **Core commands live:** `/ping`, `/relationship`, `/relationship_dashboard`, `/admin ...`, `/moderator ...`.
 - **Architecture state:** Cog/service/util separation is established and covered by tests.
 - **Operational state:** Supervisor-compatible restart flow and runtime override controls are in place.
 - **Command registration policy:** Slash commands are intended to be registered directly to the configured guild via `COMMAND_GUILD_ID`, not synced globally.
-- **Domain state:** Relationship workflows include request lifecycle, admin controls, channel-based interaction support, and a unified `/admin ...` command tree with confirmations, cooldowns, guided flows, and moderator-facing config controls.
+- **Domain state:** Relationship workflows include request lifecycle, separate `/admin ...` and `/moderator ...` command surfaces, channel-based interaction support, and guided flows for staff review plus operator runtime controls.
 - **Quality state:** Full test suite is green, with recent regression coverage added for guild-scoped sync, admin confirmations/cooldowns, report escalation, dashboard rehydration, periodic cleanup scheduling, managed ephemeral response cleanup, and relationship-service schema/backfill compatibility.
 - **Testing posture:** Aim for effectively complete automated coverage on high-risk bot logic when reasonable, with judgment for low-value UI boilerplate and connector/test-double noise.
 
@@ -58,8 +58,8 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 1. **[DONE]** `/ping` command boundary.
 2. **[DONE]** Shared app-command error boundary.
 3. **[DONE]** Restart governance and audit semantics.
-4. **[DONE]** Unified `/admin ...` command architecture with guild-scoped registration and retirement of legacy admin aliases.
-5. **[DONE]** Moderator-facing config UX under `/admin config ...` with categories, validate-only mode, and impact summaries.
+4. **[DONE]** Separate `/admin ...` and `/moderator ...` command architecture with guild-scoped registration and retirement of legacy aliases.
+5. **[DONE]** Operator-facing config UX under `/admin config ...` with categories, validate-only mode, and impact summaries.
 6. **[DONE]** Admin safety controls including confirmations, cooldowns, and shared embed/audit response patterns.
 
 ### C) Relationship domain
@@ -122,11 +122,11 @@ This workstream is now considered merged into the main development plan rather t
 
 ### Completed
 
-1. **[DONE]** Unified `/admin ...` command tree replaced fragmented legacy admin command names at runtime.
+1. **[DONE]** Operator-only `/admin ...` and moderator-facing `/moderator ...` trees replaced fragmented legacy command names at runtime.
 2. **[DONE]** Shared admin embed/audit response contract is in place for the primary admin surface.
-3. **[DONE]** `/admin restart` and `/admin relationship user-clear-history` use explicit confirmation.
+3. **[DONE]** `/admin restart` and `/moderator relationship user-clear-history` use explicit confirmation.
 4. **[DONE]** `/admin restart` and `/admin config set` have cooldown/throttling protections.
-5. **[DONE]** `/admin relationship guide` and `/admin help` provide moderator-facing guidance.
+5. **[DONE]** `/moderator relationship guide`, `/moderator help`, and `/admin help` provide distinct moderator/operator guidance.
 6. **[DONE]** `/admin config ...` is task-oriented instead of purely env-var-oriented.
 7. **[DONE]** Relationship type mutation and announcement-template mutation remain developer-only.
 

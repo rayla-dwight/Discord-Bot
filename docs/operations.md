@@ -20,8 +20,8 @@
 | --- | --- |
 | `/admin restart` | Allowlisted restart admins only (`RESTART_ADMIN_USER_IDS` / `RESTART_ADMIN_ROLE_IDS`) |
 | `/admin config ...` | Guild administrators or restart-authorized staff |
-| `/admin relationship ...` | Trusted staff/moderators in the command guild |
-| `/admin relationship-type list` | Trusted staff/moderators |
+| `/moderator relationship ...` | Trusted staff/moderators in the command guild; admins also inherit access |
+| `/moderator relationship-type list` | Trusted staff/moderators; admins also inherit access |
 | `/relationship_dashboard` | Trusted staff responsible for dashboard/channel setup |
 
 Treat Discord role permissions as the first gate and the bot-side allowlists as the second gate for restart/config actions.

@@ -146,9 +146,9 @@ class AdminRelationshipGuideView(discord.ui.View):
                 title="Relationship User View",
                 description="Pick a user to inspect their relationship rows.",
                 style="info",
-                action="admin.relationship.user-view",
+                action="moderator.relationship.user-view",
                 reason_code="GUIDED_FLOW_OPENED",
-                audit_id=generate_admin_audit_id(prefix="RELGUIDE"),
+                audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
             ),
             view=AdminRelationshipUserPickerView(cog=self.cog, mode="view"),
         )
@@ -160,9 +160,9 @@ class AdminRelationshipGuideView(discord.ui.View):
                 title="Clear Relationship History",
                 description="Pick a user to start the clear-history flow.",
                 style="warning",
-                action="admin.relationship.user-clear-history",
+                action="moderator.relationship.user-clear-history",
                 reason_code="GUIDED_FLOW_OPENED",
-                audit_id=generate_admin_audit_id(prefix="RELGUIDE"),
+                audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
             ),
             view=AdminRelationshipUserPickerView(cog=self.cog, mode="clear_history"),
         )
@@ -174,9 +174,9 @@ class AdminRelationshipGuideView(discord.ui.View):
                 title="Relationship Request View",
                 description="Pick a user to inspect their latest relationship request history.",
                 style="info",
-                action="admin.relationship.request-view",
+                action="moderator.relationship.request-view",
                 reason_code="GUIDED_FLOW_OPENED",
-                audit_id=generate_admin_audit_id(prefix="RELGUIDE"),
+                audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
             ),
             view=AdminRelationshipUserPickerView(cog=self.cog, mode="request_view"),
         )
@@ -188,9 +188,9 @@ class AdminRelationshipGuideView(discord.ui.View):
                 title="Approve Latest Request",
                 description="Pick a user to approve their latest pending relationship request.",
                 style="info",
-                action="admin.relationship.approve",
+                action="moderator.relationship.approve",
                 reason_code="GUIDED_FLOW_OPENED",
-                audit_id=generate_admin_audit_id(prefix="RELGUIDE"),
+                audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
             ),
             view=AdminRelationshipUserPickerView(cog=self.cog, mode="approve_latest"),
         )
@@ -202,9 +202,9 @@ class AdminRelationshipGuideView(discord.ui.View):
                 title="Update Latest Request",
                 description="Pick a user to update their latest relationship request.",
                 style="info",
-                action="admin.relationship.request-update",
+                action="moderator.relationship.request-update",
                 reason_code="GUIDED_FLOW_OPENED",
-                audit_id=generate_admin_audit_id(prefix="RELGUIDE"),
+                audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
             ),
             view=AdminRelationshipUserPickerView(cog=self.cog, mode="request_update"),
         )
@@ -216,9 +216,9 @@ class AdminRelationshipGuideView(discord.ui.View):
                 title="Request View by ID",
                 description="Pick the exact relationship request ID you want to inspect.",
                 style="info",
-                action="admin.relationship.request-view",
+                action="moderator.relationship.request-view",
                 reason_code="GUIDED_FLOW_OPENED",
-                audit_id=generate_admin_audit_id(prefix="RELGUIDE"),
+                audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
             ),
             view=AdminRelationshipRequestPickerView(cog=self.cog, mode="request_view_specific"),
         )
@@ -230,9 +230,9 @@ class AdminRelationshipGuideView(discord.ui.View):
                 title="Request Update by ID",
                 description="Pick the exact relationship request ID you want to update.",
                 style="info",
-                action="admin.relationship.request-update",
+                action="moderator.relationship.request-update",
                 reason_code="GUIDED_FLOW_OPENED",
-                audit_id=generate_admin_audit_id(prefix="RELGUIDE"),
+                audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
             ),
             view=AdminRelationshipRequestPickerView(cog=self.cog, mode="request_update_specific"),
         )
@@ -244,9 +244,9 @@ class AdminRelationshipGuideView(discord.ui.View):
                 title="Approve Request by ID",
                 description="Pick the exact relationship request ID you want to approve.",
                 style="info",
-                action="admin.relationship.approve",
+                action="moderator.relationship.approve",
                 reason_code="GUIDED_FLOW_OPENED",
-                audit_id=generate_admin_audit_id(prefix="RELGUIDE"),
+                audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
             ),
             view=AdminRelationshipRequestPickerView(cog=self.cog, mode="approve_specific"),
         )
@@ -290,9 +290,9 @@ class AdminRelationshipUserPicker(discord.ui.UserSelect):
                     title="Update Latest Request",
                     description=f"Choose what to update for <@{selected_user.id}>'s latest request.",
                     style="info",
-                    action="admin.relationship.request-update",
+                    action="moderator.relationship.request-update",
                     reason_code="GUIDED_FLOW_OPENED",
-                    audit_id=generate_admin_audit_id(prefix="RELGUIDE"),
+                    audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
                 ),
                 view=AdminRelationshipRequestUpdateView(cog=self.cog, user=selected_user),
             )
@@ -410,9 +410,9 @@ class AdminRelationshipRequestPicker(discord.ui.Select):
                     title="No Relationship Requests",
                     description="No relationship requests are available for guided actions.",
                     style="info",
-                    action="admin.relationship.guide",
+                    action="moderator.relationship.guide",
                     reason_code="NO_RELATIONSHIP_REQUESTS",
-                    audit_id=generate_admin_audit_id(prefix="RELREQ"),
+                    audit_id=generate_admin_audit_id(prefix="MODREQ"),
                 ),
             )
             return
@@ -436,9 +436,9 @@ class AdminRelationshipRequestPicker(discord.ui.Select):
                 title=f"Update Request `{request_id}`",
                 description="Choose what to update for this specific relationship request.",
                 style="info",
-                action="admin.relationship.request-update",
+                action="moderator.relationship.request-update",
                 reason_code="GUIDED_FLOW_OPENED",
-                audit_id=generate_admin_audit_id(prefix="RELGUIDE"),
+                audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
             ),
             view=AdminRelationshipSpecificRequestUpdateView(cog=self.cog, request_id=request_id, user=scoped_user),
         )
@@ -452,12 +452,13 @@ class AdminRelationshipRequestPickerView(discord.ui.View):
 
 class AdminCog(commands.Cog):
     admin_group = app_commands.Group(name="admin", description="Administrative commands.")
+    moderator_group = app_commands.Group(name="moderator", description="Moderator commands.")
     config_group = app_commands.Group(name="config", description="Runtime configuration.", parent=admin_group)
-    relationship_group = app_commands.Group(name="relationship", description="Relationship admin workflows.", parent=admin_group)
+    relationship_group = app_commands.Group(name="relationship", description="Relationship moderation workflows.", parent=moderator_group)
     relationship_type_group = app_commands.Group(
         name="relationship-type",
-        description="Relationship type administration.",
-        parent=admin_group,
+        description="Relationship type moderation.",
+        parent=moderator_group,
     )
 
     def __init__(self, bot: commands.Bot, restart_service: RestartService) -> None:
@@ -488,6 +489,24 @@ class AdminCog(commands.Cog):
         )
         return decision.allowed
 
+    def _is_moderator_user(self, interaction: discord.Interaction) -> bool:
+        if interaction.guild is None:
+            return False
+
+        if self._is_admin_user(interaction):
+            return True
+
+        member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        if member is None:
+            return False
+
+        permissions = member.guild_permissions
+        return bool(
+            permissions.moderate_members
+            or permissions.manage_messages
+            or permissions.manage_guild
+        )
+
     async def _deny_if_not_admin(self, interaction: discord.Interaction, *, action: str, audit_id: str) -> bool:
         if self._is_admin_user(interaction):
             return False
@@ -496,6 +515,22 @@ class AdminCog(commands.Cog):
             embed=build_admin_embed(
                 title="Not Authorized",
                 description="You are not authorized to use this command.",
+                style="error",
+                action=action,
+                reason_code="NOT_AUTHORIZED",
+                audit_id=audit_id,
+            ),
+        )
+        return True
+
+    async def _deny_if_not_moderator(self, interaction: discord.Interaction, *, action: str, audit_id: str) -> bool:
+        if self._is_moderator_user(interaction):
+            return False
+        await self._send_ephemeral(
+            interaction,
+            embed=build_admin_embed(
+                title="Not Authorized",
+                description="You must be a server moderator or admin to use this command.",
                 style="error",
                 action=action,
                 reason_code="NOT_AUTHORIZED",
@@ -797,7 +832,7 @@ class AdminCog(commands.Cog):
                 title="Relationship History Reset" if getattr(decision, "allowed", True) else "History Reset Result",
                 description=decision.reason,
                 style="success" if getattr(decision, "allowed", True) else "error",
-                action="admin.relationship.user-clear-history",
+                action="moderator.relationship.user-clear-history",
                 reason_code=decision.reason_code,
                 audit_id=audit_id,
             ),
@@ -811,7 +846,7 @@ class AdminCog(commands.Cog):
             return
         embed = build_admin_embed(
             title="Admin Command Help",
-            description="Use the grouped `/admin ...` surface below for the most common moderator and operator tasks.",
+            description="Use `/admin ...` for operator-level runtime controls. Moderator relationship workflows live under `/moderator ...`.",
             style="info",
             action="admin.help",
             reason_code="HELP_OPENED",
@@ -823,29 +858,65 @@ class AdminCog(commands.Cog):
                 "`/admin restart`\n"
                 "`/admin config view`\n"
                 "`/admin config set`\n"
-                "`/admin relationship guide`"
+                "`/moderator help`"
             ),
             inline=False,
         )
         embed.add_field(
-            name="Relationship Actions",
+            name="Moderator Actions",
             value=(
-                "`/admin relationship create`\n"
-                "`/admin relationship approve`\n"
-                "`/admin relationship request-view`\n"
-                "`/admin relationship request-update`\n"
-                "`/admin relationship user-view`\n"
-                "`/admin relationship user-clear-history`"
+                "`/moderator relationship guide`\n"
+                "`/moderator relationship create`\n"
+                "`/moderator relationship approve`\n"
+                "`/moderator relationship request-view`\n"
+                "`/moderator relationship request-update`\n"
+                "`/moderator relationship user-view`\n"
+                "`/moderator relationship user-clear-history`\n"
+                "`/moderator relationship-type list`"
             ),
             inline=False,
         )
         embed.add_field(
             name="Suggested Workflows",
             value=(
-                "Review a request: `/admin relationship request-view`\n"
-                "Use guided moderator flow: `/admin relationship guide`\n"
+                "Review a request: `/moderator relationship request-view`\n"
+                "Use guided moderator flow: `/moderator relationship guide`\n"
                 "Inspect configuration categories: `/admin config view category:Channels`"
             ),
+            inline=False,
+        )
+        await self._send_ephemeral(interaction, embed=embed)
+
+    @moderator_group.command(name="help", description="Show the moderator command map and common workflows.")
+    async def moderator_help(self, interaction: discord.Interaction) -> None:
+        audit_id = generate_admin_audit_id(prefix="MODHELP")
+        if await self._deny_if_not_moderator(interaction, action="moderator.help", audit_id=audit_id):
+            return
+        embed = build_admin_embed(
+            title="Moderator Command Help",
+            description="Use `/moderator ...` for relationship review and moderation workflows. Admins can use these commands too.",
+            style="info",
+            action="moderator.help",
+            reason_code="HELP_OPENED",
+            audit_id=audit_id,
+        )
+        embed.add_field(
+            name="Relationship Actions",
+            value=(
+                "`/moderator relationship guide`\n"
+                "`/moderator relationship create`\n"
+                "`/moderator relationship approve`\n"
+                "`/moderator relationship request-view`\n"
+                "`/moderator relationship request-update`\n"
+                "`/moderator relationship user-view`\n"
+                "`/moderator relationship user-clear-history`\n"
+                "`/moderator relationship-type list`"
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name="Operator Note",
+            value="Use `/admin ...` for restart and runtime configuration actions.",
             inline=False,
         )
         await self._send_ephemeral(interaction, embed=embed)
@@ -1150,8 +1221,8 @@ class AdminCog(commands.Cog):
         target_user: discord.User,
         relationship_type: str,
     ) -> None:
-        audit_id = generate_admin_audit_id(prefix="RELADM")
-        if await self._deny_if_not_admin(interaction, action="admin.relationship.create", audit_id=audit_id):
+        audit_id = generate_admin_audit_id(prefix="RELMOD")
+        if await self._deny_if_not_moderator(interaction, action="moderator.relationship.create", audit_id=audit_id):
             return
         self._sync_display_names(interaction.user, user, target_user)
         await self._relationship_cog()._admin_relationship_create_for_users(
@@ -1163,16 +1234,16 @@ class AdminCog(commands.Cog):
 
     @relationship_group.command(name="guide", description="Open a guided relationship admin workflow.")
     async def relationship_guide(self, interaction: discord.Interaction) -> None:
-        audit_id = generate_admin_audit_id(prefix="RELGUIDE")
-        if await self._deny_if_not_admin(interaction, action="admin.relationship.guide", audit_id=audit_id):
+        audit_id = generate_admin_audit_id(prefix="MODGUIDE")
+        if await self._deny_if_not_moderator(interaction, action="moderator.relationship.guide", audit_id=audit_id):
             return
         await self._send_ephemeral(
             interaction,
             embed=build_admin_embed(
-                title="Relationship Admin Guide",
-                description="Choose a guided workflow below for common relationship admin tasks.",
+                title="Relationship Moderator Guide",
+                description="Choose a guided workflow below for common relationship moderation tasks.",
                 style="info",
-                action="admin.relationship.guide",
+                action="moderator.relationship.guide",
                 reason_code="GUIDED_FLOW_OPENED",
                 audit_id=audit_id,
             ),
@@ -1191,8 +1262,8 @@ class AdminCog(commands.Cog):
         request_id: str | None = None,
         user: discord.User | None = None,
     ) -> None:
-        audit_id = generate_admin_audit_id(prefix="RELADM")
-        if await self._deny_if_not_admin(interaction, action="admin.relationship.approve", audit_id=audit_id):
+        audit_id = generate_admin_audit_id(prefix="RELMOD")
+        if await self._deny_if_not_moderator(interaction, action="moderator.relationship.approve", audit_id=audit_id):
             return
         self._sync_display_names(interaction.user, user)
         await self._relationship_cog()._admin_relationship_approve_for_user(
@@ -1210,8 +1281,8 @@ class AdminCog(commands.Cog):
         user: discord.User | None = None,
         request_id: str | None = None,
     ) -> None:
-        audit_id = generate_admin_audit_id(prefix="RELREQ")
-        if await self._deny_if_not_admin(interaction, action="admin.relationship.request-view", audit_id=audit_id):
+        audit_id = generate_admin_audit_id(prefix="MODREQ")
+        if await self._deny_if_not_moderator(interaction, action="moderator.relationship.request-view", audit_id=audit_id):
             return
         self._sync_display_names(interaction.user, user)
         await self._relationship_cog()._admin_debug_relationship(interaction, user=user, request_id=request_id)
@@ -1246,8 +1317,8 @@ class AdminCog(commands.Cog):
         user: discord.User | None = None,
         request_id: str | None = None,
     ) -> None:
-        audit_id = generate_admin_audit_id(prefix="RELREQ")
-        if await self._deny_if_not_admin(interaction, action="admin.relationship.request-update", audit_id=audit_id):
+        audit_id = generate_admin_audit_id(prefix="MODREQ")
+        if await self._deny_if_not_moderator(interaction, action="moderator.relationship.request-update", audit_id=audit_id):
             return
         self._sync_display_names(interaction.user, user)
         relationship_cog = self._relationship_cog()
@@ -1262,8 +1333,8 @@ class AdminCog(commands.Cog):
     @relationship_group.command(name="user-view", description="View all relationship rows for a user.")
     @app_commands.describe(user="Target user")
     async def relationship_user_view(self, interaction: discord.Interaction, user: discord.User) -> None:
-        audit_id = generate_admin_audit_id(prefix="RELUSER")
-        if await self._deny_if_not_admin(interaction, action="admin.relationship.user-view", audit_id=audit_id):
+        audit_id = generate_admin_audit_id(prefix="MODUSER")
+        if await self._deny_if_not_moderator(interaction, action="moderator.relationship.user-view", audit_id=audit_id):
             return
         self._sync_display_names(interaction.user, user)
         await self._relationship_cog()._admin_debug_relationship(interaction, user=user, request_id=None)
@@ -1271,8 +1342,8 @@ class AdminCog(commands.Cog):
     @relationship_group.command(name="user-clear-history", description="Clear all relationship history for a user.")
     @app_commands.describe(user="Target user")
     async def relationship_user_clear_history(self, interaction: discord.Interaction, user: discord.User) -> None:
-        audit_id = generate_admin_audit_id(prefix="RELUSER")
-        if await self._deny_if_not_admin(interaction, action="admin.relationship.user-clear-history", audit_id=audit_id):
+        audit_id = generate_admin_audit_id(prefix="MODUSER")
+        if await self._deny_if_not_moderator(interaction, action="moderator.relationship.user-clear-history", audit_id=audit_id):
             return
         self._sync_display_names(interaction.user, user)
         await self._send_ephemeral(
@@ -1284,14 +1355,14 @@ class AdminCog(commands.Cog):
                     "This action is destructive and cannot be undone."
                 ),
                 style="warning",
-                action="admin.relationship.user-clear-history",
+                action="moderator.relationship.user-clear-history",
                 reason_code="CONFIRMATION_REQUIRED",
                 audit_id=audit_id,
                 next_step="Confirm below to continue, or cancel to keep the user's history intact.",
             ),
             view=AdminActionConfirmView(
                 owner_id=interaction.user.id,
-                action="admin.relationship.user-clear-history",
+                action="moderator.relationship.user-clear-history",
                 audit_id=audit_id,
                 confirm_label="Confirm Reset",
                 confirm_style=discord.ButtonStyle.danger,
@@ -1305,8 +1376,8 @@ class AdminCog(commands.Cog):
 
     @relationship_type_group.command(name="list", description="View all relationship types.")
     async def relationship_type_list(self, interaction: discord.Interaction) -> None:
-        audit_id = generate_admin_audit_id(prefix="RELTYPE")
-        if await self._deny_if_not_admin(interaction, action="admin.relationship-type.list", audit_id=audit_id):
+        audit_id = generate_admin_audit_id(prefix="MODTYPE")
+        if await self._deny_if_not_moderator(interaction, action="moderator.relationship-type.list", audit_id=audit_id):
             return
         await self._relationship_cog()._admin_relationship_type_list(interaction)
 

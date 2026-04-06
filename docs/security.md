@@ -14,7 +14,7 @@
 - `/admin config ...` is restricted to:
   - guild administrators, or
   - actors passing restart-admin authorization checks.
-- Relationship admin workflows under `/admin relationship ...` and `/admin relationship-type ...` should be limited to trusted staff roles through Discord role permissions and command governance.
+- Relationship moderation workflows under `/moderator relationship ...` and `/moderator relationship-type ...` should be limited to trusted staff roles through Discord role permissions and command governance.
 
 ## Data handling and persistence
 

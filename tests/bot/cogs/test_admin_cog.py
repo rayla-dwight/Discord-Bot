@@ -99,6 +99,19 @@ def test_admin_help_opens_overview(monkeypatch) -> None:
 
     embed = interaction.response.send_message.await_args.kwargs["embed"]
     assert embed.title == "Admin Command Help"
+    assert "/moderator relationship guide" in embed.fields[1].value
+
+
+def test_moderator_help_opens_overview_for_admin(monkeypatch) -> None:
+    cog = AdminCog(bot=SimpleNamespace(), restart_service=SimpleNamespace())
+    monkeypatch.setattr(cog, "_is_moderator_user", lambda _i: True)
+    interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1))
+
+    asyncio.run(cog.moderator_help.callback(cog, interaction))
+
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert embed.title == "Moderator Command Help"
+    assert "/admin ..." in embed.fields[1].value
 
 
 def test_admin_restart_shows_confirmation_before_execution() -> None:
@@ -238,7 +251,7 @@ def test_admin_relationship_create_returns_embedded_result(monkeypatch) -> None:
             embed=SimpleNamespace(
                 title="Relationship Created",
                 description="Created request `REL-1`. Auto-approve result: Relationship accepted.",
-                footer=SimpleNamespace(text="Reason Code: REQUEST_FINALIZED | Action: admin.relationship.create | Audit ID: RELADM-12345678"),
+                footer=SimpleNamespace(text="Reason Code: REQUEST_FINALIZED | Action: moderator.relationship.create | Audit ID: RELADM-12345678"),
             ),
             ephemeral=True,
         )
@@ -273,7 +286,7 @@ def test_admin_relationship_approve_returns_embedded_result(monkeypatch) -> None
             embed=SimpleNamespace(
                 title="Relationship Request Approved",
                 description="Relationship accepted.",
-                footer=SimpleNamespace(text="Reason Code: REQUEST_FINALIZED | Action: admin.relationship.approve | Audit ID: RELADM-12345678"),
+                footer=SimpleNamespace(text="Reason Code: REQUEST_FINALIZED | Action: moderator.relationship.approve | Audit ID: RELADM-12345678"),
             ),
             ephemeral=True,
         )
@@ -303,14 +316,14 @@ def test_admin_relationship_approve_returns_embedded_result(monkeypatch) -> None
 
 def test_admin_relationship_guide_opens_guided_view(monkeypatch) -> None:
     cog = AdminCog(bot=SimpleNamespace(), restart_service=SimpleNamespace())
-    monkeypatch.setattr(cog, "_is_admin_user", lambda _i: True)
+    monkeypatch.setattr(cog, "_is_moderator_user", lambda _i: True)
     interaction = DummyInteraction(guild=object(), user=SimpleNamespace(id=1, display_name="Admin"))
 
     asyncio.run(cog.relationship_guide.callback(cog, interaction))
 
     kwargs = interaction.response.send_message.await_args.kwargs
     assert kwargs["view"] is not None
-    assert kwargs["embed"].title == "Relationship Admin Guide"
+    assert kwargs["embed"].title == "Relationship Moderator Guide"
 
 
 def test_admin_relationship_guide_user_picker_delegates(monkeypatch) -> None:

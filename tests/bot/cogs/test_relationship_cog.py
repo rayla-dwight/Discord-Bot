@@ -203,7 +203,7 @@ def test_send_admin_embed_response_omits_view_when_not_provided() -> None:
             interaction,
             title="Created",
             description="Relationship created.",
-            action="admin.relationship.create",
+            action="moderator.relationship.create",
             reason_code="REQUEST_CREATED",
             style="success",
         )

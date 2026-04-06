@@ -727,7 +727,7 @@ class AdminConfirmResetUserView(discord.ui.View):
                 title="Action Cancelled",
                 description="No relationship history was removed.",
                 style="info",
-                action="admin.relationship.user-clear-history",
+                action="moderator.relationship.user-clear-history",
                 reason_code="ACTION_CANCELLED",
                 audit_id=generate_admin_audit_id(prefix="RELADM"),
             ),
@@ -987,7 +987,7 @@ class RelationshipCog(commands.Cog):
         embed.set_footer(
             text=(
                 "Autocomplete: action/relationship_type/reverse_type. "
-                "Use /admin relationship-type list for relationship-type management."
+                "Use /moderator relationship-type list for relationship-type management."
             )
         )
         return embed
@@ -2318,7 +2318,7 @@ class RelationshipCog(commands.Cog):
                 interaction,
                 title="No Relationship Rows",
                 description="No relationship rows were found for that query.",
-                action="admin.relationship.request-view",
+                action="moderator.relationship.request-view",
                 reason_code="NO_RELATIONSHIP_ROWS",
                 style="info",
                 next_step="Try a different user or provide a specific request ID.",
@@ -2326,7 +2326,7 @@ class RelationshipCog(commands.Cog):
             return
 
         rows_by_recent = sorted(rows, key=lambda row: row.created_at, reverse=True)
-        lines = ["### Admin relationship details (most recent first)"]
+        lines = ["### Moderator relationship details (most recent first)"]
         for row in rows_by_recent[:12]:
             lines.extend(self._format_relationship_record_debug_lines(row))
 
@@ -2363,7 +2363,7 @@ class RelationshipCog(commands.Cog):
                 interaction,
                 title="Not Authorized",
                 description="You are not authorized to use this command.",
-                action="admin.relationship.request-update",
+                action="moderator.relationship.request-update",
                 reason_code="NOT_AUTHORIZED",
                 style="error",
             )
@@ -2380,7 +2380,7 @@ class RelationshipCog(commands.Cog):
                     interaction,
                     title="Request Not Found",
                     description="No pending relationship request was found for that initiator/target pair.",
-                    action="admin.relationship.request-update",
+                    action="moderator.relationship.request-update",
                     reason_code="PENDING_REQUEST_NOT_FOUND",
                     style="error",
                     next_step="Provide a request ID directly or verify the initiator and target pair.",
@@ -2394,7 +2394,7 @@ class RelationshipCog(commands.Cog):
                         "Multiple pending relationship requests were found for that initiator/target pair. "
                         "Please provide `relationship_id`."
                     ),
-                    action="admin.relationship.request-update",
+                    action="moderator.relationship.request-update",
                     reason_code="MULTIPLE_PENDING_REQUESTS",
                     style="error",
                     next_step="Re-run the command with a specific request ID.",
@@ -2405,7 +2405,7 @@ class RelationshipCog(commands.Cog):
                     interaction,
                     title="Request Resolution Failed",
                     description="Could not resolve a relationship ID for that initiator/target pair.",
-                    action="admin.relationship.request-update",
+                    action="moderator.relationship.request-update",
                     reason_code="REQUEST_ID_RESOLUTION_FAILED",
                     style="error",
                 )
@@ -2417,7 +2417,7 @@ class RelationshipCog(commands.Cog):
                 interaction,
                 title="Missing Request Selection",
                 description="Provide `relationship_id`, or provide both `initiator` and `target` to select by user.",
-                action="admin.relationship.request-update",
+                action="moderator.relationship.request-update",
                 reason_code="MISSING_REQUEST_SELECTION",
                 style="error",
             )
@@ -2432,7 +2432,7 @@ class RelationshipCog(commands.Cog):
                     interaction,
                     title="Invalid Metadata JSON",
                     description="`metadata_json` must be valid JSON.",
-                    action="admin.relationship.request-update",
+                    action="moderator.relationship.request-update",
                     reason_code="INVALID_METADATA_JSON",
                     style="error",
                 )
@@ -2442,7 +2442,7 @@ class RelationshipCog(commands.Cog):
                     interaction,
                     title="Invalid Metadata JSON",
                     description="`metadata_json` must decode to a JSON object.",
-                    action="admin.relationship.request-update",
+                    action="moderator.relationship.request-update",
                     reason_code="METADATA_JSON_NOT_OBJECT",
                     style="error",
                 )
@@ -2480,7 +2480,7 @@ class RelationshipCog(commands.Cog):
             interaction,
             title="Relationship Request Updated" if decision.reason_code == "REQUEST_UPDATED" else "Request Update Result",
             description=decision.reason,
-            action="admin.relationship.request-update",
+            action="moderator.relationship.request-update",
             reason_code=decision.reason_code,
             style="success" if getattr(decision, "allowed", True) else "error",
         )
@@ -2499,7 +2499,7 @@ class RelationshipCog(commands.Cog):
                 interaction,
                 title="Missing Required Input",
                 description="Provide either `request_id` or `user` to identify the request to update.",
-                action="admin.relationship.request-update",
+                action="moderator.relationship.request-update",
                 reason_code="MISSING_REQUEST_SELECTION",
                 style="error",
             )
@@ -2510,7 +2510,7 @@ class RelationshipCog(commands.Cog):
                 interaction,
                 title="Invalid Attribute",
                 description="`update_request` requires a valid `attribute`.",
-                action="admin.relationship.request-update",
+                action="moderator.relationship.request-update",
                 reason_code="INVALID_ATTRIBUTE",
                 style="error",
             )
@@ -2522,7 +2522,7 @@ class RelationshipCog(commands.Cog):
                     interaction,
                     title="Invalid Status Value",
                     description="For `status`, choose `pending`, `accepted`, `rejected`, `cancelled`, `ended`, or `expired`.",
-                    action="admin.relationship.request-update",
+                    action="moderator.relationship.request-update",
                     reason_code="INVALID_STATUS_VALUE",
                     style="error",
                 )
@@ -2540,7 +2540,7 @@ class RelationshipCog(commands.Cog):
                     interaction,
                     title="Invalid Confirmation Value",
                     description="For `confirmed_at`, choose `keep`, `set_now`, or `clear`.",
-                    action="admin.relationship.request-update",
+                    action="moderator.relationship.request-update",
                     reason_code="INVALID_CONFIRMED_AT_VALUE",
                     style="error",
                 )
@@ -2556,7 +2556,7 @@ class RelationshipCog(commands.Cog):
             interaction,
             title="Unsupported Attribute",
             description="Unsupported attribute selected.",
-            action="admin.relationship.request-update",
+            action="moderator.relationship.request-update",
             reason_code="UNSUPPORTED_ATTRIBUTE",
             style="error",
         )
@@ -2573,7 +2573,7 @@ class RelationshipCog(commands.Cog):
                 interaction,
                 title="Missing Required Input",
                 description="Reset requires `user`.",
-                action="admin.relationship.user-clear-history",
+                action="moderator.relationship.user-clear-history",
                 reason_code="MISSING_USER",
                 style="error",
             )
@@ -2586,7 +2586,7 @@ class RelationshipCog(commands.Cog):
                     f"You are about to clear all relationship history for <@{user.id}>.\n"
                     "This cannot be undone."
                 ),
-                action="admin.relationship.user-clear-history",
+                action="moderator.relationship.user-clear-history",
                 reason_code="CONFIRMATION_REQUIRED",
                 style="warning",
                 next_step="Use the confirmation buttons below to continue or cancel.",
@@ -2598,7 +2598,7 @@ class RelationshipCog(commands.Cog):
             interaction,
             title="Relationship History Reset" if decision.reason_code == "HISTORY_RESET" else "History Reset Result",
             description=decision.reason,
-            action="admin.relationship.user-clear-history",
+            action="moderator.relationship.user-clear-history",
             reason_code=decision.reason_code,
             style="success" if getattr(decision, "allowed", True) else "error",
         )
@@ -2609,9 +2609,9 @@ class RelationshipCog(commands.Cog):
             title="Relationship Type Editing Disabled",
             description=(
                 "Relationship type add/remove/edit flows are developer-managed only. "
-                "Admins can still use `/admin relationship-type list` to view configured types."
+                "Moderators can use `/moderator relationship-type list` to view configured types."
             ),
-            action="admin.relationship-type",
+            action="moderator.relationship-type",
             reason_code="RELATIONSHIP_TYPE_EDIT_DISABLED",
             style="warning",
         )
@@ -2623,7 +2623,7 @@ class RelationshipCog(commands.Cog):
                 interaction,
                 title="No Relationship Types",
                 description="No relationship types are configured.",
-                action="admin.relationship-type.list",
+                action="moderator.relationship-type.list",
                 reason_code="NO_RELATIONSHIP_TYPES",
                 style="info",
             )
@@ -2632,7 +2632,7 @@ class RelationshipCog(commands.Cog):
         embed = build_admin_embed(
             title="Relationship Types",
             description="Configured relationship types available to the bot.",
-            action="admin.relationship-type.list",
+            action="moderator.relationship-type.list",
             reason_code="RELATIONSHIP_TYPES_LISTED",
             style="info",
             audit_id=generate_admin_audit_id(prefix="RELTYPE"),
@@ -2765,7 +2765,7 @@ class RelationshipCog(commands.Cog):
                 interaction,
                 title="Missing Required Input",
                 description="`create_for_users` requires `user`, `target_user`, and `relationship_type`.",
-                action="admin.relationship.create",
+                action="moderator.relationship.create",
                 reason_code="MISSING_CREATE_INPUT",
                 style="error",
             )
@@ -2786,7 +2786,7 @@ class RelationshipCog(commands.Cog):
                 interaction,
                 title="Relationship Create Failed",
                 description=create_decision.reason,
-                action="admin.relationship.create",
+                action="moderator.relationship.create",
                 reason_code=create_decision.reason_code,
                 style="error",
             )
@@ -2796,7 +2796,7 @@ class RelationshipCog(commands.Cog):
                 interaction,
                 title="Request ID Missing",
                 description="Relationship request was created but request_id is missing; cannot approve.",
-                action="admin.relationship.create",
+                action="moderator.relationship.create",
                 reason_code="REQUEST_ID_MISSING",
                 style="error",
             )
@@ -2818,7 +2818,7 @@ class RelationshipCog(commands.Cog):
                 f"Created request `{create_decision.request_id}`. "
                 f"Auto-approve result: {accept_decision.reason}"
             ),
-            action="admin.relationship.create",
+            action="moderator.relationship.create",
             reason_code=accept_decision.reason_code,
             style="success" if getattr(accept_decision, "allowed", True) else "error",
         )
@@ -2836,7 +2836,7 @@ class RelationshipCog(commands.Cog):
                 interaction,
                 title="Missing Required Input",
                 description="Provide either `request_id` or `user` to identify the pending request to approve.",
-                action="admin.relationship.approve",
+                action="moderator.relationship.approve",
                 reason_code="MISSING_REQUEST_SELECTION",
                 style="error",
             )
@@ -2849,7 +2849,7 @@ class RelationshipCog(commands.Cog):
                     interaction,
                     title="Request Not Found",
                     description="No relationship rows were found for that request ID.",
-                    action="admin.relationship.approve",
+                    action="moderator.relationship.approve",
                     reason_code="REQUEST_NOT_FOUND",
                     style="error",
                 )
@@ -2866,7 +2866,7 @@ class RelationshipCog(commands.Cog):
                     interaction,
                     title="Approver Resolution Failed",
                     description="Could not infer which user should approve that request. Provide `user` explicitly.",
-                    action="admin.relationship.approve",
+                    action="moderator.relationship.approve",
                     reason_code="APPROVER_RESOLUTION_FAILED",
                     style="error",
                 )
@@ -2883,7 +2883,7 @@ class RelationshipCog(commands.Cog):
             interaction,
             title="Relationship Request Approved" if decision.reason_code == "REQUEST_FINALIZED" else "Approval Result",
             description=decision.reason,
-            action="admin.relationship.approve",
+            action="moderator.relationship.approve",
             reason_code=decision.reason_code,
             style="success" if getattr(decision, "allowed", True) else "error",
         )

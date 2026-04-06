@@ -13,12 +13,14 @@ Modular Discord bot foundation for an 18+ NSFW pet play server, implemented with
   - graceful shutdown path,
   - dedicated restart exit code (`85`) for supervisor relaunch.
 - `/admin config view` and `/admin config set` for runtime configuration with categories, validation, and persistent local overrides.
+- `/moderator help` and `/moderator relationship ...` for moderator-facing relationship review and workflow controls.
+  - admins can also use the moderator command surface.
 - Relationship system:
   - `/relationship` with `action` workflow (`create`, `accept`, `reject`, `cancel_request`, `end`, `view`),
   - `/family_tree` for Graphviz-rendered relationship tree images,
   - `/relationship_dashboard` for posting the public interaction dashboard,
-  - `/admin relationship ...` for relationship moderation workflows,
-  - `/admin relationship-type list` for moderator-visible type inspection,
+  - `/moderator relationship ...` for relationship moderation workflows,
+  - `/moderator relationship-type list` for moderator-visible type inspection,
   - optional request channel posts with interactive action components (`accept`, `reject`, `report`),
   - startup dashboard rehydration and periodic cleanup for expired temporary relationships,
   - relationship view output with single-row deduping, relationship IDs, and pending-state visibility.
@@ -102,7 +104,7 @@ Schema compatibility note:
 
 ## Adding new relationship types
 
-Relationship types are currently exposed to moderators as read-only via `/admin relationship-type list`. Type mutation remains developer-owned in code through `bot/services/relationship_service.py` defaults and related admin-internal helpers.
+Relationship types are currently exposed to moderators as read-only via `/moderator relationship-type list`. Type mutation remains developer-owned in code through `bot/services/relationship_service.py` defaults and related admin-internal helpers.
 
 Built-in note: `trial` is included as a temporary relationship type with a default 7-day expiration window. Developers can override this per request by passing `metadata={"expires_in_days": <days>}` when calling `create_request(...)`.
 
