@@ -2,95 +2,48 @@
 
 Last updated: 2026-04-05
 
-This checklist condenses the current priorities from `DEVELOPMENT_PLAN.md` and `ADMIN_SLASH_COMMANDS_OVERHAUL_TODO.md` into one execution-focused queue.
+This file is the short execution queue that sits on top of [DEVELOPMENT_PLAN.md](/c:/Users/Meowlyn/adoption_bot/DEVELOPMENT_PLAN.md). It should only contain the next practical tasks, not the full historical roadmap.
 
-## P0 - Restore a stable baseline
+## P0 - Environment validation
 
-- [x] Fix failing tests in `tests/bot/test_main.py` caused by `AdoptionBot` constructor/signature drift.
-- [x] Fix assertion drift in affected cog tests, especially restart/admin response expectations.
-- [x] Fix the failing request-channel test caused by service-test-double mismatch.
-- [x] Run the full test suite and confirm coverage margin is back to green.
+- [ ] Run staging/manual validation for `/admin restart`.
+- [ ] Verify the bot returns online cleanly after restart on the real host.
+- [ ] Verify the first relationship interaction after restart works immediately in staging.
+- [ ] Verify Graphviz is installed on the deployed host and `dot -V` succeeds.
+- [ ] Run `/family_tree` on the deployed bot and confirm it sends a PNG successfully.
 
-## P1 - Lock down command registration and startup reliability
+## P1 - Reliability and resilience
 
-- [x] Add regression tests proving slash commands sync only to `COMMAND_GUILD_ID`.
-- [x] Add regression tests proving legacy admin commands are not registered anymore.
-- [ ] Add startup smoke coverage for first interaction after restart.
-- [x] Add instrumentation for post-restart first-interaction failures:
-  - reason code
-  - audit/correlation ID
-  - command name
-- [ ] Add cold-cache/status-channel failure simulations.
+- [ ] Expand remaining chaos-style restart and Discord API fault simulations.
+- [ ] Add any missing restart/status/dashboard/request-channel failure-path coverage that is still high risk.
+- [ ] Re-run focused restart and relationship reliability suites once the local pytest temp-directory issue is resolved.
 
-## P2 - Finish admin response consistency
+## P2 - Moderator/Admin surface cleanup
 
-- [ ] Audit remaining admin helper responses in `bot/cogs/relationship_cog.py`.
-- [ ] Ensure every admin response uses the shared admin embed/audit helper.
-- [ ] Ensure every admin response includes:
-  - action key
-  - reason code
-  - audit ID
-- [ ] Add next-step hints to admin error states.
-- [ ] Add better empty-state UX for admin view commands.
-
-## P3 - Destructive action safety
-
-- [ ] Add a shared preflight preview component for destructive admin actions.
-- [x] Add mandatory confirmation for `/admin restart`.
-- [x] Add mandatory confirmation for `/admin relationship user-clear-history`.
-- [ ] Define which destructive admin actions also post staff-visible audit logs.
-- [x] Add cooldowns/throttling for:
-  - `/admin restart`
-  - `/admin config set`
-
-## P4 - Guided admin workflows
-
-- [ ] Implement reusable guided admin components:
-  - user picker
-  - relationship type select
-  - request ID picker
-  - confirm/cancel view
-- [ ] Expand guided flows for `/admin relationship ...` actions that still depend on raw slash parameters.
-- [ ] Decide whether to finish or remove the older `_build_admin_quick_action_view` path.
-- [ ] Add preflight validation screens showing parsed inputs and expected side effects.
-- [x] Add moderator-facing in-app help for the `/admin ...` tree.
-
-## P5 - Config UX cleanup
-
-- [x] Refactor `/admin config ...` from env-var wording to moderator-facing categories.
-- [x] Add current value, pending value, and impact summary before save.
-- [x] Add validate-only mode.
-- [ ] Add rollback helpers for single setting and category resets.
-- [x] Keep sensitive values redacted.
-
-## P6 - Relationship reliability and moderation workflows
-
-- [x] Add periodic cleanup scheduling for expired temporary relationships.
-- [x] Add idempotent request/dashboard rehydration checks on startup.
-- [x] Implement the moderation/report escalation workflow for request-channel `report` actions.
-- [x] Fix member-selection flows for `cancel_request` and `end` when users do not preselect a target.
-- [x] Ensure `/relationship action:view` shows pending relationships, relationship IDs, and no duplicate forward/reverse rows.
-- [x] Add managed ephemeral response cleanup across primary interaction flows so new ephemeral responses replace older ones for the same user.
-- [ ] Define the operational audit trail destination and retention for moderator actions.
-- [ ] Add chaos-style restart and Discord API failure simulations.
-
-## P7 - Cleanup and documentation
-
-- [ ] Define final ownership boundaries across:
+- [ ] Finish the remaining ownership cleanup between:
   - `bot/cogs/admin_cog.py`
   - `bot/cogs/admin_setup_cog.py`
   - `bot/cogs/relationship_cog.py`
-  - shared utilities/services
-- [ ] Remove leftover legacy admin-only logic from `bot/cogs/relationship_cog.py`.
-- [ ] Remove or repurpose `bot/cogs/admin_setup_cog.py` after config UX replacement is complete.
-- [ ] Update `README.md` with the `/admin ...` command tree.
-- [ ] Add moderator migration notes, permissions matrix, release notes, and rollback guidance.
+- [ ] Decide whether `bot/cogs/admin_setup_cog.py` should be retired or repurposed.
+- [ ] Finish the remaining guided/preflight polish for workflows that still depend on raw slash parameters.
 
-## Suggested working order
+## P3 - Coverage push
 
-1. Finish remaining admin response consistency work.
-2. Add startup smoke coverage and failure-path simulations.
-3. Define audit trail destination/retention for moderator actions.
-4. Expand guided `/admin relationship ...` workflows.
-5. Add rollback helpers for config UX.
-6. Finish cleanup and docs.
+- [ ] Push toward near-complete automated coverage where it is reasonable for:
+  - restart lifecycle behavior
+  - moderator/admin mutation flows
+  - relationship history and lifecycle edge cases
+  - family-tree traversal and rendering behavior
+
+## P4 - Final roadmap cleanup
+
+- [ ] Re-audit [DEVELOPMENT_PLAN.md](/c:/Users/Meowlyn/adoption_bot/DEVELOPMENT_PLAN.md) against the codebase after the items above are done.
+- [ ] Remove stale TODO items so only true environment-level or unresolved work remains open.
+
+## Suggested order
+
+1. Finish environment validation on the real bot host.
+2. Expand the remaining resilience/fault-injection coverage.
+3. Clean up the last moderator/admin ownership boundaries.
+4. Do the final coverage push.
+5. Re-audit the roadmap and close what is truly done.

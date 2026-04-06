@@ -160,3 +160,4 @@ sudo systemctl status adoption-bot
 - `docs/security.md` — threat model and admin permission policy.
 - `docs/phase3_relationship_request_channel_plan.md` — relationship request channel flow details.
 - `DEVELOPMENT_PLAN.md` — phased roadmap and current status snapshot.
+- `NEXT_STEPS_TODO.md` — short execution-focused queue for the next tasks.

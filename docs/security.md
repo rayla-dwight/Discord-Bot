@@ -2,7 +2,7 @@
 
 ## Threat model summary
 
-- **Primary risk:** unauthorized use of privileged commands (`/admin restart`, `/admin config ...`, admin relationship commands).
+- **Primary risk:** unauthorized use of privileged commands (`/admin restart`, `/admin config ...`, `/moderator relationship ...`).
 - **Secondary risk:** operator misconfiguration causing service interruption or unsafe runtime behavior.
 - **Tertiary risk:** insufficient audit data during moderation or incident response.
 

@@ -8,8 +8,8 @@
 4. Confirm Graphviz is installed on the host and `dot -V` succeeds.
 5. Restart the process manager unit and verify clean startup logs.
 6. Check startup logs for the family-tree runtime check result.
-5. Confirm `/ping` responds from an expected guild context.
-6. If relationship workflows are enabled, verify configured channels are accessible by the bot:
+7. Confirm `/ping` responds from an expected guild context.
+8. If relationship workflows are enabled, verify configured channels are accessible by the bot:
    - `RELATIONSHIP_REQUESTS_CHANNEL_ID`
    - `RELATIONSHIP_UPDATES_CHANNEL_ID`
    - `RELATIONSHIP_DASHBOARD_CHANNEL_ID`
@@ -104,7 +104,7 @@ Treat Discord role permissions as the first gate and the bot-side allowlists as 
 ## Release notes snapshot
 
 Current operator-facing runtime includes:
-- unified `/admin ...` surface with confirmations and cooldowns,
+- split `/admin ...` and `/moderator ...` surfaces with distinct operator and moderator responsibilities,
 - managed restart flow with exit code `85`,
 - relationship request moderation/report escalation,
 - managed ephemeral cleanup,
