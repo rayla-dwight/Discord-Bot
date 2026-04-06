@@ -105,7 +105,7 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 1. **[IN_PROGRESS]** Family tree visualization system with Graphviz image rendering, partner/type/status annotations, and deployment/runtime checks that treat Graphviz as a required dependency.
    Runtime checks are now in place and documented; remaining work is environment verification on the deployed bot host.
 2. **[TODO]** Startup smoke coverage in staging that validates `/admin restart` plus the first user interaction after boot.
-   Unit-level restart smoke coverage already exists in `tests/bot/test_main.py`; this remaining item is environment-level validation.
+   Unit-level restart smoke coverage already exists in `test/bot/test_main.py`; this remaining item is environment-level validation.
 3. **[IN_PROGRESS]** Chaos-style restart and Discord API fault simulations for status posting, dashboard rehydration, and request-channel interactions.
    Unit-level coverage exists for several failure paths; remaining work is broader simulation depth and staging/manual validation.
 4. **[IN_PROGRESS]** Final admin ownership cleanup: keep `relationship_cog.py` limited to shared relationship-admin helpers behind the `/admin ...` surface and retire leftover legacy admin-only scaffolding.
@@ -165,7 +165,7 @@ This workstream is now considered merged into the main development plan rather t
 2. **[DONE]** Add regression test for trial duplicate false-positive when prior rows are expired.
 3. **[DONE]** Improve `on_ready` status reporting by falling back to `fetch_channel(...)` when the status channel is not yet cached.
 4. **[TODO]** Add startup smoke test that performs a relationship command immediately after restart in staging.
-   Unit coverage for this path already exists in `tests/bot/test_main.py`.
+   Unit coverage for this path already exists in `test/bot/test_main.py`.
 5. **[DONE]** Add instrumentation for first-interaction failures post-restart (reason code + correlation id + command name).
 6. **[DONE]** Add periodic cleanup scheduling for expired temporary relationships (not only manual cleanup paths).
 7. **[DONE]** Add idempotent dashboard/request-view rehydration checks during startup to reduce first-use cold path surprises.
