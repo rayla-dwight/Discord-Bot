@@ -94,7 +94,7 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 1. **[DONE]** Restore green test suite and coverage margin.
 2. **[DONE]** Add regression coverage proving slash-command setup remains guild-scoped to `COMMAND_GUILD_ID`.
 3. **[DONE]** Expanded moderation/report escalation workflow for request-channel `report` interactions with audit metadata.
-4. **[TODO]** Family tree visualization system: implement `/family_tree` in `bot/cogs/relationship_cog.py` with traversal logic in `bot/services/relationship_service.py`.
+4. **[IN_PROGRESS]** Family tree visualization system: `/family_tree` traversal now exists in `bot/services/relationship_service.py`, and the Discord surface is moving to Graphviz-generated image output as the primary runtime contract.
 5. **[IN_PROGRESS]** Chaos-style resilience simulations: expand restart/Discord API fault-injection coverage to validate graceful degradation behavior.
 6. **[DONE]** Admin-surface hardening: relationship-type and announcement-template mutation flows remain developer-only.
 7. **[IN_PROGRESS]** Relationship model overhaul: clarify status semantics, promote key metadata to first-class columns, and improve lifecycle/audit fidelity.
@@ -102,7 +102,7 @@ Statuses: `TODO`, `IN_PROGRESS`, `DONE`.
 
 ## Future task list
 
-1. **[TODO]** Family tree visualization system with partner/type/status annotations and pagination for large trees.
+1. **[IN_PROGRESS]** Family tree visualization system with Graphviz image rendering, partner/type/status annotations, and deployment/runtime checks that treat Graphviz as a required dependency.
 2. **[TODO]** Startup smoke coverage in staging that validates `/admin restart` plus the first user interaction after boot.
    Unit-level restart smoke coverage already exists in `tests/bot/test_main.py`; this remaining item is environment-level validation.
 3. **[IN_PROGRESS]** Chaos-style restart and Discord API fault simulations for status posting, dashboard rehydration, and request-channel interactions.

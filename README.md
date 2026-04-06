@@ -15,6 +15,7 @@ Modular Discord bot foundation for an 18+ NSFW pet play server, implemented with
 - `/admin config view` and `/admin config set` for runtime configuration with categories, validation, and persistent local overrides.
 - Relationship system:
   - `/relationship` with `action` workflow (`create`, `accept`, `reject`, `cancel_request`, `end`, `view`),
+  - `/family_tree` for Graphviz-rendered relationship tree images,
   - `/relationship_dashboard` for posting the public interaction dashboard,
   - `/admin relationship ...` for relationship moderation workflows,
   - `/admin relationship-type list` for moderator-visible type inspection,
@@ -30,6 +31,7 @@ Modular Discord bot foundation for an 18+ NSFW pet play server, implemented with
 1. Create and activate a virtual environment.
 2. Install dependencies:
    - `pip install -e .[dev]`
+   - install Graphviz system binaries and ensure `dot` is on `PATH`
 3. Configure required environment variables:
    - `DISCORD_BOT_TOKEN`
    - `COMMAND_GUILD_ID`
@@ -96,6 +98,20 @@ Schema compatibility note:
 Relationship types are currently exposed to moderators as read-only via `/admin relationship-type list`. Type mutation remains developer-owned in code through `bot/services/relationship_service.py` defaults and related admin-internal helpers.
 
 Built-in note: `trial` is included as a temporary relationship type with a default 7-day expiration window. Developers can override this per request by passing `metadata={"expires_in_days": <days>}` when calling `create_request(...)`.
+
+## Family tree rendering dependency
+
+`/family_tree` renders a PNG image using Graphviz.
+
+- Python dependency: included via `graphviz` in `pyproject.toml`
+- System dependency: Graphviz must be installed on the host and the `dot` executable must be available on `PATH`
+
+Ubuntu example:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y graphviz
+```
 
 ## Deployment notes (`/admin restart` + systemd)
 

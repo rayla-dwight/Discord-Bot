@@ -741,6 +741,24 @@ def test_build_family_tree_honors_depth_limit(tmp_path) -> None:
     assert entries[0].target_user_id == 2
 
 
+def test_build_family_tree_includes_cross_link_without_infinite_loop(tmp_path) -> None:
+    service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
+    ab = service.create_request(subject_id=1, relationship_type="owns_pet", object_id=2)
+    ac = service.create_request(subject_id=1, relationship_type="family", object_id=3)
+    bc = service.create_request(subject_id=2, relationship_type="significant_other", object_id=3)
+    assert ab.allowed is True
+    assert ac.allowed is True
+    assert bc.allowed is True
+    assert service.accept_request(request_id=ab.request_id or "", confirmer_id=2).allowed is True
+    assert service.accept_request(request_id=ac.request_id or "", confirmer_id=3).allowed is True
+    assert service.accept_request(request_id=bc.request_id or "", confirmer_id=3).allowed is True
+
+    entries = service.build_family_tree(user_id=1, max_depth=3)
+
+    assert len(entries) == 3
+    assert {tuple(sorted((entry.source_user_id, entry.target_user_id))) for entry in entries} == {(1, 2), (1, 3), (2, 3)}
+
+
 def test_debug_relationships_filters_by_user_id(tmp_path) -> None:
     service = RelationshipService(db_path=str(tmp_path / "relationships.sqlite3"))
     first = service.create_request(subject_id=1, relationship_type="owns_pet", object_id=2)

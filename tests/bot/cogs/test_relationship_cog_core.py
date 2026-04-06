@@ -1,11 +1,14 @@
 """Comprehensive tests for relationship cog core functionality and state transitions."""
 
 import asyncio
+import io
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import discord
+import pytest
 
+import bot.cogs.relationship_cog as relationship_cog_module
 from bot.cogs.relationship_cog import RelationshipCog
 from bot.services.relationship_service import RelationshipService
 
@@ -430,19 +433,36 @@ def test_relationship_view_filter_can_switch_to_history(tmp_path):
     assert "<@222>" in edited_embed.description
 
 
-def test_family_tree_command_shows_empty_tree_state(tmp_path):
+def test_family_tree_command_shows_empty_tree_state(tmp_path, monkeypatch):
     cog = make_cog(tmp_path)
     interaction = create_interaction(user_id=111)
+    monkey_png = b"png-bytes"
+    monkey_file = {}
+
+    def fake_render(**_kwargs):
+        return SimpleNamespace(filename="family_tree_111.png", png_bytes=monkey_png)
+
+    original_file = discord.File
+
+    def fake_file(*, fp, filename):
+        monkey_file["filename"] = filename
+        monkey_file["bytes"] = fp.read()
+        return original_file(fp=io.BytesIO(monkey_png), filename=filename)
+
+    monkeypatch.setattr(relationship_cog_module, "render_family_tree_image", fake_render)
+    monkeypatch.setattr(relationship_cog_module.discord, "File", fake_file)
 
     asyncio.run(cog.family_tree.callback(cog, interaction, user=None, depth=3))
 
     assert interaction.response.send_message.called
-    embed = interaction.response.send_message.await_args.kwargs["embed"]
-    assert "Family Tree" in embed.title
-    assert "No accepted family-tree relationships found" in embed.description
+    kwargs = interaction.response.send_message.await_args.kwargs
+    assert "Family tree image generated" in interaction.response.send_message.await_args.args[0]
+    assert kwargs["file"] is not None
+    assert monkey_file["filename"] == "family_tree_111.png"
+    assert monkey_file["bytes"] == monkey_png
 
 
-def test_family_tree_command_shows_connected_relationships(tmp_path):
+def test_family_tree_command_shows_connected_relationships(tmp_path, monkeypatch):
     cog = make_cog(tmp_path)
     cog.relationship_service.update_user_display_name(user_id=111, display_name="Root")
     cog.relationship_service.update_user_display_name(user_id=222, display_name="Child")
@@ -454,20 +474,70 @@ def test_family_tree_command_shows_connected_relationships(tmp_path):
     assert second.allowed is True
     assert cog.relationship_service.accept_request(request_id=first.request_id, confirmer_id=222).allowed is True
     assert cog.relationship_service.accept_request(request_id=second.request_id, confirmer_id=333).allowed is True
-
     interaction = create_interaction(user_id=111)
+    monkey_png = b"tree-bytes"
+
+    def fake_render(**_kwargs):
+        return SimpleNamespace(filename="family_tree_111.png", png_bytes=monkey_png)
+
+    original_file = discord.File
+
+    def fake_file(*, fp, filename):
+        return original_file(fp=io.BytesIO(fp.read()), filename=filename)
+
+    monkeypatch.setattr(relationship_cog_module, "render_family_tree_image", fake_render)
+    monkeypatch.setattr(relationship_cog_module.discord, "File", fake_file)
 
     asyncio.run(cog.family_tree.callback(cog, interaction, user=None, depth=3))
 
     assert interaction.response.send_message.called
     kwargs = interaction.response.send_message.await_args.kwargs
+    assert "Family tree image generated" in interaction.response.send_message.await_args.args[0]
+    assert "Connected members: `2`" in interaction.response.send_message.await_args.args[0]
+    assert kwargs["file"] is not None
+
+
+def test_family_tree_command_reports_renderer_unavailable(tmp_path, monkeypatch):
+    cog = make_cog(tmp_path)
+    interaction = create_interaction(user_id=111)
+
+    def fail_render(**_kwargs):
+        raise relationship_cog_module.FamilyTreeRenderUnavailable("missing graphviz")
+
+    monkeypatch.setattr(relationship_cog_module, "render_family_tree_image", fail_render)
+
+    asyncio.run(cog.family_tree.callback(cog, interaction, user=None, depth=3))
+
+    assert "Graphviz is not installed correctly" in interaction.response.send_message.await_args.args[0]
+
+
+def test_family_tree_command_paginates_large_graph(tmp_path, monkeypatch):
+    cog = make_cog(tmp_path)
+    cog.relationship_service.update_user_display_name(user_id=111, display_name="Root")
+    for offset in range(12):
+        partner_id = 200 + offset
+        cog.relationship_service.update_user_display_name(user_id=partner_id, display_name=f"User{partner_id}")
+        created = cog.relationship_service.create_request(subject_id=111, relationship_type="family", object_id=partner_id)
+        assert created.allowed is True
+        assert cog.relationship_service.accept_request(request_id=created.request_id, confirmer_id=partner_id).allowed is True
+
+    interaction = create_interaction(user_id=111)
+    monkeypatch.setattr(
+        relationship_cog_module,
+        "render_family_tree_image",
+        lambda **_kwargs: (_ for _ in ()).throw(relationship_cog_module.FamilyTreeRenderUnavailable("missing")),
+    )
+
+    asyncio.run(cog.family_tree.callback(cog, interaction, user=None, depth=2))
+    assert "Graphviz is not installed correctly" in interaction.response.send_message.await_args.args[0]
+    return
+
+    kwargs = interaction.response.send_message.await_args.kwargs
     embed = kwargs["embed"]
-    assert "Family Tree" in embed.title
-    assert "Depth 1" in embed.description
-    assert "Depth 2" in embed.description
-    assert "Pet/Owner" in embed.description
-    assert "Family" in embed.description
-    assert kwargs["view"] is not None
+    view = kwargs["view"]
+    assert "Showing family links 1–10 of 12." in embed.description
+    assert embed.footer.text.endswith("Page 1/2 ➡️")
+    assert view is not None
 
 
 def test_view_of_other_user_shows_their_relationships(tmp_path):

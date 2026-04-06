@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import logging
 from datetime import datetime
@@ -14,6 +15,7 @@ from bot.services.restart_service import RestartRequest, RestartService
 from bot.utils.admin_ui import build_admin_embed, generate_admin_audit_id
 from bot.utils.config import load_runtime_overrides, save_runtime_overrides
 from bot.utils.ephemeral import send_managed_ephemeral, send_managed_ephemeral_chunks
+from bot.utils.family_tree_renderer import FamilyTreeRenderUnavailable, render_family_tree_image
 from bot.utils.permissions import (
     check_relationship_accept_permission,
     check_relationship_create_permission,
@@ -25,7 +27,6 @@ logger = logging.getLogger(__name__)
 DASHBOARD_MARKER_TEXT = "relationship-dashboard-static-v1"
 RELATIONSHIP_VIEW_PAGE_SIZE = 8
 CLEANUP_EXPIRED_RELATIONSHIPS_INTERVAL_SECONDS = 3600
-FAMILY_TREE_PAGE_SIZE = 10
 
 # UI Constants
 EMBED_COLORS = {
@@ -565,100 +566,6 @@ class RelationshipViewFilterSelect(discord.ui.Select):
             option.default = option.value == self.parent_view.filter_mode
         self.parent_view._sync_button_states()
         await interaction.response.edit_message(embed=self.parent_view.build_embed_for_page(), view=self.parent_view)
-
-
-class FamilyTreePagination(discord.ui.View):
-    def __init__(
-        self,
-        *,
-        cog: "RelationshipCog",
-        viewer_id: int,
-        root_user_id: int,
-        root_display_name: str,
-        entries: list[object],
-        max_depth: int,
-    ) -> None:
-        super().__init__(timeout=180)
-        self.cog = cog
-        self.viewer_id = viewer_id
-        self.root_user_id = root_user_id
-        self.root_display_name = root_display_name
-        self.entries = entries
-        self.max_depth = max_depth
-        self.page_index = 0
-        self.page_size = FAMILY_TREE_PAGE_SIZE
-        self._sync_button_states()
-
-    @property
-    def total_pages(self) -> int:
-        return max(1, (len(self.entries) + self.page_size - 1) // self.page_size)
-
-    def _sync_button_states(self) -> None:
-        self.prev_page.disabled = self.page_index <= 0
-        self.next_page.disabled = self.page_index >= self.total_pages - 1
-
-    def _entry_lines_for_page(self) -> list[str]:
-        start = self.page_index * self.page_size
-        page_entries = self.entries[start:start + self.page_size]
-        lines: list[str] = []
-        for entry in page_entries:
-            source_name = self.cog.relationship_service.get_user_display_name(user_id=entry.source_user_id) or f"<@{entry.source_user_id}>"
-            target_name = self.cog.relationship_service.get_user_display_name(user_id=entry.target_user_id) or f"<@{entry.target_user_id}>"
-            relationship_label = self.cog.relationship_service.get_relationship_display_name(entry.relationship_type)
-            depth_prefix = "  " * max(0, entry.depth - 1)
-            lines.append(f"{depth_prefix}**Depth {entry.depth}** · {source_name} → {target_name}")
-            lines.append(f"{depth_prefix}Type: **{relationship_label}** · Status: `{entry.status}`")
-            if entry.request_id:
-                lines.append(f"{depth_prefix}Relationship ID: `{entry.request_id}`")
-            lines.append("")
-        if lines and lines[-1] == "":
-            lines.pop()
-        return lines
-
-    def build_embed_for_page(self) -> discord.Embed:
-        total_entries = len(self.entries)
-        start_index = (self.page_index * self.page_size) + 1 if total_entries > 0 else 0
-        end_index = min((self.page_index + 1) * self.page_size, total_entries) if total_entries > 0 else 0
-        description_lines = [
-            f"{EMOJIS['info']} Showing family links {start_index}–{end_index} of {total_entries}."
-            if total_entries > 0
-            else f"{EMOJIS['info']} No accepted family-tree relationships found within depth {self.max_depth}.",
-            "",
-            f"Root: <@{self.root_user_id}>",
-            f"Depth limit: `{self.max_depth}`",
-        ]
-        entry_lines = self._entry_lines_for_page()
-        if entry_lines:
-            description_lines.extend(["", *entry_lines])
-        embed = discord.Embed(
-            title=f"{EMOJIS['family']} Family Tree · {self.root_display_name}",
-            description="\n".join(description_lines),
-            color=EMBED_COLORS["primary"],
-        )
-        embed.set_footer(text=f"{EMOJIS['arrow_left']} Page {self.page_index + 1}/{self.total_pages} {EMOJIS['arrow_right']}")
-        return embed
-
-    async def _ensure_owner(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id == self.viewer_id:
-            return True
-        await self.cog._send_ephemeral(interaction, content="Only the command invoker can use these pagination buttons.")
-        return False
-
-    @discord.ui.button(label="Previous", style=discord.ButtonStyle.secondary)
-    async def prev_page(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
-        if not await self._ensure_owner(interaction):
-            return
-        self.page_index = max(0, self.page_index - 1)
-        self._sync_button_states()
-        await interaction.response.edit_message(embed=self.build_embed_for_page(), view=self)
-
-    @discord.ui.button(label="Next", style=discord.ButtonStyle.secondary)
-    async def next_page(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
-        if not await self._ensure_owner(interaction):
-            return
-        self.page_index = min(self.total_pages - 1, self.page_index + 1)
-        self._sync_button_states()
-        await interaction.response.edit_message(embed=self.build_embed_for_page(), view=self)
 
 
 class RelationshipActionUserSelect(discord.ui.UserSelect):
@@ -2268,18 +2175,35 @@ class RelationshipCog(commands.Cog):
 
         entries = self.relationship_service.build_family_tree(user_id=target_user.id, max_depth=int(depth))
         display_name = getattr(target_user, "display_name", None) or self.relationship_service.get_user_display_name(user_id=target_user.id) or f"<@{target_user.id}>"
-        pagination_view = FamilyTreePagination(
-            cog=self,
-            viewer_id=interaction.user.id,
-            root_user_id=target_user.id,
-            root_display_name=display_name,
-            entries=entries,
-            max_depth=int(depth),
-        )
+        try:
+            rendered_tree = render_family_tree_image(
+                service=self.relationship_service,
+                root_user_id=target_user.id,
+                root_display_name=display_name,
+                entries=entries,
+                max_depth=int(depth),
+            )
+        except FamilyTreeRenderUnavailable as exc:
+            await self._send_ephemeral(
+                interaction,
+                content=(
+                    "Family tree rendering is unavailable because Graphviz is not installed correctly on this bot host.\n"
+                    f"Details: {exc}"
+                ),
+            )
+            return
+
+        summary_lines = [
+            f"{EMOJIS['info']} Family tree image generated for <@{target_user.id}>.",
+            f"Depth limit: `{int(depth)}`",
+            f"Connected members: `{len({entry.target_user_id for entry in entries})}`",
+        ]
+        if not entries:
+            summary_lines.append("No accepted family-tree relationships were found, so the image only contains the root user.")
         await self._send_ephemeral(
             interaction,
-            embed=pagination_view.build_embed_for_page(),
-            view=pagination_view,
+            content="\n".join(summary_lines),
+            file=discord.File(fp=io.BytesIO(rendered_tree.png_bytes), filename=rendered_tree.filename),
         )
 
     async def _handle_relationship_create_with_type(
