@@ -155,6 +155,63 @@ sudo systemctl restart adoption-bot
 sudo systemctl status adoption-bot
 ```
 
+## Running two bots on one VM (separate folders)
+
+If you want this bot and a second bot on the same VM, keep each bot in its own directory, virtualenv, env file, and systemd unit.
+
+Example layout:
+
+```text
+/home/ubuntu/bots/
+  adoption_bot/
+  other_bot/
+```
+
+High-level flow:
+
+1. Clone each bot into its own folder.
+2. Create a dedicated `.venv` per bot.
+3. Keep each bot's tokens/config in that bot's own `.env` file (never share tokens across bots).
+4. Run each bot under a different systemd service name.
+5. If both bots use SQLite, keep each DB path distinct.
+
+Example commands (adoption bot):
+
+```bash
+mkdir -p /home/ubuntu/bots
+cd /home/ubuntu/bots
+git clone <this-repo-url> adoption_bot
+
+cd adoption_bot
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e .[dev]
+```
+
+Then create `/home/ubuntu/bots/adoption_bot/.env` with bot-specific secrets and IDs.
+
+Example systemd unit for this bot:
+
+```ini
+[Unit]
+Description=Discord Adoption Bot
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/bots/adoption_bot
+EnvironmentFile=/home/ubuntu/bots/adoption_bot/.env
+ExecStart=/home/ubuntu/bots/adoption_bot/.venv/bin/python -m bot.main
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Create a second unit for your other bot with its own paths, environment file, and start command. Do not point both services to the same folder or token.
+
 ## Additional docs
 
 - `docs/operations.md` - deployment and incident runbook.
