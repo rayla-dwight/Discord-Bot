@@ -39,6 +39,7 @@ CONFIG_CATEGORY_MAP: dict[str, dict[str, object]] = {
             "RELATIONSHIP_UPDATES_CHANNEL_ID",
             "RELATIONSHIP_DASHBOARD_CHANNEL_ID",
             "RELATIONSHIP_DASHBOARD_MESSAGE_ID",
+            "RELATIONSHIP_DASHBOARD_TEXT",
         ),
     },
     "permissions": {
@@ -61,6 +62,7 @@ CONFIG_CATEGORY_MAP: dict[str, dict[str, object]] = {
             "RELATIONSHIP_UPDATES_CHANNEL_ID",
             "RELATIONSHIP_DASHBOARD_CHANNEL_ID",
             "RELATIONSHIP_DASHBOARD_MESSAGE_ID",
+            "RELATIONSHIP_DASHBOARD_TEXT",
         ),
     },
     "runtime-safety": {

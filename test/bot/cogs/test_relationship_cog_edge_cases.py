@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import discord
 
+import bot.cogs.relationship_cog as relationship_cog_module
 from bot.cogs.relationship_cog import RelationshipCog
 from bot.services.relationship_service import RelationshipService
 
@@ -232,6 +233,20 @@ def test_build_dashboard_embed(tmp_path):
     
     assert embed is not None
     assert embed.title or embed.description or len(embed.fields) > 0
+
+
+def test_build_dashboard_embed_uses_runtime_override_text(tmp_path, monkeypatch):
+    """Test dashboard embed uses override text when configured."""
+    cog = make_cog(tmp_path)
+    monkeypatch.setattr(
+        relationship_cog_module,
+        "load_runtime_overrides",
+        lambda: {"RELATIONSHIP_DASHBOARD_TEXT": "Admin-managed relationship dashboard text."},
+    )
+
+    embed = cog._build_dashboard_embed()
+
+    assert embed.description == "Admin-managed relationship dashboard text."
 
 
 # ====== END RELATIONSHIP VARIATIONS ======

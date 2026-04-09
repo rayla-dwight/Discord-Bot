@@ -21,6 +21,7 @@ OVERRIDEABLE_ENV_VARS = {
     "RELATIONSHIP_UPDATES_CHANNEL_ID",
     "RELATIONSHIP_DASHBOARD_CHANNEL_ID",
     "RELATIONSHIP_DASHBOARD_MESSAGE_ID",
+    "RELATIONSHIP_DASHBOARD_TEXT",
     "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_PET",
     "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_PARTNER",
     "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_GENERIC",
@@ -56,6 +57,7 @@ class Settings:
     relationship_updates_channel_id: int | None = None
     relationship_dashboard_channel_id: int | None = None
     relationship_dashboard_message_id: int | None = None
+    relationship_dashboard_text: str | None = None
     relationship_announcement_template_pet: str | None = None
     relationship_announcement_template_partner: str | None = None
     relationship_announcement_template_generic: str | None = None
@@ -197,6 +199,7 @@ def settings_to_overrides(settings: Settings) -> dict[str, str]:
             if settings.relationship_dashboard_message_id is None
             else str(settings.relationship_dashboard_message_id)
         ),
+        "RELATIONSHIP_DASHBOARD_TEXT": settings.relationship_dashboard_text or "",
     }
 
 
@@ -247,6 +250,7 @@ def load_settings() -> Settings:
     relationship_updates_channel_id_raw = config_values.get("RELATIONSHIP_UPDATES_CHANNEL_ID")
     relationship_dashboard_channel_id_raw = config_values.get("RELATIONSHIP_DASHBOARD_CHANNEL_ID")
     relationship_dashboard_message_id_raw = config_values.get("RELATIONSHIP_DASHBOARD_MESSAGE_ID")
+    relationship_dashboard_text = config_values.get("RELATIONSHIP_DASHBOARD_TEXT")
     logger.info("LOG_LEVEL raw value: %s", log_level)
     logger.info("SHUTDOWN_GRACE_SECONDS raw value: %s", shutdown_grace_seconds_raw)
     logger.info("RELATIONSHIPS_DB_PATH raw value: %s", relationships_db_path)
@@ -265,6 +269,10 @@ def load_settings() -> Settings:
     logger.info(
         "RELATIONSHIP_DASHBOARD_MESSAGE_ID raw value: %s",
         relationship_dashboard_message_id_raw if relationship_dashboard_message_id_raw else "<unset>",
+    )
+    logger.info(
+        "RELATIONSHIP_DASHBOARD_TEXT raw value: %s",
+        relationship_dashboard_text if relationship_dashboard_text else "<unset>",
     )
 
     try:
@@ -342,4 +350,5 @@ def load_settings() -> Settings:
         relationship_updates_channel_id=relationship_updates_channel_id,
         relationship_dashboard_channel_id=relationship_dashboard_channel_id,
         relationship_dashboard_message_id=relationship_dashboard_message_id,
+        relationship_dashboard_text=relationship_dashboard_text,
     )

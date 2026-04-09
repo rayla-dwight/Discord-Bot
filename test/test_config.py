@@ -113,3 +113,10 @@ def test_validate_override_value_rejects_invalid_relationship_dashboard_channel_
     with pytest.raises(ConfigError) as exc:
         validate_override_value("RELATIONSHIP_DASHBOARD_CHANNEL_ID", "abc")
     assert exc.value.reason_code == "INVALID_INT_VALUE"
+
+
+def test_validate_override_value_accepts_relationship_dashboard_text() -> None:
+    validate_override_value(
+        "RELATIONSHIP_DASHBOARD_TEXT",
+        "Custom dashboard instructions for members.",
+    )
