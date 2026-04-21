@@ -878,20 +878,37 @@ class AdminCog(commands.Cog):
         )
 
     async def _run_relationship_request_update(
-        self,
-        interaction: discord.Interaction,
-        *,
-        request_id: str | None,
-        user: discord.User | None,
-        attribute: str,
-        attribute_value: str,
+            self,
+            interaction: discord.Interaction,
+            *,
+            request_id: str | None,
+            user: discord.User | None,
+            attribute: str,
+            attribute_value: str,
     ) -> None:
-        await self._relationship_cog()._admin_relationship_update_attribute(
-            interaction=interaction,
+        result: AdminRelationshipUpdateResult = self.relationship_admin.update_relationship_request_attribute(
             request_id=request_id,
-            user=user,
+            user_id=user.id if user is not None else None,
             attribute=attribute,
             attribute_value=attribute_value,
+        )
+
+        if result.allowed:
+            await self._maybe_post_admin_relationship_announcement(
+                request_id=result.request_id,
+                previous_status=result.previous_status,
+            )
+
+        await self._send_ephemeral(
+            interaction,
+            embed=build_admin_embed(
+                title="Relationship Request Updated" if result.allowed else "Request Update Result",
+                description=result.reason,
+                style="success" if result.allowed else "error",
+                action="moderator.relationship.request-update",
+                reason_code=result.reason_code,
+                audit_id=generate_admin_audit_id(prefix="MODREQ"),
+            ),
         )
 
     async def _run_relationship_type_list(self, interaction: discord.Interaction) -> None:
