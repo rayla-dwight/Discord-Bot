@@ -1103,42 +1103,42 @@ class RelationshipCog(commands.Cog):
                 return metadata_initiator_id
         return None
 
-    def _list_relationship_records(
-        self,
-        *,
-        user_id: int | None = None,
-        request_id: str | None = None,
-        status: str | None = None,
-        relationship_type: str | None = None,
-    ) -> list[object]:
-        list_records = getattr(self.relationship_service, "list_relationship_records", None)
-        if callable(list_records):
-            return list_records(
-                user_id=user_id,
-                request_id=request_id,
-                status=status,
-                relationship_type=relationship_type,
-            )
-        debug_relationships = getattr(self.relationship_service, "debug_relationships", None)
-        list_relationships = getattr(self.relationship_service, "list_relationships", None)
-        if request_id is not None:
-            if callable(debug_relationships):
-                return debug_relationships(request_id=request_id)
-            return []
-        if user_id is not None:
-            if callable(list_relationships):
-                return list_relationships(
-                    user_id=user_id,
-                    status=status,
-                    relationship_type=relationship_type,
-                    direction="all",
-                )
-            if callable(debug_relationships):
-                return debug_relationships(user_id=user_id, request_id=None)
-            return []
-        if callable(debug_relationships):
-            return debug_relationships()
-        return []
+    #def _list_relationship_records(
+    #    self,
+    #    *,
+    #    user_id: int | None = None,
+    #    request_id: str | None = None,
+    #    status: str | None = None,
+    #    relationship_type: str | None = None,
+    #) -> list[object]:
+    #    list_records = getattr(self.relationship_service, "list_relationship_records", None)
+    #    if callable(list_records):
+    #        return list_records(
+    #            user_id=user_id,
+    #            request_id=request_id,
+    #            status=status,
+    #            relationship_type=relationship_type,
+    #        )
+    #   debug_relationships = getattr(self.relationship_service, "debug_relationships", None)
+    #    list_relationships = getattr(self.relationship_service, "list_relationships", None)
+    #    if request_id is not None:
+    #        if callable(debug_relationships):
+    #            return debug_relationships(request_id=request_id)
+    #        return []
+    #    if user_id is not None:
+    #        if callable(list_relationships):
+    #            return list_relationships(
+    #                user_id=user_id,
+    #                status=status,
+    #                relationship_type=relationship_type,
+    #                direction="all",
+    #            )
+    #        if callable(debug_relationships):
+    #            return debug_relationships(user_id=user_id, request_id=None)
+    #        return []
+    #    if callable(debug_relationships):
+    #        return debug_relationships()
+    #    return []
 
     def _format_relationship_record_debug_lines(self, row: object) -> list[str]:
         metadata = getattr(row, "metadata", {})
