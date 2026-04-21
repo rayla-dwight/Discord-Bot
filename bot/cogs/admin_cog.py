@@ -1659,7 +1659,16 @@ class AdminCog(commands.Cog):
 
 async def setup(bot: commands.Bot) -> None:
     restart_service: RestartService = bot.restart_service  # type: ignore[attr-defined]
+    relationship_service: RelationshipService = bot.relationship_service  # type: ignore[attr-defined]
     command_guild_id = getattr(bot, "command_guild_id", None)
     if command_guild_id is None:
         raise ValueError("command_guild_id is required for AdminCog setup.")
-    await bot.add_cog(AdminCog(bot, restart_service), guild=discord.Object(id=command_guild_id))
+
+    await bot.add_cog(
+        AdminCog(
+            bot=bot,
+            restart_service=restart_service,
+            relationship_service=relationship_service,
+        ),
+        guild=discord.Object(id=command_guild_id),
+    )
