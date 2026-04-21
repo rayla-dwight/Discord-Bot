@@ -847,21 +847,34 @@ class AdminCog(commands.Cog):
                 await interaction.followup.send(chunk, ephemeral=True)
 
     async def _run_relationship_approve(
-        self,
-        interaction: discord.Interaction,
-        *,
-        request_id: str | None,
-        user: discord.User | None,
+            self,
+            interaction: discord.Interaction,
+            *,
+            request_id: str | None,
+            user: discord.User | None,
     ) -> None:
-        approver = user
-        if request_id is not None and approver is None:
-            relationship_service = getattr(self._relationship_cog(), "relationship_service", None)
-            if hasattr(relationship_service, "debug_relationships"):
-                approver = self._request_participant_for_action(request_id, role="approver")
-        await self._relationship_cog()._admin_relationship_approve_for_user(
-            interaction,
+        result: AdminRelationshipApproveResult = self.relationship_admin.approve_relationship_for_user(
             request_id=request_id,
-            approver=approver,
+            approver_id=user.id if user is not None else None,
+            user_id=user.id if request_id is None and user is not None else None,
+        )
+
+        if result.allowed:
+            await self._maybe_post_admin_relationship_announcement(
+                request_id=result.request_id,
+                previous_status=result.previous_status,
+            )
+
+        await self._send_ephemeral(
+            interaction,
+            embed=build_admin_embed(
+                title="Relationship Request Approved" if result.allowed else "Approval Result",
+                description=result.reason,
+                style="success" if result.allowed else "error",
+                action="moderator.relationship.approve",
+                reason_code=result.reason_code,
+                audit_id=generate_admin_audit_id(prefix="RELMOD"),
+            ),
         )
 
     async def _run_relationship_request_update(
