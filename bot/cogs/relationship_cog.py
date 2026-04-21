@@ -2770,141 +2770,141 @@ class RelationshipCog(commands.Cog):
         ]
         return matches[:25]
 
-    async def _admin_relationship_create_for_users(
-        self,
-        interaction: discord.Interaction,
-        *,
-        initiator: discord.User | None,
-        target: discord.User | None,
-        relationship_type: str | None,
-    ) -> None:
-        if initiator is None or target is None or relationship_type is None:
-            await self._send_admin_embed_response(
-                interaction,
-                title="Missing Required Input",
-                description="`create_for_users` requires `user`, `target_user`, and `relationship_type`.",
-                action="moderator.relationship.create",
-                reason_code="MISSING_CREATE_INPUT",
-                style="error",
-            )
-            return
-        create_decision = self.relationship_service.create_request(
-            subject_id=initiator.id,
-            object_id=target.id,
-            relationship_type=relationship_type,
-            metadata={
-                "guild_id": getattr(interaction.guild, "id", None),
-                "channel_id": getattr(interaction.channel, "id", None),
-                "admin_override": True,
-                "admin_override_by": interaction.user.id,
-            },
-        )
-        if not create_decision.allowed:
-            await self._send_admin_embed_response(
-                interaction,
-                title="Relationship Create Failed",
-                description=create_decision.reason,
-                action="moderator.relationship.create",
-                reason_code=create_decision.reason_code,
-                style="error",
-            )
-            return
-        if create_decision.request_id is None:
-            await self._send_admin_embed_response(
-                interaction,
-                title="Request ID Missing",
-                description="Relationship request was created but request_id is missing; cannot approve.",
-                action="moderator.relationship.create",
-                reason_code="REQUEST_ID_MISSING",
-                style="error",
-            )
-            return
-        accept_decision = self.relationship_service.accept_request(
-            request_id=create_decision.request_id,
-            confirmer_id=target.id,
-        )
-        if getattr(accept_decision, "allowed", False):
-            await self._maybe_post_admin_relationship_announcement(
-                interaction=interaction,
-                request_id=create_decision.request_id,
-                previous_status="pending",
-            )
-        await self._send_admin_embed_response(
-            interaction,
-            title="Relationship Created",
-            description=(
-                f"Created request `{create_decision.request_id}`. "
-                f"Auto-approve result: {accept_decision.reason}"
-            ),
-            action="moderator.relationship.create",
-            reason_code=accept_decision.reason_code,
-            style="success" if getattr(accept_decision, "allowed", True) else "error",
-        )
+    #async def _admin_relationship_create_for_users(
+    #    self,
+    #    interaction: discord.Interaction,
+    #    *,
+    #    initiator: discord.User | None,
+    #    target: discord.User | None,
+    #    relationship_type: str | None,
+    #) -> None:
+    #    if initiator is None or target is None or relationship_type is None:
+    #        await self._send_admin_embed_response(
+    #            interaction,
+    #            title="Missing Required Input",
+    #            description="`create_for_users` requires `user`, `target_user`, and `relationship_type`.",
+    #            action="moderator.relationship.create",
+    #            reason_code="MISSING_CREATE_INPUT",
+    #            style="error",
+    #        )
+    #        return
+    #    create_decision = self.relationship_service.create_request(
+    #        subject_id=initiator.id,
+    #        object_id=target.id,
+    #        relationship_type=relationship_type,
+    #        metadata={
+    #            "guild_id": getattr(interaction.guild, "id", None),
+    #            "channel_id": getattr(interaction.channel, "id", None),
+    #            "admin_override": True,
+    #            "admin_override_by": interaction.user.id,
+    #        },
+    #    )
+    #    if not create_decision.allowed:
+    #        await self._send_admin_embed_response(
+    #            interaction,
+    #            title="Relationship Create Failed",
+    #            description=create_decision.reason,
+    #            action="moderator.relationship.create",
+    #            reason_code=create_decision.reason_code,
+    #            style="error",
+    #        )
+    #        return
+    #    if create_decision.request_id is None:
+    #        await self._send_admin_embed_response(
+    #            interaction,
+    #            title="Request ID Missing",
+    #            description="Relationship request was created but request_id is missing; cannot approve.",
+    #            action="moderator.relationship.create",
+    #            reason_code="REQUEST_ID_MISSING",
+    #            style="error",
+    #        )
+    #        return
+    #    accept_decision = self.relationship_service.accept_request(
+    #        request_id=create_decision.request_id,
+    #        confirmer_id=target.id,
+    #    )
+    #    if getattr(accept_decision, "allowed", False):
+    #        await self._maybe_post_admin_relationship_announcement(
+    #            interaction=interaction,
+    #            request_id=create_decision.request_id,
+    #            previous_status="pending",
+    #        )
+    #    await self._send_admin_embed_response(
+    #        interaction,
+    #        title="Relationship Created",
+    #        description=(
+    #            f"Created request `{create_decision.request_id}`. "
+    #            f"Auto-approve result: {accept_decision.reason}"
+    #        ),
+    #        action="moderator.relationship.create",
+    #        reason_code=accept_decision.reason_code,
+    #        style="success" if getattr(accept_decision, "allowed", True) else "error",
+    #    )
 
-    async def _admin_relationship_approve_for_user(
-        self,
-        interaction: discord.Interaction,
-        *,
-        request_id: str | None,
-        approver: discord.User | None,
-    ) -> None:
-        resolved_request_id = request_id or (self._latest_request_id_for_user(approver.id) if approver is not None else None)
-        if resolved_request_id is None:
-            await self._send_admin_embed_response(
-                interaction,
-                title="Missing Required Input",
-                description="Provide either `request_id` or `user` to identify the pending request to approve.",
-                action="moderator.relationship.approve",
-                reason_code="MISSING_REQUEST_SELECTION",
-                style="error",
-            )
-            return
-        resolved_approver = approver
-        if resolved_approver is None:
-            rows = self._list_relationship_records(request_id=resolved_request_id)
-            if not rows:
-                await self._send_admin_embed_response(
-                    interaction,
-                    title="Request Not Found",
-                    description="No relationship rows were found for that request ID.",
-                    action="moderator.relationship.approve",
-                    reason_code="REQUEST_NOT_FOUND",
-                    style="error",
-                )
-                return
-            initiator_id = self._row_initiator_id(rows[0])
-            participant_ids: list[int] = []
-            for row in rows:
-                for participant_id in (getattr(row, "subject_id", None), getattr(row, "object_id", None)):
-                    if isinstance(participant_id, int) and participant_id not in participant_ids:
-                        participant_ids.append(participant_id)
-            approver_id = next((participant_id for participant_id in participant_ids if participant_id != initiator_id), None)
-            if approver_id is None:
-                await self._send_admin_embed_response(
-                    interaction,
-                    title="Approver Resolution Failed",
-                    description="Could not infer which user should approve that request. Provide `user` explicitly.",
-                    action="moderator.relationship.approve",
-                    reason_code="APPROVER_RESOLUTION_FAILED",
-                    style="error",
-                )
-                return
-            resolved_approver = discord.Object(id=approver_id)
-        decision = self.relationship_service.accept_request(request_id=resolved_request_id, confirmer_id=resolved_approver.id)
-        if getattr(decision, "allowed", False):
-            await self._maybe_post_admin_relationship_announcement(
-                interaction=interaction,
-                request_id=resolved_request_id,
-                previous_status="pending",
-            )
-        await self._send_admin_embed_response(
-            interaction,
-            title="Relationship Request Approved" if decision.reason_code == "REQUEST_FINALIZED" else "Approval Result",
-            description=decision.reason,
-            action="moderator.relationship.approve",
-            reason_code=decision.reason_code,
-            style="success" if getattr(decision, "allowed", True) else "error",
-        )
+    #async def _admin_relationship_approve_for_user(
+    #    self,
+    #    interaction: discord.Interaction,
+    #    *,
+    #    request_id: str | None,
+    #    approver: discord.User | None,
+    #) -> None:
+    #    resolved_request_id = request_id or (self._latest_request_id_for_user(approver.id) if approver is not None else None)
+    #    if resolved_request_id is None:
+    #        await self._send_admin_embed_response(
+    #            interaction,
+    #            title="Missing Required Input",
+    #            description="Provide either `request_id` or `user` to identify the pending request to approve.",
+    #            action="moderator.relationship.approve",
+    #            reason_code="MISSING_REQUEST_SELECTION",
+    #            style="error",
+    #        )
+    #        return
+    #    resolved_approver = approver
+    #    if resolved_approver is None:
+    #        rows = self._list_relationship_records(request_id=resolved_request_id)
+    #        if not rows:
+    #            await self._send_admin_embed_response(
+    #                interaction,
+    #                title="Request Not Found",
+    #                description="No relationship rows were found for that request ID.",
+    #                action="moderator.relationship.approve",
+    #                reason_code="REQUEST_NOT_FOUND",
+    #                style="error",
+    #            )
+    #            return
+    #        initiator_id = self._row_initiator_id(rows[0])
+    #        participant_ids: list[int] = []
+    #        for row in rows:
+    #            for participant_id in (getattr(row, "subject_id", None), getattr(row, "object_id", None)):
+    #                if isinstance(participant_id, int) and participant_id not in participant_ids:
+    #                    participant_ids.append(participant_id)
+    #        approver_id = next((participant_id for participant_id in participant_ids if participant_id != initiator_id), None)
+    #        if approver_id is None:
+    #            await self._send_admin_embed_response(
+    #                interaction,
+    #                title="Approver Resolution Failed",
+    #                description="Could not infer which user should approve that request. Provide `user` explicitly.",
+    #                action="moderator.relationship.approve",
+    #                reason_code="APPROVER_RESOLUTION_FAILED",
+    #                style="error",
+    #            )
+    #            return
+    #        resolved_approver = discord.Object(id=approver_id)
+    #    decision = self.relationship_service.accept_request(request_id=resolved_request_id, confirmer_id=resolved_approver.id)
+    #    if getattr(decision, "allowed", False):
+    #        await self._maybe_post_admin_relationship_announcement(
+    #            interaction=interaction,
+    #            request_id=resolved_request_id,
+    #            previous_status="pending",
+    #        )
+    #    await self._send_admin_embed_response(
+    #        interaction,
+    #        title="Relationship Request Approved" if decision.reason_code == "REQUEST_FINALIZED" else "Approval Result",
+    #        description=decision.reason,
+    #        action="moderator.relationship.approve",
+    #        reason_code=decision.reason_code,
+    #        style="success" if getattr(decision, "allowed", True) else "error",
+    #    )
 
 class _SafeTemplateValues(dict[str, object]):
     def __missing__(self, key: str) -> str:
