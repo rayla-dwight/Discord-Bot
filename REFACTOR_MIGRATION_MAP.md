@@ -58,14 +58,14 @@ Potential additions as query helpers:
 ## C. Move to `bot/services/relationship_admin_service.py`
 These are admin-only relationship workflows and should not stay in the cog.
 
-- [ ] `RelationshipCog._admin_relationship_edit`
-- [ ] `RelationshipCog._admin_relationship_reset_user`
-- [ ] `RelationshipCog._admin_relationship_update_attribute`
-- [ ] `RelationshipCog._admin_relationship_create_for_users`
-- [ ] `RelationshipCog._admin_relationship_approve_for_user`
+- [x] `RelationshipCog._admin_relationship_edit`
+- [x] `RelationshipCog._admin_relationship_reset_user`
+- [x] `RelationshipCog._admin_relationship_update_attribute`
+- [x] `RelationshipCog._admin_relationship_create_for_users`
+- [x] `RelationshipCog._admin_relationship_approve_for_user`
 
 Conditional / partial extraction:
-- [ ] `RelationshipCog._admin_debug_relationship`
+- [x] `RelationshipCog._admin_debug_relationship`
   Move data retrieval/orchestration into service, keep Discord response layer in cog or presenter.
 
 Likely stay out of admin service:
