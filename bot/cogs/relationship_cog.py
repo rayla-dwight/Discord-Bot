@@ -2358,24 +2358,19 @@ class RelationshipCog(commands.Cog):
     #        lines.append(f"\n...and {len(rows_by_recent) - 12} more rows.")
     #    await self._send_ephemeral_chunked(interaction, lines)
 
-    ### Needs to be broken into four pieces.
-    # - Cog responsible for Permission and input validation
-    # - Service responsible for domain mutation
-    # - Workflow responsible for side effects
-    # - Presenter responsible for response formatting
     async def _admin_relationship_edit(
-        self,
-        interaction: discord.Interaction,
-        relationship_id: str | None = None,
-        initiator: discord.User | None = None,
-        target: discord.User | None = None,
-        subject: discord.User | None = None,
-        relationship_type: str | None = None,
-        object_user: discord.User | None = None,
-        status: str | None = None,
-        created_at: str | None = None,
-        confirmed_at_mode: str = "keep",
-        metadata_json: str | None = None,
+            self,
+            interaction: discord.Interaction,
+            relationship_id: str | None = None,
+            initiator: discord.User | None = None,
+            target: discord.User | None = None,
+            subject: discord.User | None = None,
+            relationship_type: str | None = None,
+            object_user: discord.User | None = None,
+            status: str | None = None,
+            created_at: str | None = None,
+            confirmed_at_mode: str = "keep",
+            metadata_json: str | None = None,
     ) -> None:
         if not self._is_admin_user(interaction):
             await self._send_admin_embed_response(
@@ -2384,60 +2379,6 @@ class RelationshipCog(commands.Cog):
                 description="You are not authorized to use this command.",
                 action="moderator.relationship.request-update",
                 reason_code="NOT_AUTHORIZED",
-                style="error",
-            )
-            return
-
-        resolved_relationship_id = relationship_id
-        if resolved_relationship_id is None and initiator is not None and target is not None:
-            pair_decision = self.relationship_service.get_pending_request_id_for_users(
-                initiator_id=initiator.id,
-                target_id=target.id,
-            )
-            if pair_decision.reason_code == "PENDING_REQUEST_NOT_FOUND":
-                await self._send_admin_embed_response(
-                    interaction,
-                    title="Request Not Found",
-                    description="No pending relationship request was found for that initiator/target pair.",
-                    action="moderator.relationship.request-update",
-                    reason_code="PENDING_REQUEST_NOT_FOUND",
-                    style="error",
-                    next_step="Provide a request ID directly or verify the initiator and target pair.",
-                )
-                return
-            if pair_decision.reason_code == "MULTIPLE_PENDING_REQUESTS":
-                await self._send_admin_embed_response(
-                    interaction,
-                    title="Multiple Requests Found",
-                    description=(
-                        "Multiple pending relationship requests were found for that initiator/target pair. "
-                        "Please provide `relationship_id`."
-                    ),
-                    action="moderator.relationship.request-update",
-                    reason_code="MULTIPLE_PENDING_REQUESTS",
-                    style="error",
-                    next_step="Re-run the command with a specific request ID.",
-                )
-                return
-            if pair_decision.request_id is None:
-                await self._send_admin_embed_response(
-                    interaction,
-                    title="Request Resolution Failed",
-                    description="Could not resolve a relationship ID for that initiator/target pair.",
-                    action="moderator.relationship.request-update",
-                    reason_code="REQUEST_ID_RESOLUTION_FAILED",
-                    style="error",
-                )
-                return
-            resolved_relationship_id = pair_decision.request_id
-
-        if resolved_relationship_id is None:
-            await self._send_admin_embed_response(
-                interaction,
-                title="Missing Request Selection",
-                description="Provide `relationship_id`, or provide both `initiator` and `target` to select by user.",
-                action="moderator.relationship.request-update",
-                reason_code="MISSING_REQUEST_SELECTION",
                 style="error",
             )
             return
@@ -2456,6 +2397,7 @@ class RelationshipCog(commands.Cog):
                     style="error",
                 )
                 return
+
             if not isinstance(parsed, dict):
                 await self._send_admin_embed_response(
                     interaction,
@@ -2466,42 +2408,40 @@ class RelationshipCog(commands.Cog):
                     style="error",
                 )
                 return
+
             metadata = parsed
 
-        confirmed_at: str | None = None
-        if confirmed_at_mode == "set_now":
-            confirmed_at = discord.utils.utcnow().isoformat()
-        elif confirmed_at_mode == "clear":
-            confirmed_at = ""
-
-        previous_status: str | None = None
-        existing_rows = self._list_relationship_records(request_id=resolved_relationship_id)
-        if existing_rows:
-            previous_status = str(getattr(existing_rows[0], "status", "") or "")
-
-        decision = self.relationship_service.admin_update_request(
-            request_id=resolved_relationship_id,
+        result = self.relationship_admin_service.update_relationship_request(
+            relationship_id=relationship_id,
+            initiator_id=initiator.id if initiator is not None else None,
+            target_id=target.id if target is not None else None,
             subject_id=subject.id if subject is not None else None,
             relationship_type=relationship_type,
             object_id=object_user.id if object_user is not None else None,
-            status=status if status in {"pending", "accepted", "rejected", "cancelled", "ended", "expired"} else None,
+            status=status,
             created_at=created_at,
-            confirmed_at=confirmed_at,
+            confirmed_at_mode=confirmed_at_mode,
             metadata=metadata,
         )
-        if getattr(decision, "allowed", False):
+
+        if result["allowed"]:
             await self._maybe_post_admin_relationship_announcement(
                 interaction=interaction,
-                request_id=resolved_relationship_id,
-                previous_status=previous_status,
+                request_id=result["request_id"],
+                previous_status=result["previous_status"],
             )
+
         await self._send_admin_embed_response(
             interaction,
-            title="Relationship Request Updated" if decision.reason_code == "REQUEST_UPDATED" else "Request Update Result",
-            description=decision.reason,
+            title=(
+                "Relationship Request Updated"
+                if result["reason_code"] == "REQUEST_UPDATED"
+                else "Request Update Result"
+            ),
+            description=result["reason"],
             action="moderator.relationship.request-update",
-            reason_code=decision.reason_code,
-            style="success" if getattr(decision, "allowed", True) else "error",
+            reason_code=result["reason_code"],
+            style="success" if result["allowed"] else "error",
         )
 
     ### Copied to relationship_admin_service.py -- delete when working

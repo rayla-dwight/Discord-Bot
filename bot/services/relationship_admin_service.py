@@ -307,3 +307,110 @@ async def _admin_relationship_approve_for_user(
         reason_code=decision.reason_code,
         style="success" if getattr(decision, "allowed", True) else "error",
     )
+
+### Needs to be broken into three pieces.
+# - Service responsible for domain mutation
+# - Workflow responsible for side effects
+# - Presenter responsible for response formatting
+def _update_relationship_request(
+    self,
+    *,
+    relationship_id: str | None,
+    initiator_id: int | None,
+    target_id: int | None,
+    subject_id: int | None,
+    relationship_type: str | None,
+    object_id: int | None,
+    status: str | None,
+    created_at: str | None,
+    confirmed_at_mode: str,
+    metadata: dict[str, object] | None,
+) -> dict[str, object]:
+    resolved_relationship_id = relationship_id
+
+    if resolved_relationship_id is None and initiator_id is not None and target_id is not None:
+        pair_decision = self.relationship_service.get_pending_request_id_for_users(
+            initiator_id=initiator_id,
+            target_id=target_id,
+        )
+
+        if pair_decision.reason_code == "PENDING_REQUEST_NOT_FOUND":
+            return {
+                "allowed": False,
+                "reason": "No pending relationship request was found for that initiator/target pair.",
+                "reason_code": "PENDING_REQUEST_NOT_FOUND",
+                "request_id": None,
+                "previous_status": None,
+            }
+
+        if pair_decision.reason_code == "MULTIPLE_PENDING_REQUESTS":
+            return {
+                "allowed": False,
+                "reason": (
+                    "Multiple pending relationship requests were found for that initiator/target pair. "
+                    "Please provide `relationship_id`."
+                ),
+                "reason_code": "MULTIPLE_PENDING_REQUESTS",
+                "request_id": None,
+                "previous_status": None,
+            }
+
+        if pair_decision.request_id is None:
+            return {
+                "allowed": False,
+                "reason": "Could not resolve a relationship ID for that initiator/target pair.",
+                "reason_code": "REQUEST_ID_RESOLUTION_FAILED",
+                "request_id": None,
+                "previous_status": None,
+            }
+
+        resolved_relationship_id = pair_decision.request_id
+
+    if resolved_relationship_id is None:
+        return {
+            "allowed": False,
+            "reason": (
+                "Provide `relationship_id`, or provide both `initiator` and `target` "
+                "to select by user."
+            ),
+            "reason_code": "MISSING_REQUEST_SELECTION",
+            "request_id": None,
+            "previous_status": None,
+        }
+
+    confirmed_at: str | None = None
+    if confirmed_at_mode == "set_now":
+        confirmed_at = discord.utils.utcnow().isoformat()
+    elif confirmed_at_mode == "clear":
+        confirmed_at = ""
+
+    previous_status: str | None = None
+    existing_rows = self._list_relationship_records(request_id=resolved_relationship_id)
+    if existing_rows:
+        previous_status = str(getattr(existing_rows[0], "status", "") or "")
+
+    normalized_status = (
+        status
+        if status in {"pending", "accepted", "rejected", "cancelled", "ended", "expired"}
+        else None
+    )
+
+    decision = self.relationship_service.admin_update_request(
+        request_id=resolved_relationship_id,
+        subject_id=subject_id,
+        relationship_type=relationship_type,
+        object_id=object_id,
+        status=normalized_status,
+        created_at=created_at,
+        confirmed_at=confirmed_at,
+        metadata=metadata,
+    )
+
+    return {
+        "allowed": bool(getattr(decision, "allowed", False)),
+        "reason": decision.reason,
+        "reason_code": decision.reason_code,
+        "request_id": resolved_relationship_id,
+        "previous_status": previous_status,
+        "decision": decision,
+    }
