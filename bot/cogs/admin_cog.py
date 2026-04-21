@@ -760,18 +760,38 @@ class AdminCog(commands.Cog):
         # -------------------------------------------------------------------------
 
     async def _run_relationship_create(
-        self,
-        interaction: discord.Interaction,
-        *,
-        user: discord.User,
-        target_user: discord.User,
-        relationship_type: str,
+            self,
+            interaction: discord.Interaction,
+            *,
+            user: discord.User,
+            target_user: discord.User,
+            relationship_type: str,
     ) -> None:
-        await self._relationship_cog()._admin_relationship_create_for_users(
-            interaction,
-            initiator=user,
-            target=target_user,
+        result: AdminRelationshipCreateResult = self.relationship_admin.create_relationship_for_users(
+            initiator_id=user.id,
+            target_id=target_user.id,
             relationship_type=relationship_type,
+            guild_id=getattr(interaction.guild, "id", None),
+            channel_id=getattr(interaction.channel, "id", None),
+            admin_override_by=interaction.user.id,
+        )
+
+        if result.allowed:
+            await self._maybe_post_admin_relationship_announcement(
+                request_id=result.request_id,
+                previous_status=result.previous_status,
+            )
+
+        await self._send_ephemeral(
+            interaction,
+            embed=build_admin_embed(
+                title="Relationship Created" if result.allowed else "Relationship Create Failed",
+                description=result.reason,
+                style="success" if result.allowed else "error",
+                action="moderator.relationship.create",
+                reason_code=result.reason_code,
+                audit_id=generate_admin_audit_id(prefix="RELMOD"),
+            ),
         )
 
     async def _run_relationship_request_view(
