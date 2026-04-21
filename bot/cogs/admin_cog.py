@@ -659,12 +659,6 @@ class AdminCog(commands.Cog):
             if not query or query in value.lower() or query in label.lower()
         ][:25]
 
-    def _relationship_cog(self) -> RelationshipCog:
-        cog = self.bot.get_cog("RelationshipCog")
-        if cog is None:
-            raise RuntimeError("RelationshipCog is not loaded.")
-        return cog  # type: ignore[return-value]
-
     def _sync_display_names(self, *users: discord.abc.User | None) -> None:
         relationship_cog = self._relationship_cog()
         for user in users:
