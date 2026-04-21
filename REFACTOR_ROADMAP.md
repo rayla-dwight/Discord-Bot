@@ -66,7 +66,7 @@ This service should own business/domain operations, not Discord embed building o
 ---
 
 ### 3. Replace `AdminCog -> RelationshipCog` calls with service calls
-**Status:** [ ] Planned
+**Status:** [~] In Progress
 
 **Purpose:**
 Eliminate the tight coupling where `AdminCog` reaches into `RelationshipCog` private helpers to perform actual work.
