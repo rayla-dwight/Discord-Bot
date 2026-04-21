@@ -8,14 +8,22 @@ from __future__ import annotations
 
 import logging
 import time
-from types import SimpleNamespace
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
 from bot.cogs.admin_config_ui import VariableSelectView
-from bot.cogs.relationship_cog import RelationshipCog
+from bot.services.relationship_admin_service import (
+    AdminDebugRelationshipResult,
+    AdminRelationshipApproveResult,
+    AdminRelationshipCreateResult,
+    AdminRelationshipUpdateResult,
+    AdminActionResult,
+    RelationshipAdminService,
+)
+from bot.services.relationship_query_service import RelationshipQueryService
+from bot.services.relationship_service import RelationshipService
 from bot.services.restart_service import RestartRequest, RestartService
 from bot.utils.admin_ui import build_admin_embed, generate_admin_audit_id
 from bot.utils.config import (
