@@ -961,12 +961,26 @@ class AdminCog(commands.Cog):
                 await interaction.followup.send(chunk, ephemeral=True)
 
     async def _run_relationship_history_reset(
-        self,
-        interaction: discord.Interaction,
-        *,
-        user: discord.User,
+            self,
+            interaction: discord.Interaction,
+            *,
+            user: discord.User,
     ) -> None:
-        await self._relationship_cog()._admin_relationship_reset_user(interaction, user, confirmed=True)
+        result: AdminActionResult = self.relationship_admin.reset_relationship_history_for_user(
+            user_id=user.id,
+        )
+
+        await self._send_ephemeral(
+            interaction,
+            embed=build_admin_embed(
+                title="Relationship History Reset" if result.allowed else "History Reset Result",
+                description=result.reason,
+                style="success" if result.allowed else "error",
+                action="moderator.relationship.user-clear-history",
+                reason_code=result.reason_code,
+                audit_id=generate_admin_audit_id(prefix="MODUSER"),
+            ),
+        )
 
     async def _confirm_clear_relationship_history_prompt(
         self,
