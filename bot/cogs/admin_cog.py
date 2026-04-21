@@ -912,7 +912,53 @@ class AdminCog(commands.Cog):
         )
 
     async def _run_relationship_type_list(self, interaction: discord.Interaction) -> None:
-        await self._relationship_cog()._admin_relationship_type_list(interaction)
+        rows = self.relationship_service.list_relationship_types(creatable_only=False)
+        if not rows:
+            await self._send_ephemeral(
+                interaction,
+                embed=build_admin_embed(
+                    title="No Relationship Types",
+                    description="No relationship types are currently registered.",
+                    style="info",
+                    action="moderator.relationship-type.list",
+                    reason_code="NO_RELATIONSHIP_TYPES",
+                    audit_id=generate_admin_audit_id(prefix="MODTYPE"),
+                ),
+            )
+            return
+
+        lines = ["### Relationship types"]
+        for relationship_type, definition in rows[:50]:
+            display_name = getattr(definition, "display_name", relationship_type)
+            reverse_type = getattr(definition, "reverse_type", "unknown")
+            creatable = getattr(definition, "creatable", False)
+            exclusive = getattr(definition, "exclusive", False)
+            allow_self = getattr(definition, "allow_self", False)
+            lines.append(
+                f"- `{relationship_type}` → display=`{display_name}`, reverse=`{reverse_type}`, "
+                f"creatable=`{creatable}`, exclusive=`{exclusive}`, allow_self=`{allow_self}`"
+            )
+
+        chunks: list[str] = []
+        current = ""
+        for line in lines:
+            candidate = f"{current}\n{line}" if current else line
+            if len(candidate) <= 1800:
+                current = candidate
+            else:
+                if current:
+                    chunks.append(current)
+                current = line
+        if current:
+            chunks.append(current)
+
+        first = True
+        for chunk in chunks:
+            if first:
+                await self._send_ephemeral(interaction, content=chunk)
+                first = False
+            else:
+                await interaction.followup.send(chunk, ephemeral=True)
 
     async def _run_relationship_history_reset(
         self,
