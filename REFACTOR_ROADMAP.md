@@ -40,7 +40,7 @@ Extract shared relationship read/query logic so both `relationship_cog.py` and `
 ---
 
 ### 2. Create `relationship_admin_service.py`
-**Status:** [ ] Planned
+**Status:** [x] Complete
 
 **Purpose:**
 Move admin-only relationship mutation/orchestration logic out of cogs and into a dedicated admin service layer.
