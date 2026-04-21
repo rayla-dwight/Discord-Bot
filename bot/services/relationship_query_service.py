@@ -5,7 +5,9 @@
 # This module hosts query functions to be used by relationship modules
 
 #********** TO DO **********#
-# import dependencies
+# double check dependencies
+# ensure all queries are here
+# double check no tight coupling
 
 #********** Imports **********#
 from __future__ import annotations
