@@ -673,46 +673,91 @@ class AdminCog(commands.Cog):
     #    rows = relationship_cog.relationship_service.debug_relationships(request_id=request_id)
     #    return sorted(rows, key=lambda row: getattr(row, "created_at", ""), reverse=True)
 
-    #def _guided_request_picker_options(self) -> list[discord.SelectOption]:
-    #    relationship_cog = self._relationship_cog()
-    #    options: list[discord.SelectOption] = []
-    #    seen_request_ids: set[str] = set()
-    #    for row in self._request_picker_rows():
-    #        metadata = getattr(row, "metadata", {})
-    #        if not isinstance(metadata, dict):
-    #            continue
-    #        request_id = metadata.get("request_id")
-    #        if not isinstance(request_id, str) or request_id in seen_request_ids:
-    #            continue
-    #        seen_request_ids.add(request_id)
-    #        subject_name = relationship_cog.relationship_service.get_user_display_name(user_id=row.subject_id) or f"<@{row.subject_id}>"
-    #        object_name = relationship_cog.relationship_service.get_user_display_name(user_id=row.object_id) or f"<@{row.object_id}>"
-    #        options.append(
-    #            discord.SelectOption(
-    #                label=request_id[:100],
-    #                value=request_id,
-    #                description=f"{subject_name} -> {object_name}"[:100],
-    #            )
-    #        )
-    #        if len(options) >= 25:
-    #            break
-    #    return options
+        # -------------------------------------------------------------------------
+        # Temporary helper methods -- to be replaced in future refactoring
+        # -------------------------------------------------------------------------
+        def _guided_request_picker_options(self) -> list[discord.SelectOption]:
+            return self.relationship_queries.guided_request_picker_options()
 
-    #def _request_participant_for_action(self, request_id: str, *, role: str) -> discord.abc.User:
-    #    relationship_cog = self._relationship_cog()
-    #    rows = self._request_picker_rows(request_id)
-    #    if not rows:
-    #        return SimpleNamespace(id=0, display_name="Unknown Request User")
+        def _request_participant_for_action(self, request_id: str, *, role: str) -> discord.abc.User:
+            return self.relationship_queries.request_participant_for_action(request_id, role=role)
 
-    #    row = rows[0]
-    #    metadata = getattr(row, "metadata", {})
-    #    initiator_id = metadata.get("initiator_id") if isinstance(metadata, dict) else None
-    #    if role == "approver":
-    #        participant_id = row.object_id if initiator_id == row.subject_id else row.subject_id
-    #    else:
-    #        participant_id = row.subject_id
-    #    display_name = relationship_cog.relationship_service.get_user_display_name(user_id=participant_id) or f"User {participant_id}"
-    #    return SimpleNamespace(id=participant_id, display_name=display_name)
+        def _relationship_type_choices(self, *, current: str = "", creatable_only: bool = False) -> list[str]:
+            query = current.lower().strip()
+            type_rows = self.relationship_service.list_relationship_types(creatable_only=creatable_only)
+
+            matches: list[str] = []
+            for relationship_type, definition in type_rows:
+                display_name = str(getattr(definition, "display_name", relationship_type))
+                haystacks = {
+                    relationship_type.lower(),
+                    display_name.lower(),
+                }
+                if not query or any(query in value for value in haystacks):
+                    matches.append(relationship_type)
+
+            return matches[:25]
+
+        async def _maybe_post_admin_relationship_announcement(
+                self,
+                *,
+                request_id: str | None,
+                previous_status: str | None = None,
+        ) -> None:
+            if not request_id:
+                return
+
+            rows = self.relationship_queries.list_relationship_records(request_id=request_id)
+            if not rows:
+                return
+
+            row = rows[0]
+            current_status = str(getattr(row, "status", "") or "")
+            action: str | None = None
+
+            if current_status == "accepted" and previous_status != "accepted":
+                action = "created"
+            elif current_status in {"rejected", "ended", "expired"} and previous_status == "accepted":
+                action = "ended"
+
+            if action is None:
+                return
+
+            updates_channel_id = getattr(self.bot, "relationship_updates_channel_id", None)
+            if updates_channel_id is None:
+                return
+
+            channel = self.bot.get_channel(updates_channel_id)
+            if channel is None or not hasattr(channel, "send"):
+                return
+
+            relationship_type = getattr(row, "relationship_type", "relationship")
+            if action == "created":
+                title = "Relationship Update"
+                description = (
+                    f"<@{row.subject_id}> and <@{row.object_id}> now have "
+                    f"`{relationship_type}` recorded."
+                )
+                color = discord.Color.green()
+            else:
+                title = "Relationship Update"
+                description = (
+                    f"<@{row.subject_id}> and <@{row.object_id}> had their "
+                    f"`{relationship_type}` relationship updated."
+                )
+                color = discord.Color.orange()
+
+            try:
+                await channel.send(embed=discord.Embed(title=title, description=description, color=color))
+            except (discord.HTTPException, discord.Forbidden, discord.NotFound):
+                logger.warning(
+                    "Failed to post admin relationship announcement. request_id=%s",
+                    request_id,
+                    exc_info=True,
+                )
+        # -------------------------------------------------------------------------
+        # End temp methods
+        # -------------------------------------------------------------------------
 
     async def _run_relationship_create(
         self,
