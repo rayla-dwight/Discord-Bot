@@ -660,11 +660,10 @@ class AdminCog(commands.Cog):
         ][:25]
 
     def _sync_display_names(self, *users: discord.abc.User | None) -> None:
-        relationship_cog = self._relationship_cog()
         for user in users:
             if user is None:
                 continue
-            relationship_cog.relationship_service.update_user_display_name(
+            self.relationship_service.update_user_display_name(
                 user_id=user.id,
                 display_name=user.display_name,
             )
