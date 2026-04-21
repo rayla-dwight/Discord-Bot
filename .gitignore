@@ -211,3 +211,8 @@ runtime_overrides.local.json
 # Bot runtime state (local, mutable)
 status_runtime_state.json
 relationships.sqlite3
+/.idea/.gitignore
+/.idea/adoption_bot.iml
+/.idea/misc.xml
+/.idea/inspectionProfiles/profiles_settings.xml
+/.idea/vcs.xml
