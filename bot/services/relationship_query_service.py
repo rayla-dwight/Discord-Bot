@@ -1,13 +1,19 @@
-# This file hosts the relationship query tools to be used by relationship_cog
+# EevieTheFox
+#
+# Adoption Bot
+# Relationship Query Service
+# This module hosts query functions to be used by relationship modules
 
+#********** Imports **********#
 from __future__ import annotations
-
 
 def _request_picker_rows(self, request_id: str | None = None) -> list[object]:
     relationship_cog = self._relationship_cog()
     rows = relationship_cog.relationship_service.debug_relationships(request_id=request_id)
     return sorted(rows, key=lambda row: getattr(row, "created_at", ""), reverse=True)
 
+
+#********** Query Functions **********#
 
 def _guided_request_picker_options(self) -> list[discord.SelectOption]:
     relationship_cog = self._relationship_cog()
@@ -53,3 +59,36 @@ def _request_participant_for_action(self, request_id: str, *, role: str) -> disc
     display_name = relationship_cog.relationship_service.get_user_display_name(
         user_id=participant_id) or f"User {participant_id}"
     return SimpleNamespace(id=participant_id, display_name=display_name)
+
+def _collect_request_ids_for_autocomplete(self, interaction: discord.Interaction) -> list[str]:
+    user = getattr(getattr(interaction, "namespace", None), "user", None)
+    user_id = getattr(user, "id", None)
+    request_ids: list[str] = []
+    list_records = getattr(self.relationship_service, "list_relationship_records", None)
+    if callable(list_records) and user_id is not None:
+        rows = list_records(user_id=user_id)
+    else:
+        rows = self.relationship_service.debug_relationships(user_id=user_id, request_id=None)
+    for row in rows:
+        request_id = self._row_request_id(row)
+        if isinstance(request_id, str) and request_id not in request_ids:
+            request_ids.append(request_id)
+        if len(request_ids) >= 25:
+            break
+    return request_ids
+
+
+def _latest_request_id_for_user(self, user_id: int) -> str | None:
+    list_records = getattr(self.relationship_service, "list_relationship_records", None)
+    if callable(list_records):
+        rows = list_records(user_id=user_id)
+    else:
+        rows = self.relationship_service.debug_relationships(user_id=user_id, request_id=None)
+    if not rows:
+        return None
+    rows_by_recent = sorted(rows, key=lambda row: row.created_at, reverse=True)
+    for row in rows_by_recent:
+        request_id = self._row_request_id(row)
+        if isinstance(request_id, str):
+            return request_id
+    return None

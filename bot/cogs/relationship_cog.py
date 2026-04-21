@@ -1016,37 +1016,37 @@ class RelationshipCog(commands.Cog):
             lines.append("- Use the selector below to run this workflow without filling slash arguments.")
         return "\n".join(lines)
 
-    def _collect_request_ids_for_autocomplete(self, interaction: discord.Interaction) -> list[str]:
-        user = getattr(getattr(interaction, "namespace", None), "user", None)
-        user_id = getattr(user, "id", None)
-        request_ids: list[str] = []
-        list_records = getattr(self.relationship_service, "list_relationship_records", None)
-        if callable(list_records) and user_id is not None:
-            rows = list_records(user_id=user_id)
-        else:
-            rows = self.relationship_service.debug_relationships(user_id=user_id, request_id=None)
-        for row in rows:
-            request_id = self._row_request_id(row)
-            if isinstance(request_id, str) and request_id not in request_ids:
-                request_ids.append(request_id)
-            if len(request_ids) >= 25:
-                break
-        return request_ids
+    #def _collect_request_ids_for_autocomplete(self, interaction: discord.Interaction) -> list[str]:
+    #    user = getattr(getattr(interaction, "namespace", None), "user", None)
+    #    user_id = getattr(user, "id", None)
+    #    request_ids: list[str] = []
+    #    list_records = getattr(self.relationship_service, "list_relationship_records", None)
+    #    if callable(list_records) and user_id is not None:
+    #        rows = list_records(user_id=user_id)
+    #    else:
+    #        rows = self.relationship_service.debug_relationships(user_id=user_id, request_id=None)
+    #    for row in rows:
+    #        request_id = self._row_request_id(row)
+    #        if isinstance(request_id, str) and request_id not in request_ids:
+    #            request_ids.append(request_id)
+    #        if len(request_ids) >= 25:
+    #            break
+    #    return request_ids
 
-    def _latest_request_id_for_user(self, user_id: int) -> str | None:
-        list_records = getattr(self.relationship_service, "list_relationship_records", None)
-        if callable(list_records):
-            rows = list_records(user_id=user_id)
-        else:
-            rows = self.relationship_service.debug_relationships(user_id=user_id, request_id=None)
-        if not rows:
-            return None
-        rows_by_recent = sorted(rows, key=lambda row: row.created_at, reverse=True)
-        for row in rows_by_recent:
-            request_id = self._row_request_id(row)
-            if isinstance(request_id, str):
-                return request_id
-        return None
+    #def _latest_request_id_for_user(self, user_id: int) -> str | None:
+    #    list_records = getattr(self.relationship_service, "list_relationship_records", None)
+    #    if callable(list_records):
+    #        rows = list_records(user_id=user_id)
+    #    else:
+    #        rows = self.relationship_service.debug_relationships(user_id=user_id, request_id=None)
+    #    if not rows:
+    #        return None
+    #    rows_by_recent = sorted(rows, key=lambda row: row.created_at, reverse=True)
+    #    for row in rows_by_recent:
+    #        request_id = self._row_request_id(row)
+    #        if isinstance(request_id, str):
+    #            return request_id
+    #    return None
 
     def _collapse_relationship_rows_for_view(self, *, rows: list[object], perspective_user_id: int) -> list[object]:
         collapsed: list[object] = []
