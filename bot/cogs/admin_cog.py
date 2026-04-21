@@ -456,16 +456,31 @@ class AdminCog(commands.Cog):
     admin_group = app_commands.Group(name="admin", description="Administrative commands.")
     moderator_group = app_commands.Group(name="moderator", description="Moderator commands.")
     config_group = app_commands.Group(name="config", description="Runtime configuration.", parent=admin_group)
-    relationship_group = app_commands.Group(name="relationship", description="Relationship moderation workflows.", parent=moderator_group)
+    relationship_group = app_commands.Group(
+        name="relationship",
+        description="Relationship moderation workflows.",
+        parent=moderator_group,
+    )
     relationship_type_group = app_commands.Group(
         name="relationship-type",
         description="Relationship type moderation.",
         parent=moderator_group,
     )
 
-    def __init__(self, bot: commands.Bot, restart_service: RestartService) -> None:
+    def __init__(
+        self,
+        bot: commands.Bot,
+        restart_service: RestartService,
+        relationship_service: RelationshipService,
+    ) -> None:
         self.bot = bot
         self.restart_service = restart_service
+        self.relationship_service = relationship_service
+        self.relationship_queries = RelationshipQueryService(relationship_service)
+        self.relationship_admin = RelationshipAdminService(
+            relationship_service=relationship_service,
+            relationship_queries=self.relationship_queries,
+        )
         self._cooldown_state: dict[tuple[str, int], float] = {}
 
     async def _send_ephemeral(
