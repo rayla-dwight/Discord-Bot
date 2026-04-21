@@ -1,3 +1,9 @@
+# emmalyn-git, EevieTheFox
+#
+# Adoption Bot
+# Admin Discord Cog
+# This module is a discord cog for Admin level relationship commands
+
 from __future__ import annotations
 
 import logging

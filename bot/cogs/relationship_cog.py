@@ -1,3 +1,9 @@
+# emmalyn-git, EevieTheFox
+#
+# Adoption Bot
+# Relationship Cog
+# This module is a discord cog for user level relationship commands
+
 from __future__ import annotations
 
 import asyncio
