@@ -10,124 +10,160 @@
 #********** Imports **********#
 from __future__ import annotations
 
-#********** Query Functions **********#
+from types import SimpleNamespace
+import discord
 
-def _request_picker_rows(self, request_id: str | None = None) -> list[object]:
-    relationship_cog = self._relationship_cog()
-    rows = relationship_cog.relationship_service.debug_relationships(request_id=request_id)
-    return sorted(rows, key=lambda row: getattr(row, "created_at", ""), reverse=True)
 
-def _guided_request_picker_options(self) -> list[discord.SelectOption]:
-    relationship_cog = self._relationship_cog()
-    options: list[discord.SelectOption] = []
-    seen_request_ids: set[str] = set()
-    for row in self._request_picker_rows():
-        metadata = getattr(row, "metadata", {})
-        if not isinstance(metadata, dict):
-            continue
-        request_id = metadata.get("request_id")
-        if not isinstance(request_id, str) or request_id in seen_request_ids:
-            continue
-        seen_request_ids.add(request_id)
-        subject_name = relationship_cog.relationship_service.get_user_display_name(
-            user_id=row.subject_id) or f"<@{row.subject_id}>"
-        object_name = relationship_cog.relationship_service.get_user_display_name(
-            user_id=row.object_id) or f"<@{row.object_id}>"
-        options.append(
-            discord.SelectOption(
-                label=request_id[:100],
-                value=request_id,
-                description=f"{subject_name} -> {object_name}"[:100],
+#********** Class Definition **********#
+class RelationshipQueryService:
+    def __init__(self, relationship_service) -> None:
+        self.relationship_service = relationship_service
+
+    def request_picker_rows(self, request_id: str | None = None) -> list[object]:
+        rows = self.relationship_service.debug_relationships(request_id=request_id)
+        return sorted(rows, key=lambda row: getattr(row, "created_at", ""), reverse=True)
+
+    def guided_request_picker_options(self) -> list[discord.SelectOption]:
+        options: list[discord.SelectOption] = []
+        seen_request_ids: set[str] = set()
+
+        for row in self.request_picker_rows():
+            metadata = getattr(row, "metadata", {})
+            if not isinstance(metadata, dict):
+                continue
+
+            request_id = metadata.get("request_id")
+            if not isinstance(request_id, str) or request_id in seen_request_ids:
+                continue
+
+            seen_request_ids.add(request_id)
+
+            subject_name = (
+                self.relationship_service.get_user_display_name(user_id=row.subject_id)
+                or f"<@{row.subject_id}>"
             )
+            object_name = (
+                self.relationship_service.get_user_display_name(user_id=row.object_id)
+                or f"<@{row.object_id}>"
+            )
+
+            options.append(
+                discord.SelectOption(
+                    label=request_id[:100],
+                    value=request_id,
+                    description=f"{subject_name} -> {object_name}"[:100],
+                )
+            )
+
+            if len(options) >= 25:
+                break
+
+        return options
+
+    def request_participant_for_action(self, request_id: str, *, role: str) -> discord.abc.User:
+        rows = self.request_picker_rows(request_id)
+        if not rows:
+            return SimpleNamespace(id=0, display_name="Unknown Request User")
+
+        row = rows[0]
+        metadata = getattr(row, "metadata", {})
+        initiator_id = metadata.get("initiator_id") if isinstance(metadata, dict) else None
+
+        if role == "approver":
+            participant_id = row.object_id if initiator_id == row.subject_id else row.subject_id
+        else:
+            participant_id = row.subject_id
+
+        display_name = (
+            self.relationship_service.get_user_display_name(user_id=participant_id)
+            or f"User {participant_id}"
         )
-        if len(options) >= 25:
-            break
-    return options
+        return SimpleNamespace(id=participant_id, display_name=display_name)
 
+    def collect_request_ids_for_autocomplete(self, interaction: discord.Interaction) -> list[str]:
+        user = getattr(getattr(interaction, "namespace", None), "user", None)
+        user_id = getattr(user, "id", None)
 
-def _request_participant_for_action(self, request_id: str, *, role: str) -> discord.abc.User:
-    relationship_cog = self._relationship_cog()
-    rows = self._request_picker_rows(request_id)
-    if not rows:
-        return SimpleNamespace(id=0, display_name="Unknown Request User")
+        request_ids: list[str] = []
+        list_records = getattr(self.relationship_service, "list_relationship_records", None)
+        if callable(list_records) and user_id is not None:
+            rows = list_records(user_id=user_id)
+        else:
+            rows = self.relationship_service.debug_relationships(user_id=user_id, request_id=None)
 
-    row = rows[0]
-    metadata = getattr(row, "metadata", {})
-    initiator_id = metadata.get("initiator_id") if isinstance(metadata, dict) else None
-    if role == "approver":
-        participant_id = row.object_id if initiator_id == row.subject_id else row.subject_id
-    else:
-        participant_id = row.subject_id
-    display_name = relationship_cog.relationship_service.get_user_display_name(
-        user_id=participant_id) or f"User {participant_id}"
-    return SimpleNamespace(id=participant_id, display_name=display_name)
+        for row in rows:
+            request_id = self._row_request_id(row)
+            if isinstance(request_id, str) and request_id not in request_ids:
+                request_ids.append(request_id)
+            if len(request_ids) >= 25:
+                break
 
-def _collect_request_ids_for_autocomplete(self, interaction: discord.Interaction) -> list[str]:
-    user = getattr(getattr(interaction, "namespace", None), "user", None)
-    user_id = getattr(user, "id", None)
-    request_ids: list[str] = []
-    list_records = getattr(self.relationship_service, "list_relationship_records", None)
-    if callable(list_records) and user_id is not None:
-        rows = list_records(user_id=user_id)
-    else:
-        rows = self.relationship_service.debug_relationships(user_id=user_id, request_id=None)
-    for row in rows:
-        request_id = self._row_request_id(row)
-        if isinstance(request_id, str) and request_id not in request_ids:
-            request_ids.append(request_id)
-        if len(request_ids) >= 25:
-            break
-    return request_ids
+        return request_ids
 
+    def latest_request_id_for_user(self, user_id: int) -> str | None:
+        list_records = getattr(self.relationship_service, "list_relationship_records", None)
+        if callable(list_records):
+            rows = list_records(user_id=user_id)
+        else:
+            rows = self.relationship_service.debug_relationships(user_id=user_id, request_id=None)
 
-def _latest_request_id_for_user(self, user_id: int) -> str | None:
-    list_records = getattr(self.relationship_service, "list_relationship_records", None)
-    if callable(list_records):
-        rows = list_records(user_id=user_id)
-    else:
-        rows = self.relationship_service.debug_relationships(user_id=user_id, request_id=None)
-    if not rows:
+        if not rows:
+            return None
+
+        rows_by_recent = sorted(rows, key=lambda row: row.created_at, reverse=True)
+        for row in rows_by_recent:
+            request_id = self._row_request_id(row)
+            if isinstance(request_id, str):
+                return request_id
         return None
-    rows_by_recent = sorted(rows, key=lambda row: row.created_at, reverse=True)
-    for row in rows_by_recent:
-        request_id = self._row_request_id(row)
-        if isinstance(request_id, str):
-            return request_id
-    return None
 
-def _list_relationship_records(
+    def list_relationship_records(
         self,
         *,
         user_id: int | None = None,
         request_id: str | None = None,
         status: str | None = None,
         relationship_type: str | None = None,
-) -> list[object]:
-    list_records = getattr(self.relationship_service, "list_relationship_records", None)
-    if callable(list_records):
-        return list_records(
-            user_id=user_id,
-            request_id=request_id,
-            status=status,
-            relationship_type=relationship_type,
-        )
-    debug_relationships = getattr(self.relationship_service, "debug_relationships", None)
-    list_relationships = getattr(self.relationship_service, "list_relationships", None)
-    if request_id is not None:
-        if callable(debug_relationships):
-            return debug_relationships(request_id=request_id)
-        return []
-    if user_id is not None:
-        if callable(list_relationships):
-            return list_relationships(
+    ) -> list[object]:
+        list_records = getattr(self.relationship_service, "list_relationship_records", None)
+        if callable(list_records):
+            return list_records(
                 user_id=user_id,
+                request_id=request_id,
                 status=status,
                 relationship_type=relationship_type,
-                direction="all",
             )
+
+        debug_relationships = getattr(self.relationship_service, "debug_relationships", None)
+        list_relationships = getattr(self.relationship_service, "list_relationships", None)
+
+        if request_id is not None:
+            if callable(debug_relationships):
+                return debug_relationships(request_id=request_id)
+            return []
+
+        if user_id is not None:
+            if callable(list_relationships):
+                return list_relationships(
+                    user_id=user_id,
+                    status=status,
+                    relationship_type=relationship_type,
+                    direction="all",
+                )
+            if callable(debug_relationships):
+                return debug_relationships(user_id=user_id, request_id=None)
+            return []
+
         if callable(debug_relationships):
-            return debug_relationships(user_id=user_id, request_id=None)
+            return debug_relationships()
+
         return []
-    if callable(debug_relationships):
-        return debug_relationships()
-    return []
+
+    @staticmethod
+    def _row_request_id(row: object) -> str | None:
+        metadata = getattr(row, "metadata", {})
+        if isinstance(metadata, dict):
+            request_id = metadata.get("request_id")
+            if isinstance(request_id, str):
+                return request_id
+        return None
