@@ -2319,6 +2319,7 @@ class RelationshipCog(commands.Cog):
             view=view,
         )
 
+    ### Copied to relationship_admin_service.py -- delete when working
     #async def _admin_debug_relationship(
     #    self, interaction: discord.Interaction, user: discord.User | None, request_id: str | None
     #) -> None:
@@ -2503,6 +2504,7 @@ class RelationshipCog(commands.Cog):
             style="success" if getattr(decision, "allowed", True) else "error",
         )
 
+    ### Copied to relationship_admin_service.py -- delete when working
     #async def _admin_relationship_update_attribute(
     #    self,
     #    interaction: discord.Interaction,
@@ -2579,6 +2581,7 @@ class RelationshipCog(commands.Cog):
     #        style="error",
     #    )
 
+    ### Copied to relationship_admin_service.py -- delete when working
     #async def _admin_relationship_reset_user(
     #    self,
     #    interaction: discord.Interaction,
@@ -2770,6 +2773,7 @@ class RelationshipCog(commands.Cog):
         ]
         return matches[:25]
 
+    ### Copied to relationship_admin_service.py -- delete when working
     #async def _admin_relationship_create_for_users(
     #    self,
     #    interaction: discord.Interaction,
@@ -2841,6 +2845,7 @@ class RelationshipCog(commands.Cog):
     #        style="success" if getattr(accept_decision, "allowed", True) else "error",
     #    )
 
+    ### Copied to relationship_admin_service.py -- delete when working
     #async def _admin_relationship_approve_for_user(
     #    self,
     #    interaction: discord.Interaction,
