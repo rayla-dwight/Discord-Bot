@@ -668,96 +668,110 @@ class AdminCog(commands.Cog):
                 display_name=user.display_name,
             )
 
-    #def _request_picker_rows(self, request_id: str | None = None) -> list[object]:
-    #    relationship_cog = self._relationship_cog()
-    #    rows = relationship_cog.relationship_service.debug_relationships(request_id=request_id)
-    #    return sorted(rows, key=lambda row: getattr(row, "created_at", ""), reverse=True)
+    # -------------------------------------------------------------------------
+    # Temporary helper methods -- to be replaced in future refactoring
+    # -------------------------------------------------------------------------
+    def _guided_request_picker_options(self) -> list[discord.SelectOption]:
+        return self.relationship_queries.guided_request_picker_options()
 
-        # -------------------------------------------------------------------------
-        # Temporary helper methods -- to be replaced in future refactoring
-        # -------------------------------------------------------------------------
-        def _guided_request_picker_options(self) -> list[discord.SelectOption]:
-            return self.relationship_queries.guided_request_picker_options()
+    def _request_participant_for_action(self, request_id: str, *, role: str) -> discord.abc.User:
+        return self.relationship_queries.request_participant_for_action(request_id, role=role)
 
-        def _request_participant_for_action(self, request_id: str, *, role: str) -> discord.abc.User:
-            return self.relationship_queries.request_participant_for_action(request_id, role=role)
+    def _relationship_type_choices(self, *, current: str = "", creatable_only: bool = False) -> list[str]:
+        query = current.lower().strip()
+        type_rows = self.relationship_service.list_relationship_types(creatable_only=creatable_only)
 
-        def _relationship_type_choices(self, *, current: str = "", creatable_only: bool = False) -> list[str]:
-            query = current.lower().strip()
-            type_rows = self.relationship_service.list_relationship_types(creatable_only=creatable_only)
+        matches: list[str] = []
+        for relationship_type, definition in type_rows:
+            display_name = str(getattr(definition, "display_name", relationship_type))
+            haystacks = {
+                relationship_type.lower(),
+                display_name.lower(),
+            }
+            if not query or any(query in value for value in haystacks):
+                matches.append(relationship_type)
 
-            matches: list[str] = []
-            for relationship_type, definition in type_rows:
-                display_name = str(getattr(definition, "display_name", relationship_type))
-                haystacks = {
-                    relationship_type.lower(),
-                    display_name.lower(),
-                }
-                if not query or any(query in value for value in haystacks):
-                    matches.append(relationship_type)
+        return matches[:25]
 
-            return matches[:25]
+    async def _maybe_post_admin_relationship_announcement(
+            self,
+            *,
+            request_id: str | None,
+            previous_status: str | None = None,
+    ) -> None:
+        if not request_id:
+            return
 
-        async def _maybe_post_admin_relationship_announcement(
-                self,
-                *,
-                request_id: str | None,
-                previous_status: str | None = None,
-        ) -> None:
-            if not request_id:
-                return
+        rows = self.relationship_queries.list_relationship_records(request_id=request_id)
+        if not rows:
+            return
 
-            rows = self.relationship_queries.list_relationship_records(request_id=request_id)
-            if not rows:
-                return
+        row = rows[0]
+        current_status = str(getattr(row, "status", "") or "")
+        action: str | None = None
 
-            row = rows[0]
-            current_status = str(getattr(row, "status", "") or "")
-            action: str | None = None
+        if current_status == "accepted" and previous_status != "accepted":
+            action = "created"
+        elif current_status in {"rejected", "ended", "expired"} and previous_status == "accepted":
+            action = "ended"
 
-            if current_status == "accepted" and previous_status != "accepted":
-                action = "created"
-            elif current_status in {"rejected", "ended", "expired"} and previous_status == "accepted":
-                action = "ended"
+        if action is None:
+            return
 
-            if action is None:
-                return
+        updates_channel_id = getattr(self.bot, "relationship_updates_channel_id", None)
+        if updates_channel_id is None:
+            return
 
-            updates_channel_id = getattr(self.bot, "relationship_updates_channel_id", None)
-            if updates_channel_id is None:
-                return
+        channel = self.bot.get_channel(updates_channel_id)
+        if channel is None or not hasattr(channel, "send"):
+            return
 
-            channel = self.bot.get_channel(updates_channel_id)
-            if channel is None or not hasattr(channel, "send"):
-                return
+        relationship_type = getattr(row, "relationship_type", "relationship")
+        if action == "created":
+            title = "Relationship Update"
+            description = (
+                f"<@{row.subject_id}> and <@{row.object_id}> now have "
+                f"`{relationship_type}` recorded."
+            )
+            color = discord.Color.green()
+        else:
+            title = "Relationship Update"
+            description = (
+                f"<@{row.subject_id}> and <@{row.object_id}> had their "
+                f"`{relationship_type}` relationship updated."
+            )
+            color = discord.Color.orange()
 
-            relationship_type = getattr(row, "relationship_type", "relationship")
-            if action == "created":
-                title = "Relationship Update"
-                description = (
-                    f"<@{row.subject_id}> and <@{row.object_id}> now have "
-                    f"`{relationship_type}` recorded."
-                )
-                color = discord.Color.green()
+        try:
+            await channel.send(embed=discord.Embed(title=title, description=description, color=color))
+        except (discord.HTTPException, discord.Forbidden, discord.NotFound):
+            logger.warning(
+                "Failed to post admin relationship announcement. request_id=%s",
+                request_id,
+                exc_info=True,
+            )
+
+    def _chunk_message_lines(self, lines: list[str], max_length: int = 1800) -> list[str]:
+        chunks: list[str] = []
+        current = ""
+
+        for line in lines:
+            candidate = f"{current}\n{line}" if current else line
+
+            if len(candidate) <= max_length:
+                current = candidate
             else:
-                title = "Relationship Update"
-                description = (
-                    f"<@{row.subject_id}> and <@{row.object_id}> had their "
-                    f"`{relationship_type}` relationship updated."
-                )
-                color = discord.Color.orange()
+                if current:
+                    chunks.append(current)
+                current = line
 
-            try:
-                await channel.send(embed=discord.Embed(title=title, description=description, color=color))
-            except (discord.HTTPException, discord.Forbidden, discord.NotFound):
-                logger.warning(
-                    "Failed to post admin relationship announcement. request_id=%s",
-                    request_id,
-                    exc_info=True,
-                )
-        # -------------------------------------------------------------------------
-        # End temp methods
-        # -------------------------------------------------------------------------
+        if current:
+            chunks.append(current)
+
+        return chunks
+    # -------------------------------------------------------------------------
+    # End temp methods
+    # -------------------------------------------------------------------------
 
     async def _run_relationship_create(
             self,
@@ -821,8 +835,8 @@ class AdminCog(commands.Cog):
             )
             return
 
-        chunks = self.relationship_service._chunk_message_lines(result.lines) if hasattr(self.relationship_service,
-                                                                                         "_chunk_message_lines") else None
+        chunks = self._chunk_message_lines(result.lines)
+
         if chunks is None:
             # local fallback
             chunks = []
