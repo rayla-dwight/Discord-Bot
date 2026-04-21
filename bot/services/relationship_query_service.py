@@ -10,13 +10,12 @@
 #********** Imports **********#
 from __future__ import annotations
 
+#********** Query Functions **********#
+
 def _request_picker_rows(self, request_id: str | None = None) -> list[object]:
     relationship_cog = self._relationship_cog()
     rows = relationship_cog.relationship_service.debug_relationships(request_id=request_id)
     return sorted(rows, key=lambda row: getattr(row, "created_at", ""), reverse=True)
-
-
-#********** Query Functions **********#
 
 def _guided_request_picker_options(self) -> list[discord.SelectOption]:
     relationship_cog = self._relationship_cog()
