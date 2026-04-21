@@ -1028,9 +1028,12 @@ class AdminCog(commands.Cog):
         ][:25]
 
     async def _relationship_type_autocomplete(
-        self, interaction: discord.Interaction, current: str
+            self, interaction: discord.Interaction, current: str
     ) -> list[app_commands.Choice[str]]:
-        return await self._relationship_cog()._admin_relationship_type_autocomplete(interaction, current)
+        return [
+            app_commands.Choice(name=relationship_type, value=relationship_type)
+            for relationship_type in self._relationship_type_choices(current=current)
+        ][:25]
 
     async def _request_id_autocomplete(
         self, interaction: discord.Interaction, current: str
