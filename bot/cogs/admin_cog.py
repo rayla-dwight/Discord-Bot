@@ -1036,24 +1036,26 @@ class AdminCog(commands.Cog):
         ][:25]
 
     async def _request_id_autocomplete(
-        self, interaction: discord.Interaction, current: str
+            self, interaction: discord.Interaction, current: str
     ) -> list[app_commands.Choice[str]]:
         query = current.lower().strip()
         scoped_user = getattr(getattr(interaction, "namespace", None), "user", None)
-        request_ids = []
-        seen: set[str] = set()
-        for row in self._request_picker_rows():
-            if scoped_user is not None and scoped_user.id not in {
-                getattr(row, "subject_id", None),
-                getattr(row, "object_id", None),
-            }:
-                continue
-            metadata = getattr(row, "metadata", {})
-            request_id = metadata.get("request_id") if isinstance(metadata, dict) else None
-            if not isinstance(request_id, str) or request_id in seen:
-                continue
-            seen.add(request_id)
-            request_ids.append(request_id)
+        request_ids = self.relationship_queries.collect_request_ids_for_autocomplete(interaction)
+
+        if scoped_user is not None:
+            filtered: list[str] = []
+            for request_id in request_ids:
+                rows = self.relationship_queries.list_relationship_records(request_id=request_id)
+                if any(
+                        scoped_user.id in {
+                            getattr(row, "subject_id", None),
+                            getattr(row, "object_id", None),
+                        }
+                        for row in rows
+                ):
+                    filtered.append(request_id)
+            request_ids = filtered
+
         return [
             app_commands.Choice(name=request_id, value=request_id)
             for request_id in request_ids
