@@ -795,13 +795,56 @@ class AdminCog(commands.Cog):
         )
 
     async def _run_relationship_request_view(
-        self,
-        interaction: discord.Interaction,
-        *,
-        user: discord.User | None,
-        request_id: str | None,
+            self,
+            interaction: discord.Interaction,
+            *,
+            user: discord.User | None,
+            request_id: str | None,
     ) -> None:
-        await self._relationship_cog()._admin_debug_relationship(interaction, user=user, request_id=request_id)
+        result: AdminDebugRelationshipResult = self.relationship_admin.debug_relationship(
+            user_id=user.id if user is not None else None,
+            request_id=request_id,
+        )
+
+        if not result.allowed:
+            await self._send_ephemeral(
+                interaction,
+                embed=build_admin_embed(
+                    title="No Relationship Rows",
+                    description=result.reason,
+                    style="info",
+                    action="moderator.relationship.request-view",
+                    reason_code=result.reason_code,
+                    audit_id=generate_admin_audit_id(prefix="MODREQ"),
+                    next_step="Try a different user or provide a specific request ID.",
+                ),
+            )
+            return
+
+        chunks = self.relationship_service._chunk_message_lines(result.lines) if hasattr(self.relationship_service,
+                                                                                         "_chunk_message_lines") else None
+        if chunks is None:
+            # local fallback
+            chunks = []
+            current = ""
+            for line in result.lines:
+                candidate = f"{current}\n{line}" if current else line
+                if len(candidate) <= 1800:
+                    current = candidate
+                else:
+                    if current:
+                        chunks.append(current)
+                    current = line
+            if current:
+                chunks.append(current)
+
+        first = True
+        for chunk in chunks:
+            if first:
+                await self._send_ephemeral(interaction, content=chunk)
+                first = False
+            else:
+                await interaction.followup.send(chunk, ephemeral=True)
 
     async def _run_relationship_approve(
         self,
