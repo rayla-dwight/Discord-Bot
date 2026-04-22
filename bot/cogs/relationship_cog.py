@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import asyncio
-import datetime
+from datetime import datetime
 import io
 
 import discord
@@ -16,12 +16,12 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot.services.relationship_service import RelationshipService
-from bot.services.relationship_query_service import RelationshipQueryService
+from bot.services.relationship_query_service import RelationshipQueryService, RelationshipRecordView
 from bot.services.relationship_admin_service import RelationshipAdminService
 from bot.services.restart_service import RestartRequest, RestartService
 from bot.utils.admin_ui import build_admin_embed, generate_admin_audit_id
 from bot.utils.config import load_runtime_overrides, save_runtime_overrides
-from bot.utils.ephemeral import send_managed_ephemeral
+from bot.utils.ephemeral import send_managed_ephemeral, send_managed_ephemeral_chunks
 from bot.utils.family_tree_renderer import FamilyTreeRenderUnavailable, render_family_tree_image
 from bot.utils.permissions import (
     check_relationship_accept_permission,
