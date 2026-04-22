@@ -97,20 +97,63 @@
 
 ---
 
+## Step 5 Fixes
+- Fixed missing import for `send_managed_ephemeral_chunks` used in chunked response helper
+- Corrected datetime usage by aligning import (`from datetime import datetime`) with `fromisoformat` calls
+- Added missing import for `RelationshipRecordView` in `relationship_cog.py`
+- Removed duplicate service imports in `relationship_cog.py`
+- Corrected incorrect usage of `_row_initiator_id(...)` where `_row_request_id(...)` was required
+
+---
+
+## Step 5 – Relationship Read Models / DTO Layer
+- Introduced typed relationship read models in `relationship_query_service.py`
+- Added mapping helpers to convert raw relationship rows into stable query-layer DTOs
+- Replaced formatter-heavy `RelationshipCog` paths to consume DTOs instead of raw row objects
+- Updated:
+  - relationship summary formatting
+  - relationship debug formatting
+  - relationship card formatting
+  - relationship view entry building
+  - relationship view line building
+  - user prompt line building
+- Updated pagination flow so view rendering converts `page_rows` into DTO-backed records before formatting
+- Removed most direct dependence on:
+  - `getattr(row, ...)`
+  - `_row_request_id(...)`
+  - `_row_initiator_id(...)`
+  inside formatting-oriented cog logic
+- Fixed Step 5 follow-up issues:
+  - imported `RelationshipRecordView` into `relationship_cog.py`
+  - restored chunked ephemeral helper import
+  - corrected datetime import/runtime usage
+- Result:
+  - storage-shaped data no longer leaks into the main formatting layer
+  - query layer now owns shape translation
+  - `RelationshipCog` consumes stable read models for user-facing relationship display paths
+
+---
+
 ## Current State
 - `AdminCog` is fully decoupled from `RelationshipCog`
-- `RelationshipCog` is fully decoupled from query and admin logic
+- `RelationshipCog` is fully decoupled from query and admin logic ownership
 - Services now act as the backend layer:
-  - `RelationshipService` → core data + rules
-  - `RelationshipQueryService` → read/query layer
-  - `RelationshipAdminService` → admin workflows
+  - `RelationshipService` → core relationship rules and mutations
+  - `RelationshipQueryService` → read/query layer + DTO mapping
+  - `RelationshipAdminService` → admin/moderator workflows
 
 - Cog responsibilities are now clearly separated:
-  - `AdminCog` → admin orchestration
-  - `RelationshipCog` → user interaction + UI orchestration
+  - `AdminCog` → admin orchestration and moderation entrypoints
+  - `RelationshipCog` → user interaction, dashboard orchestration, and user-facing relationship workflows
+
+- Completed architecture milestones:
+  - removed cross-cog dependency between `AdminCog` and `RelationshipCog`
+  - centralized query logic into `RelationshipQueryService`
+  - centralized admin workflows into `RelationshipAdminService`
+  - introduced read-model / DTO boundaries for formatter-heavy relationship display paths
 
 - Remaining work:
-  - replace `_row_*` usage with structured query outputs (DTOs)
-  - extract presenter/formatting logic
-  - extract Discord UI views into dedicated modules
-  - centralize announcement generation
+  - extract presenter/formatting logic into dedicated presenter modules
+  - extract Discord UI/view classes into dedicated view modules
+  - centralize relationship announcement generation and posting flows
+  - replace remaining raw-row usage in non-formatter/controller-side edge paths where useful

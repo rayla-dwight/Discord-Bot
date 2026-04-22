@@ -91,7 +91,7 @@ Into this pattern:
 ---
 
 ### 4. Introduce relationship read models / DTOs between query layer and cog
-**Status:** [~] In Progress
+**Status:** [x] Complete
 
 **Purpose:**
 Stop passing raw relationship row objects and private row-helper lookups directly through `RelationshipCog`, presenters, and future UI modules.
@@ -387,7 +387,7 @@ Take advantage of newly extracted services and presenters by testing them direct
 1. [x] Create `relationship_query_service.py`
 2. [x] Create `relationship_admin_service.py`
 3. [x] Replace `AdminCog -> RelationshipCog` calls with service calls
-4. [~] Introduce relationship read models / DTOs between query layer and cog
+4. [x] Introduce relationship read models / DTOs between query layer and cog
 5. [ ] Move formatting/embed generation into presenters
 6. [ ] Move Discord UI classes into separate `views` modules
 7. [>] Split relationship moderation into `admin_relationship_cog.py`
