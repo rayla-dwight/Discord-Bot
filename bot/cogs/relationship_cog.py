@@ -478,8 +478,9 @@ class RelationshipViewPagination(discord.ui.View):
         total_rows = len(filtered_rows)
         start_index = (self.page_index * self.page_size) + 1 if total_rows > 0 else 0
         end_index = min((self.page_index + 1) * self.page_size, total_rows) if total_rows > 0 else 0
+        page_records = self.cog.relationship_queries.to_relationship_record_views(page_rows)
         entry_lines = self.cog._build_relationship_view_entry_lines(
-            rows=page_rows,
+            records=page_records,
             perspective_user_id=self.perspective_user_id,
             start_index=start_index if start_index > 0 else 1,
             display_names=self.display_names,
