@@ -396,6 +396,6 @@ Take advantage of newly extracted services and presenters by testing them direct
 10. [>] Introduce structured result objects/dataclasses
 11. [>] Centralize announcement handling
 12. [>] Normalize permission/policy checks
-13`. [>] Refactor `main.py`
+13. [>] Refactor `main.py`
 14. [>] Move blocking I/O off the event loop
 15. [>] Expand targeted tests
