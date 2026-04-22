@@ -11,7 +11,7 @@
 
 #********** Class Definition **********#
 class RelationshipPresenter:
-    def _format_relationship_summary_line(self, record: RelationshipRecordView) -> str:
+    def format_relationship_summary_line(self, record: RelationshipRecordView) -> str:
         request_fragment = f" · request_id={record.request_id}" if record.request_id else ""
         metadata_fragment = self._format_metadata(record.metadata)
         created_at = self._format_timestamp(record.created_at)
@@ -26,7 +26,7 @@ class RelationshipPresenter:
             f"  created: {created_at} · metadata: {metadata_fragment}"
         )
 
-    def _format_relationship_record_debug_lines(self, record: RelationshipRecordView) -> list[str]:
+    def format_relationship_record_debug_lines(self, record: RelationshipRecordView) -> list[str]:
         metadata_fragment = self._format_metadata(record.metadata)
         created_at = self._format_timestamp(record.created_at)
         confirmed_at = self._format_timestamp(record.confirmed_at)
@@ -45,7 +45,7 @@ class RelationshipPresenter:
             lines.append(f"  metadata: {metadata_fragment}")
         return lines
 
-    def _format_relationship_card_line(
+    def format_relationship_card_line(
             self,
             *,
             record: RelationshipRecordView,
@@ -67,7 +67,7 @@ class RelationshipPresenter:
             f"`{record.status}` · {created_at}"
         )
 
-    def _build_relationship_view_entry_lines(
+    def build_relationship_view_entry_lines(
             self,
             *,
             records: list[RelationshipRecordView],
@@ -97,7 +97,7 @@ class RelationshipPresenter:
 
         return lines
 
-    def _build_relationship_view_lines(
+    def build_relationship_view_lines(
             self,
             *,
             records: list[RelationshipRecordView],
@@ -146,7 +146,7 @@ class RelationshipPresenter:
             )
         return lines
 
-    def _format_user_prompt_lines(
+    def format_user_prompt_lines(
             self,
             *,
             title: str,
@@ -169,7 +169,7 @@ class RelationshipPresenter:
 
         return lines
 
-    def _build_dashboard_embed(self) -> discord.Embed:
+    def build_dashboard_embed(self) -> discord.Embed:
         custom_dashboard_text = self._get_custom_template("RELATIONSHIP_DASHBOARD_TEXT")
         default_dashboard_text = (
             f"{EMOJIS['sparkles']} Use the buttons below for quick relationship actions.\n"

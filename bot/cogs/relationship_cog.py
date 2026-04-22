@@ -480,7 +480,7 @@ class RelationshipViewPagination(discord.ui.View):
         start_index = (self.page_index * self.page_size) + 1 if total_rows > 0 else 0
         end_index = min((self.page_index + 1) * self.page_size, total_rows) if total_rows > 0 else 0
         page_records = self.cog.relationship_queries.to_relationship_record_views(page_rows)
-        entry_lines = self.cog._build_relationship_view_entry_lines(
+        entry_lines = self.cog.presenter.build_relationship_view_entry_lines(
             records=page_records,
             perspective_user_id=self.perspective_user_id,
             start_index=start_index if start_index > 0 else 1,
@@ -875,14 +875,14 @@ class RelationshipCog(commands.Cog):
         dashboard_message = await self._find_existing_dashboard_message(channel)
         try:
             if dashboard_message is None:
-                dashboard_message = await channel.send(embed=self._build_dashboard_embed(), view=RelationshipDashboardView())
+                dashboard_message = await channel.send(embed=self.presenter.build_dashboard_embed(), view=RelationshipDashboardView())
                 logger.info(
                     "Posted relationship dashboard. channel_id=%s message_id=%s",
                     getattr(channel, "id", None),
                     dashboard_message.id,
                 )
             else:
-                await dashboard_message.edit(embed=self._build_dashboard_embed(), view=RelationshipDashboardView())
+                await dashboard_message.edit(embed=self.presenter.build_dashboard_embed(), view=RelationshipDashboardView())
                 logger.info(
                     "Updated relationship dashboard. channel_id=%s message_id=%s",
                     getattr(channel, "id", None),
@@ -1435,7 +1435,7 @@ class RelationshipCog(commands.Cog):
         description="Post the relationship dashboard buttons in this channel or the configured dashboard channel.",
     )
     async def relationship_dashboard(self, interaction: discord.Interaction) -> None:
-        embed = self._build_dashboard_embed()
+        embed = self.presenter.build_dashboard_embed()
         view = RelationshipDashboardView()
 
         if interaction.guild is None:
@@ -1613,7 +1613,7 @@ class RelationshipCog(commands.Cog):
 
                 await self._send_ephemeral_chunked(
                     interaction,
-                    self._format_user_prompt_lines(
+                    self.presenter.format_user_prompt_lines(
                         title="### Pending requests you can accept\nUse the Accept button and choose a member.",
                         records=records,
                         partner_attr="subject_id",
@@ -1672,7 +1672,7 @@ class RelationshipCog(commands.Cog):
 
                 await self._send_ephemeral_chunked(
                     interaction,
-                    self._format_user_prompt_lines(
+                    self.presenter.format_user_prompt_lines(
                         title="### Pending requests you can reject\nUse the Reject button and choose a member.",
                         records=records,
                         partner_attr="subject_id",
