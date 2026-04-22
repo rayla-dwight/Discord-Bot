@@ -957,12 +957,6 @@ class RelationshipCog(commands.Cog):
             return relationship_type
         return self._relationship_display_name(reverse_type)
 
-    @staticmethod
-    def _slice_relationship_page(*, rows: list[object], page_index: int, page_size: int) -> list[object]:
-        start = page_index * page_size
-        end = start + page_size
-        return rows[start:end]
-
     async def _send_ephemeral_chunked(self, interaction: discord.Interaction, lines: list[str]) -> None:
         await send_managed_ephemeral_chunks(interaction, lines=lines)
 

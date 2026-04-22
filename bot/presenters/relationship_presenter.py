@@ -47,6 +47,12 @@ class RelationshipPresenter:
             chunks.append(current)
         return chunks
 
+    @staticmethod
+    def _slice_relationship_page(*, rows: list[object], page_index: int, page_size: int) -> list[object]:
+        start = page_index * page_size
+        end = start + page_size
+        return rows[start:end]
+
     def format_relationship_summary_line(self, record: RelationshipRecordView) -> str:
         request_fragment = f" · request_id={record.request_id}" if record.request_id else ""
         metadata_fragment = self._format_metadata(record.metadata)
