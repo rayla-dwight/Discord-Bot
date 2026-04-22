@@ -206,3 +206,17 @@ class RelationshipQueryService:
             if isinstance(request_id, str):
                 return request_id
         return None
+
+    @staticmethod
+    def _row_initiator_id(row: object) -> int | None:
+        initiator_id = getattr(row, "initiator_id", None)
+        if isinstance(initiator_id, int):
+            return initiator_id
+
+        metadata = getattr(row, "metadata", {})
+        if isinstance(metadata, dict):
+            metadata_initiator_id = metadata.get("initiator_id")
+            if isinstance(metadata_initiator_id, int):
+                return metadata_initiator_id
+
+        return None
