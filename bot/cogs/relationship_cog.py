@@ -476,7 +476,7 @@ class RelationshipViewPagination(discord.ui.View):
 
     def build_embed_for_page(self) -> discord.Embed:
         filtered_rows = self.filtered_rows
-        page_rows = self.cog._slice_relationship_page(rows=filtered_rows, page_index=self.page_index, page_size=self.page_size)
+        page_rows = self.cog.presenter.slice_relationship_page(rows=filtered_rows, page_index=self.page_index, page_size=self.page_size)
         total_rows = len(filtered_rows)
         start_index = (self.page_index * self.page_size) + 1 if total_rows > 0 else 0
         end_index = min((self.page_index + 1) * self.page_size, total_rows) if total_rows > 0 else 0
