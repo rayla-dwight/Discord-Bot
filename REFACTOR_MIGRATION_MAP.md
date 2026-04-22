@@ -74,9 +74,9 @@ Likely stay out of admin service:
 - [~] `RelationshipCog._admin_dashboard_channel_set`
 
 Likely move to query service or keep as thin wrappers:
-- [~] `RelationshipCog._admin_relationship_type_list`
-- [~] `RelationshipCog._admin_relationship_type_autocomplete`
-- [~] `RelationshipCog._admin_request_id_autocomplete`
+- [x] `RelationshipCog._admin_relationship_type_list`
+- [x] `RelationshipCog._admin_relationship_type_autocomplete`
+- [x] `RelationshipCog._admin_request_id_autocomplete`
 
 ---
 
@@ -113,19 +113,19 @@ These are announcement/report side-effect handlers and message generation entryp
 
 ---
 
-## G. Move to `bot/presenters/relationship_formatters.py`
+## G. Move to `bot/presenters/relationship_presenter.py`
 These are pure formatting helpers and should not live in the cog.
 
-- [ ] `RelationshipCog._format_timestamp`
-- [ ] `RelationshipCog._format_metadata`
-- [ ] `RelationshipCog._chunk_message_lines`
-- [ ] `RelationshipCog._format_relationship_summary_line`
-- [ ] `RelationshipCog._format_relationship_record_debug_lines`
-- [ ] `RelationshipCog._format_relationship_card_line`
-- [ ] `RelationshipCog._slice_relationship_page`
-- [ ] `RelationshipCog._build_relationship_view_entry_lines`
-- [ ] `RelationshipCog._build_relationship_view_lines`
-- [ ] `RelationshipCog._format_user_prompt_lines`
+- [~] `RelationshipCog._format_timestamp`
+- [~] `RelationshipCog._format_metadata`
+- [~] `RelationshipCog._chunk_message_lines`
+- [~] `RelationshipCog._format_relationship_summary_line`
+- [~] `RelationshipCog._format_relationship_record_debug_lines`
+- [~] `RelationshipCog._format_relationship_card_line`
+- [~] `RelationshipCog._slice_relationship_page`
+- [~] `RelationshipCog._build_relationship_view_entry_lines`
+- [~] `RelationshipCog._build_relationship_view_lines`
+- [~] `RelationshipCog._format_user_prompt_lines`
 
 ---
 

@@ -151,7 +151,7 @@ Optionally later:
 ## Phase 2: Presentation and UI Separation
 
 ### 5. Move formatting/embed generation into presenters
-**Status:** [ ] Planned
+**Status:** [~] In-progress
 
 **Purpose:**
 Remove response formatting, embed construction, and display-line generation from giant cog files.
@@ -388,7 +388,7 @@ Take advantage of newly extracted services and presenters by testing them direct
 2. [x] Create `relationship_admin_service.py`
 3. [x] Replace `AdminCog -> RelationshipCog` calls with service calls
 4. [x] Introduce relationship read models / DTOs between query layer and cog
-5. [ ] Move formatting/embed generation into presenters
+5. [~] Move formatting/embed generation into presenters
 6. [ ] Move Discord UI classes into separate `views` modules
 7. [>] Split relationship moderation into `admin_relationship_cog.py`
 8. [>] Split `relationship_cog.py` by responsibility
