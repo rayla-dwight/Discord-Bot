@@ -7,22 +7,15 @@
 from __future__ import annotations
 
 import logging
-import time
+import asyncio
+import datetime
+import io
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
 from bot.cogs.admin_config_ui import VariableSelectView
-from bot.services.relationship_admin_service import (
-    AdminDebugRelationshipResult,
-    AdminRelationshipApproveResult,
-    AdminRelationshipCreateResult,
-    AdminRelationshipUpdateResult,
-    AdminActionResult,
-    RelationshipAdminService,
-)
-from bot.services.relationship_query_service import RelationshipQueryService
 from bot.services.relationship_service import RelationshipService
 from bot.services.relationship_query_service import RelationshipQueryService
 from bot.services.relationship_admin_service import RelationshipAdminService
@@ -947,7 +940,7 @@ class RelationshipCog(commands.Cog):
 
     def _format_relationship_summary_line(self, row: object) -> str:
         metadata = getattr(row, "metadata", {})
-        request_id = self.relationship_queries._row_initiator_id(row)
+        request_id = self.relationship_queries._row_request_id(row)
         request_fragment = f" · request_id={request_id}" if request_id else ""
         metadata_fragment = self._format_metadata(metadata) if isinstance(metadata, dict) else "none"
         created_at = self._format_timestamp(getattr(row, "created_at", None))
@@ -1016,7 +1009,7 @@ class RelationshipCog(commands.Cog):
     def _format_relationship_record_debug_lines(self, row: object) -> list[str]:
         metadata = getattr(row, "metadata", {})
         metadata_fragment = self._format_metadata(metadata) if isinstance(metadata, dict) else "none"
-        request_id = self.relationship_queries._row_initiator_id(row)
+        request_id = self.relationship_queries._row_request_id(row)
         created_at = self._format_timestamp(getattr(row, "created_at", None))
         confirmed_at = self._format_timestamp(getattr(row, "confirmed_at", None))
         lines = [
@@ -1128,7 +1121,7 @@ class RelationshipCog(commands.Cog):
             )
             since = self._format_timestamp(getattr(row, "created_at", None))
             status = str(getattr(row, "status", "") or "")[:9]
-            request_id = self.relationship_queries._row_initiator_id(row)
+            request_id = self.relationship_queries._row_request_id(row)
             partner = display_names.get(partner_id, f"<@{partner_id}>")
             lines.append(f"**{index}.** {partner} — **{relationship_type}**")
             lines.append(f"Status: `{status}`")
@@ -1521,7 +1514,7 @@ class RelationshipCog(commands.Cog):
             partner_id = getattr(row, partner_attr, None)
             relationship_type = getattr(row, "relationship_type", "unknown")
             display_name = self.relationship_service.get_relationship_display_name(relationship_type)
-            request_id = self.relationship_queries._row_initiator_id(row) or "n/a"
+            request_id = self.relationship_queries._row_request_id(row) or "n/a"
             lines.append(
                 f"- <@{partner_id}> · `{getattr(row, 'status', 'unknown')}` · `{display_name}` "
                 f"(request_id={request_id})"
