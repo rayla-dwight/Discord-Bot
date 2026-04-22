@@ -144,3 +144,26 @@ def _build_relationship_view_lines(
             for record in grouped_records["other"]
         )
     return lines
+
+def _format_user_prompt_lines(
+        self,
+        *,
+        title: str,
+        records: list[RelationshipRecordView],
+        partner_attr: str,
+) -> list[str]:
+    lines = [title]
+    if not records:
+        lines.append("No matching relationships found.")
+        return lines
+
+    for record in records[:20]:
+        partner_id = getattr(record, partner_attr, None)
+        display_name = self.relationship_service.get_relationship_display_name(record.relationship_type)
+        request_id = record.request_id or "n/a"
+        lines.append(
+            f"- <@{partner_id}> · `{record.status or 'unknown'}` · `{display_name}` "
+            f"(request_id={request_id})"
+        )
+
+    return lines
