@@ -66,7 +66,7 @@ This service should own business/domain operations, not Discord embed building o
 ---
 
 ### 3. Replace `AdminCog -> RelationshipCog` calls with service calls
-**Status:** [~] In Progress
+**Status:** [x] Complete
 
 **Purpose:**
 Eliminate the tight coupling where `AdminCog` reaches into `RelationshipCog` private helpers to perform actual work.
@@ -328,7 +328,7 @@ Take advantage of newly extracted services and presenters by testing them direct
 ## Current Recommended Execution Order
 1. [x] Create `relationship_query_service.py`
 2. [x] Create `relationship_admin_service.py`
-3. [ ] Replace `AdminCog -> RelationshipCog` calls with service calls
+3. [x] Replace `AdminCog -> RelationshipCog` calls with service calls
 4. [ ] Move formatting/embed generation into presenters
 5. [ ] Move Discord UI classes into separate `views` modules
 6. [>] Split relationship moderation into `admin_relationship_cog.py`
