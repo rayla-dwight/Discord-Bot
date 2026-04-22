@@ -24,6 +24,8 @@ from bot.services.relationship_admin_service import (
 )
 from bot.services.relationship_query_service import RelationshipQueryService
 from bot.services.relationship_service import RelationshipService
+from bot.services.relationship_query_service import RelationshipQueryService
+from bot.services.relationship_admin_service import RelationshipAdminService
 from bot.services.restart_service import RestartRequest, RestartService
 from bot.utils.admin_ui import build_admin_embed, generate_admin_audit_id
 from bot.utils.config import (
@@ -724,32 +726,6 @@ class RelationshipCreateRoleSelectView(discord.ui.View):
             )
         )
 
-
-class AdminConfirmResetUserView(discord.ui.View):
-    def __init__(self, *, cog: "RelationshipCog", user: discord.User) -> None:
-        super().__init__(timeout=120)
-        self.cog = cog
-        self.user = user
-
-    @discord.ui.button(label="Confirm Reset", style=discord.ButtonStyle.danger)
-    async def confirm(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
-        await self.cog._admin_relationship_reset_user(interaction, self.user, confirmed=True)
-
-    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
-    async def cancel(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
-        await self.cog._send_ephemeral(
-            interaction,
-            embed=build_admin_embed(
-                title="Action Cancelled",
-                description="No relationship history was removed.",
-                style="info",
-                action="moderator.relationship.user-clear-history",
-                reason_code="ACTION_CANCELLED",
-                audit_id=generate_admin_audit_id(prefix="RELADM"),
-            ),
-        )
-
-
 class RelationshipCog(commands.Cog):
     def __init__(
         self,
@@ -760,6 +736,11 @@ class RelationshipCog(commands.Cog):
         self.bot = bot
         self.relationship_service = relationship_service
         self.restart_service = restart_service
+        self.relationship_queries = RelationshipQueryService(relationship_service)
+        self.relationship_admin = RelationshipAdminService(
+            relationship_service=relationship_service,
+            relationship_queries=self.relationship_queries,
+        )
         self.relationship_requests_channel_id = getattr(bot, "relationship_requests_channel_id", None)
         self.relationship_updates_channel_id = getattr(bot, "relationship_updates_channel_id", None)
         self.relationship_dashboard_channel_id = getattr(bot, "relationship_dashboard_channel_id", None)
@@ -966,7 +947,7 @@ class RelationshipCog(commands.Cog):
 
     def _format_relationship_summary_line(self, row: object) -> str:
         metadata = getattr(row, "metadata", {})
-        request_id = self._row_request_id(row)
+        request_id = self.relationship_queries._row_initiator_id(row)
         request_fragment = f" · request_id={request_id}" if request_id else ""
         metadata_fragment = self._format_metadata(metadata) if isinstance(metadata, dict) else "none"
         created_at = self._format_timestamp(getattr(row, "created_at", None))
@@ -1032,69 +1013,6 @@ class RelationshipCog(commands.Cog):
             lines.append("- Use the selector below to run this workflow without filling slash arguments.")
         return "\n".join(lines)
 
-    #def _collect_request_ids_for_autocomplete(self, interaction: discord.Interaction) -> list[str]:
-    #    user = getattr(getattr(interaction, "namespace", None), "user", None)
-    #    user_id = getattr(user, "id", None)
-    #    request_ids: list[str] = []
-    #    list_records = getattr(self.relationship_service, "list_relationship_records", None)
-    #    if callable(list_records) and user_id is not None:
-    #        rows = list_records(user_id=user_id)
-    #    else:
-    #        rows = self.relationship_service.debug_relationships(user_id=user_id, request_id=None)
-    #    for row in rows:
-    #        request_id = self._row_request_id(row)
-    #        if isinstance(request_id, str) and request_id not in request_ids:
-    #            request_ids.append(request_id)
-    #        if len(request_ids) >= 25:
-    #            break
-    #    return request_ids
-
-    #def _latest_request_id_for_user(self, user_id: int) -> str | None:
-    #    list_records = getattr(self.relationship_service, "list_relationship_records", None)
-    #    if callable(list_records):
-    #        rows = list_records(user_id=user_id)
-    #    else:
-    #        rows = self.relationship_service.debug_relationships(user_id=user_id, request_id=None)
-    #    if not rows:
-    #        return None
-    #    rows_by_recent = sorted(rows, key=lambda row: row.created_at, reverse=True)
-    #    for row in rows_by_recent:
-    #        request_id = self._row_request_id(row)
-    #        if isinstance(request_id, str):
-    #            return request_id
-    #    return None
-
-    def _collapse_relationship_rows_for_view(self, *, rows: list[object], perspective_user_id: int) -> list[object]:
-        collapsed: list[object] = []
-        seen_request_ids: set[str] = set()
-
-        for row in rows:
-            request_id = self._row_request_id(row)
-            if not isinstance(request_id, str) or not request_id:
-                collapsed.append(row)
-                continue
-            if request_id in seen_request_ids:
-                continue
-
-            if getattr(row, "subject_id", None) != perspective_user_id:
-                counterpart = next(
-                    (
-                        candidate
-                        for candidate in rows
-                        if candidate is not row
-                        and getattr(candidate, "subject_id", None) == perspective_user_id
-                        and self._row_request_id(candidate) == request_id
-                    ),
-                    None,
-                )
-                if counterpart is not None:
-                    row = counterpart
-
-            seen_request_ids.add(request_id)
-            collapsed.append(row)
-
-        return collapsed
-
     @staticmethod
     def _row_request_id(row: object) -> str | None:
         request_id = getattr(row, "request_id", None)
@@ -1159,7 +1077,7 @@ class RelationshipCog(commands.Cog):
     def _format_relationship_record_debug_lines(self, row: object) -> list[str]:
         metadata = getattr(row, "metadata", {})
         metadata_fragment = self._format_metadata(metadata) if isinstance(metadata, dict) else "none"
-        request_id = self._row_request_id(row)
+        request_id = self.relationship_queries._row_initiator_id(row)
         created_at = self._format_timestamp(getattr(row, "created_at", None))
         confirmed_at = self._format_timestamp(getattr(row, "confirmed_at", None))
         lines = [
@@ -1271,7 +1189,7 @@ class RelationshipCog(commands.Cog):
             )
             since = self._format_timestamp(getattr(row, "created_at", None))
             status = str(getattr(row, "status", "") or "")[:9]
-            request_id = self._row_request_id(row)
+            request_id = self.relationship_queries._row_initiator_id(row)
             partner = display_names.get(partner_id, f"<@{partner_id}>")
             lines.append(f"**{index}.** {partner} — **{relationship_type}**")
             lines.append(f"Status: `{status}`")
@@ -1369,7 +1287,7 @@ class RelationshipCog(commands.Cog):
             )
             return "unavailable"
 
-        rows = self._list_relationship_records(request_id=request_id)
+        rows = self.relationship_queries.list_relationship_records(request_id=request_id)
         if rows:
             row = rows[0]
             relationship_label = self._relationship_display_name(str(row.relationship_type))
@@ -1428,7 +1346,7 @@ class RelationshipCog(commands.Cog):
         if not request_id:
             return
 
-        rows = self._list_relationship_records(request_id=request_id)
+        rows = self.relationship_queries.list_relationship_records(request_id=request_id)
         if not rows:
             return
 
@@ -1664,7 +1582,7 @@ class RelationshipCog(commands.Cog):
             partner_id = getattr(row, partner_attr, None)
             relationship_type = getattr(row, "relationship_type", "unknown")
             display_name = self.relationship_service.get_relationship_display_name(relationship_type)
-            request_id = self._row_request_id(row) or "n/a"
+            request_id = self.relationship_queries._row_initiator_id(row) or "n/a"
             lines.append(
                 f"- <@{partner_id}> · `{getattr(row, 'status', 'unknown')}` · `{display_name}` "
                 f"(request_id={request_id})"
@@ -1896,7 +1814,7 @@ class RelationshipCog(commands.Cog):
             if user is None:
                 rows = [
                     row
-                    for row in self._list_relationship_records(user_id=interaction.user.id, status="pending")
+                    for row in self.relationship_queries.list_relationship_records(user_id=interaction.user.id, status="pending")
                     if getattr(row, "object_id", None) == interaction.user.id
                 ]
                 await self._send_ephemeral_chunked(
@@ -1914,7 +1832,7 @@ class RelationshipCog(commands.Cog):
             )
             await self._send_ephemeral(interaction, content=f"{decision.reason} (code: {decision.reason_code})")
             if bool(getattr(decision, "allowed", False)):
-                rows = self._list_relationship_records(
+                rows = self.relationship_queries.list_relationship_records(
                     user_id=interaction.user.id,
                     status="accepted",
                 )
@@ -1949,7 +1867,7 @@ class RelationshipCog(commands.Cog):
             if user is None:
                 rows = [
                     row
-                    for row in self._list_relationship_records(user_id=interaction.user.id, status="pending")
+                    for row in self.relationship_queries.list_relationship_records(user_id=interaction.user.id, status="pending")
                     if getattr(row, "object_id", None) == interaction.user.id
                 ]
                 await self._send_ephemeral_chunked(
@@ -1972,7 +1890,7 @@ class RelationshipCog(commands.Cog):
             if user is None:
                 rows = [
                     row
-                    for row in self._list_relationship_records(user_id=interaction.user.id, status="pending")
+                    for row in self.relationship_queries.list_relationship_records(user_id=interaction.user.id, status="pending")
                     if getattr(row, "subject_id", None) == interaction.user.id
                 ]
                 if not rows:
@@ -2007,7 +1925,7 @@ class RelationshipCog(commands.Cog):
             if user is None:
                 rows = [
                     row
-                    for row in self._list_relationship_records(user_id=interaction.user.id, status="accepted")
+                    for row in self.relationship_queries.list_relationship_records(user_id=interaction.user.id, status="accepted")
                     if getattr(row, "subject_id", None) == interaction.user.id
                 ]
                 if not rows:
@@ -2026,7 +1944,7 @@ class RelationshipCog(commands.Cog):
             )
             await self._send_ephemeral(interaction, content=f"{decision.reason} (code: {decision.reason_code})")
             if bool(getattr(decision, "allowed", False)):
-                ended_rows = self._list_relationship_records(user_id=interaction.user.id)
+                ended_rows = self.relationship_queries.list_relationship_records(user_id=interaction.user.id)
                 relationship_type = None
                 for row in ended_rows:
                     if {
@@ -2053,7 +1971,7 @@ class RelationshipCog(commands.Cog):
         if action == "view":
             target_user = user or interaction.user
             target_id = target_user.id
-            rows = self._list_relationship_records(user_id=target_id)
+            rows = self.relationship_queries.list_relationship_records(user_id=target_id)
             rows = [row for row in rows if self._should_show_relationship_in_view(row)]
             if not rows:
                 fallback_rows = self.relationship_service.list_relationships(
@@ -2216,7 +2134,7 @@ class RelationshipCog(commands.Cog):
             await self._send_ephemeral(interaction, content=f"{decision.reason} (code: {decision.reason_code})")
             if decision.allowed and interaction.message is not None:
                 await interaction.message.edit(view=None)
-                rows = self._list_relationship_records(request_id=request_id)
+                rows = self.relationship_queries.list_relationship_records(request_id=request_id)
                 if rows:
                     row = rows[0]
                     if self._should_post_relationship_announcement(
@@ -2335,45 +2253,6 @@ class RelationshipCog(commands.Cog):
             view=view,
         )
 
-    ### Copied to relationship_admin_service.py -- delete when working
-    #async def _admin_debug_relationship(
-    #    self, interaction: discord.Interaction, user: discord.User | None, request_id: str | None
-    #) -> None:
-    #    rows = self._list_relationship_records(
-    #        user_id=user.id if user is not None else None,
-    #        request_id=request_id,
-    #    )
-    #    if not rows:
-    #        await self._send_admin_embed_response(
-    #            interaction,
-    #            title="No Relationship Rows",
-    #            description="No relationship rows were found for that query.",
-    #            action="moderator.relationship.request-view",
-    #            reason_code="NO_RELATIONSHIP_ROWS",
-    #            style="info",
-    #            next_step="Try a different user or provide a specific request ID.",
-    #        )
-    #        return
-
-    #    rows_by_recent = sorted(rows, key=lambda row: row.created_at, reverse=True)
-    #    lines = ["### Moderator relationship details (most recent first)"]
-    #    for row in rows_by_recent[:12]:
-    #        lines.extend(self._format_relationship_record_debug_lines(row))
-
-    #        relation_type = self.relationship_service.relationship_types.get(row.relationship_type)
-    #        type_config = self._relationship_type_config_for_display(relation_type) if relation_type else None
-    #        type_display_name = relation_type.display_name if relation_type else None
-    #        lines.append(
-    #            "  type: "
-    #            f"display={type_display_name or row.relationship_type}, "
-    #            f"reverse={relation_type.reverse_type if relation_type else 'unknown'}, "
-    #            f"config={self._format_metadata(type_config or {})}"
-    #        )
-
-    #    if len(rows_by_recent) > 12:
-    #        lines.append(f"\n...and {len(rows_by_recent) - 12} more rows.")
-    #    await self._send_ephemeral_chunked(interaction, lines)
-
     async def _admin_relationship_edit(
             self,
             interaction: discord.Interaction,
@@ -2459,126 +2338,6 @@ class RelationshipCog(commands.Cog):
             reason_code=result["reason_code"],
             style="success" if result["allowed"] else "error",
         )
-
-    ### Copied to relationship_admin_service.py -- delete when working
-    #async def _admin_relationship_update_attribute(
-    #    self,
-    #    interaction: discord.Interaction,
-    #    request_id: str | None,
-    #    user: discord.User | None,
-    #    attribute: str | None,
-    #    attribute_value: str | None,
-    #) -> None:
-    #    resolved_request_id = request_id or (self._latest_request_id_for_user(user.id) if user is not None else None)
-    #    if resolved_request_id is None:
-    #        await self._send_admin_embed_response(
-    #            interaction,
-    #            title="Missing Required Input",
-    #            description="Provide either `request_id` or `user` to identify the request to update.",
-    #            action="moderator.relationship.request-update",
-    #            reason_code="MISSING_REQUEST_SELECTION",
-    #            style="error",
-    #        )
-    #        return
-    #    valid_attributes = {value for value, _label in ADMIN_REQUEST_ATTRIBUTE_CHOICES}
-    #    if attribute not in valid_attributes:
-    #        await self._send_admin_embed_response(
-    #            interaction,
-    #            title="Invalid Attribute",
-    #            description="`update_request` requires a valid `attribute`.",
-    #            action="moderator.relationship.request-update",
-    #            reason_code="INVALID_ATTRIBUTE",
-    #            style="error",
-    #        )
-    #        return
-
-    #    if attribute == "status":
-    #        if attribute_value not in {"pending", "accepted", "rejected", "cancelled", "ended", "expired"}:
-    #            await self._send_admin_embed_response(
-    #                interaction,
-    #                title="Invalid Status Value",
-    #                description="For `status`, choose `pending`, `accepted`, `rejected`, `cancelled`, `ended`, or `expired`.",
-    #                action="moderator.relationship.request-update",
-    #                reason_code="INVALID_STATUS_VALUE",
-    #                style="error",
-    #            )
-    #            return
-    #        await self._admin_relationship_edit(
-    #            interaction=interaction,
-    #            relationship_id=resolved_request_id,
-    #            status=attribute_value,
-    #        )
-    #        return
-
-    #    if attribute == "confirmed_at":
-    #        if attribute_value not in {"keep", "set_now", "clear"}:
-    #            await self._send_admin_embed_response(
-    #                interaction,
-    #                title="Invalid Confirmation Value",
-    #                description="For `confirmed_at`, choose `keep`, `set_now`, or `clear`.",
-    #                action="moderator.relationship.request-update",
-    #                reason_code="INVALID_CONFIRMED_AT_VALUE",
-    #                style="error",
-    #            )
-    #            return
-    #        await self._admin_relationship_edit(
-    #            interaction=interaction,
-    #            relationship_id=resolved_request_id,
-    #            confirmed_at_mode=attribute_value,
-    #        )
-    #        return
-
-    #    await self._send_admin_embed_response(
-    #        interaction,
-    #        title="Unsupported Attribute",
-    #        description="Unsupported attribute selected.",
-    #        action="moderator.relationship.request-update",
-    #        reason_code="UNSUPPORTED_ATTRIBUTE",
-    #        style="error",
-    #    )
-
-    ### Copied to relationship_admin_service.py -- delete when working
-    #async def _admin_relationship_reset_user(
-    #    self,
-    #    interaction: discord.Interaction,
-    #    user: discord.User | None,
-    #    *,
-    #    confirmed: bool = False,
-    #) -> None:
-    #    if user is None:
-    #        await self._send_admin_embed_response(
-    #            interaction,
-    #            title="Missing Required Input",
-    #            description="Reset requires `user`.",
-    #            action="moderator.relationship.user-clear-history",
-    #            reason_code="MISSING_USER",
-    #            style="error",
-    #        )
-    #        return
-    #    if not confirmed:
-    #        await self._send_admin_embed_response(
-    #            interaction,
-    #            title="Confirm History Reset",
-    #            description=(
-    #               f"You are about to clear all relationship history for <@{user.id}>.\n"
-    #                "This cannot be undone."
-    #            ),
-    #            action="moderator.relationship.user-clear-history",
-    #            reason_code="CONFIRMATION_REQUIRED",
-    #            style="warning",
-    #            next_step="Use the confirmation buttons below to continue or cancel.",
-    #            view=AdminConfirmResetUserView(cog=self, user=user),
-    #        )
-    #        return
-    #    decision = self.relationship_service.admin_reset_relationship_history_for_user(user_id=user.id)
-    #    await self._send_admin_embed_response(
-    #        interaction,
-    #        title="Relationship History Reset" if decision.reason_code == "HISTORY_RESET" else "History Reset Result",
-    #        description=decision.reason,
-    #        action="moderator.relationship.user-clear-history",
-    #        reason_code=decision.reason_code,
-    #        style="success" if getattr(decision, "allowed", True) else "error",
-    #    )
 
     async def _admin_relationship_type_management_disabled(self, interaction: discord.Interaction) -> None:
         await self._send_admin_embed_response(
@@ -2721,151 +2480,13 @@ class RelationshipCog(commands.Cog):
         self, interaction: discord.Interaction, current: str
     ) -> list[app_commands.Choice[str]]:
         query = current.lower().strip()
-        request_ids = self._collect_request_ids_for_autocomplete(interaction)
+        request_ids = self.relationship_queries.collect_request_ids_for_autocomplete(interaction)
         matches = [
             app_commands.Choice(name=request_id, value=request_id)
             for request_id in request_ids
             if not query or query in request_id.lower()
         ]
         return matches[:25]
-
-    ### Copied to relationship_admin_service.py -- delete when working
-    #async def _admin_relationship_create_for_users(
-    #    self,
-    #    interaction: discord.Interaction,
-    #    *,
-    #    initiator: discord.User | None,
-    #    target: discord.User | None,
-    #    relationship_type: str | None,
-    #) -> None:
-    #    if initiator is None or target is None or relationship_type is None:
-    #        await self._send_admin_embed_response(
-    #            interaction,
-    #            title="Missing Required Input",
-    #            description="`create_for_users` requires `user`, `target_user`, and `relationship_type`.",
-    #            action="moderator.relationship.create",
-    #            reason_code="MISSING_CREATE_INPUT",
-    #            style="error",
-    #        )
-    #        return
-    #    create_decision = self.relationship_service.create_request(
-    #        subject_id=initiator.id,
-    #        object_id=target.id,
-    #        relationship_type=relationship_type,
-    #        metadata={
-    #            "guild_id": getattr(interaction.guild, "id", None),
-    #            "channel_id": getattr(interaction.channel, "id", None),
-    #            "admin_override": True,
-    #            "admin_override_by": interaction.user.id,
-    #        },
-    #    )
-    #    if not create_decision.allowed:
-    #        await self._send_admin_embed_response(
-    #            interaction,
-    #            title="Relationship Create Failed",
-    #            description=create_decision.reason,
-    #            action="moderator.relationship.create",
-    #            reason_code=create_decision.reason_code,
-    #            style="error",
-    #        )
-    #        return
-    #    if create_decision.request_id is None:
-    #        await self._send_admin_embed_response(
-    #            interaction,
-    #            title="Request ID Missing",
-    #            description="Relationship request was created but request_id is missing; cannot approve.",
-    #            action="moderator.relationship.create",
-    #            reason_code="REQUEST_ID_MISSING",
-    #            style="error",
-    #        )
-    #        return
-    #    accept_decision = self.relationship_service.accept_request(
-    #        request_id=create_decision.request_id,
-    #        confirmer_id=target.id,
-    #    )
-    #    if getattr(accept_decision, "allowed", False):
-    #        await self._maybe_post_admin_relationship_announcement(
-    #            interaction=interaction,
-    #            request_id=create_decision.request_id,
-    #            previous_status="pending",
-    #        )
-    #    await self._send_admin_embed_response(
-    #        interaction,
-    #        title="Relationship Created",
-    #        description=(
-    #            f"Created request `{create_decision.request_id}`. "
-    #            f"Auto-approve result: {accept_decision.reason}"
-    #        ),
-    #        action="moderator.relationship.create",
-    #        reason_code=accept_decision.reason_code,
-    #        style="success" if getattr(accept_decision, "allowed", True) else "error",
-    #    )
-
-    ### Copied to relationship_admin_service.py -- delete when working
-    #async def _admin_relationship_approve_for_user(
-    #    self,
-    #    interaction: discord.Interaction,
-    #    *,
-    #    request_id: str | None,
-    #    approver: discord.User | None,
-    #) -> None:
-    #    resolved_request_id = request_id or (self._latest_request_id_for_user(approver.id) if approver is not None else None)
-    #    if resolved_request_id is None:
-    #        await self._send_admin_embed_response(
-    #            interaction,
-    #            title="Missing Required Input",
-    #            description="Provide either `request_id` or `user` to identify the pending request to approve.",
-    #            action="moderator.relationship.approve",
-    #            reason_code="MISSING_REQUEST_SELECTION",
-    #            style="error",
-    #        )
-    #        return
-    #    resolved_approver = approver
-    #    if resolved_approver is None:
-    #        rows = self._list_relationship_records(request_id=resolved_request_id)
-    #        if not rows:
-    #            await self._send_admin_embed_response(
-    #                interaction,
-    #                title="Request Not Found",
-    #                description="No relationship rows were found for that request ID.",
-    #                action="moderator.relationship.approve",
-    #                reason_code="REQUEST_NOT_FOUND",
-    #                style="error",
-    #            )
-    #            return
-    #        initiator_id = self._row_initiator_id(rows[0])
-    #        participant_ids: list[int] = []
-    #        for row in rows:
-    #            for participant_id in (getattr(row, "subject_id", None), getattr(row, "object_id", None)):
-    #                if isinstance(participant_id, int) and participant_id not in participant_ids:
-    #                    participant_ids.append(participant_id)
-    #        approver_id = next((participant_id for participant_id in participant_ids if participant_id != initiator_id), None)
-    #        if approver_id is None:
-    #            await self._send_admin_embed_response(
-    #                interaction,
-    #                title="Approver Resolution Failed",
-    #                description="Could not infer which user should approve that request. Provide `user` explicitly.",
-    #                action="moderator.relationship.approve",
-    #                reason_code="APPROVER_RESOLUTION_FAILED",
-    #                style="error",
-    #            )
-    #            return
-    #        resolved_approver = discord.Object(id=approver_id)
-    #    decision = self.relationship_service.accept_request(request_id=resolved_request_id, confirmer_id=resolved_approver.id)
-    #    if getattr(decision, "allowed", False):
-    #        await self._maybe_post_admin_relationship_announcement(
-    #            interaction=interaction,
-    #            request_id=resolved_request_id,
-    #            previous_status="pending",
-    #        )
-    #    await self._send_admin_embed_response(
-    #        interaction,
-    #        title="Relationship Request Approved" if decision.reason_code == "REQUEST_FINALIZED" else "Approval Result",
-    #        description=decision.reason,
-    #        action="moderator.relationship.approve",
-    #        reason_code=decision.reason_code,
-    #        style="success" if getattr(decision, "allowed", True) else "error",
-    #    )
 
 class _SafeTemplateValues(dict[str, object]):
     def __missing__(self, key: str) -> str:
