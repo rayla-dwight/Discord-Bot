@@ -10,7 +10,7 @@
 
 ---
 
-## Step 2 – Admin Service Extraction
+## Step 1.2 – Admin Service Extraction
 - Created `relationship_admin_service.py`
 - Moved:
   - admin relationship edit workflow
@@ -25,7 +25,7 @@
 
 ---
 
-## Step 3 – Decoupling AdminCog from RelationshipCog
+## Step 2 – Decoupling AdminCog from RelationshipCog
 - Removed:
   - `RelationshipCog` import from `admin_cog.py`
   - `_relationship_cog()` method
@@ -44,14 +44,14 @@
 
 ---
 
-## Step 3 Fixes
+## Step 2 Fixes
 - Fixed indentation bug (helper methods nested under `_sync_display_names`)
 - Removed dead `_request_picker_rows` code
 - Eliminated dependency on `_chunk_message_lines` from service layer
 
 ---
 
-## Step 4 – RelationshipCog Decoupling (User-Side Controller Cleanup)
+## Step 3 – RelationshipCog Decoupling (User-Side Controller Cleanup)
 
 - Injected:
   - `RelationshipQueryService`
@@ -90,14 +90,14 @@
 
   ---
 
-## Step 4 Fixes
+## Step 3 Fixes
 - Corrected incorrect use of `_row_initiator_id(...)` where `_row_request_id(...)` was required
 - Removed duplicate service imports
 - Added missing runtime imports (`asyncio`, `datetime`, `io`)
 
 ---
 
-## Step 5 Fixes
+## Step 4 Fixes
 - Fixed missing import for `send_managed_ephemeral_chunks` used in chunked response helper
 - Corrected datetime usage by aligning import (`from datetime import datetime`) with `fromisoformat` calls
 - Added missing import for `RelationshipRecordView` in `relationship_cog.py`
@@ -106,7 +106,7 @@
 
 ---
 
-## Step 5 – Relationship Read Models / DTO Layer
+## Step 4 – Relationship Read Models / DTO Layer
 - Introduced typed relationship read models in `relationship_query_service.py`
 - Added mapping helpers to convert raw relationship rows into stable query-layer DTOs
 - Replaced formatter-heavy `RelationshipCog` paths to consume DTOs instead of raw row objects
