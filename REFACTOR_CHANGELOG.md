@@ -97,15 +97,6 @@
 
 ---
 
-## Step 4 Fixes
-- Fixed missing import for `send_managed_ephemeral_chunks` used in chunked response helper
-- Corrected datetime usage by aligning import (`from datetime import datetime`) with `fromisoformat` calls
-- Added missing import for `RelationshipRecordView` in `relationship_cog.py`
-- Removed duplicate service imports in `relationship_cog.py`
-- Corrected incorrect usage of `_row_initiator_id(...)` where `_row_request_id(...)` was required
-
----
-
 ## Step 4 – Relationship Read Models / DTO Layer
 - Introduced typed relationship read models in `relationship_query_service.py`
 - Added mapping helpers to convert raw relationship rows into stable query-layer DTOs
@@ -134,6 +125,51 @@
 
 ---
 
+## Step 4 Fixes
+- Fixed missing import for `send_managed_ephemeral_chunks` used in chunked response helper
+- Corrected datetime usage by aligning import (`from datetime import datetime`) with `fromisoformat` calls
+- Added missing import for `RelationshipRecordView` in `relationship_cog.py`
+- Removed duplicate service imports in `relationship_cog.py`
+- Corrected incorrect usage of `_row_initiator_id(...)` where `_row_request_id(...)` was required
+
+---
+
+## Step 5 – Relationship Read Models / DTO Layer
+- Introduced typed relationship read models in `relationship_query_service.py`
+- Added mapping helpers to convert raw relationship rows into stable DTOs for cog consumption
+- Added `RelationshipRecordView` as the primary read model for user-facing relationship display paths
+- Moved storage-shape translation into the query layer instead of leaving it in `RelationshipCog`
+- Updated formatter-heavy `RelationshipCog` paths to consume DTOs instead of raw row objects
+- Updated:
+  - relationship summary formatting
+  - relationship debug formatting
+  - relationship card formatting
+  - relationship view entry building
+  - relationship view line building
+  - user prompt line building
+- Updated pagination flow so view rendering converts `page_rows` into DTO-backed records before formatting
+- Reduced direct dependence on:
+  - `getattr(row, ...)`
+  - `_row_request_id(...)`
+  - `_row_initiator_id(...)`
+  inside user-facing formatting logic
+- Result:
+  - storage-shaped data no longer leaks into the main formatting layer
+  - query layer now owns row-to-view-model translation
+  - `RelationshipCog` consumes stable read models for primary user-facing relationship display paths
+
+  ---
+
+## Step 5 Fixes
+- Added missing import for `RelationshipRecordView` in `relationship_cog.py`
+- Restored missing `send_managed_ephemeral_chunks` import used by chunked response helper
+- Corrected datetime import/runtime usage so timestamp formatting works properly
+- Removed duplicate service imports in `relationship_cog.py`
+- Corrected incorrect usage of `_row_initiator_id(...)` where `_row_request_id(...)` was required
+- Updated remaining formatter call sites to use presenter-facing method names after presenter renaming
+
+---
+
 ## Current State
 - `AdminCog` is fully decoupled from `RelationshipCog`
 - `RelationshipCog` is fully decoupled from query and admin logic ownership
@@ -152,8 +188,11 @@
   - centralized admin workflows into `RelationshipAdminService`
   - introduced read-model / DTO boundaries for formatter-heavy relationship display paths
 
+- In progress:
+  - presenter separation for relationship formatting and embed-building logic
+
 - Remaining work:
-  - extract presenter/formatting logic into dedicated presenter modules
+  - finish presenter extraction for remaining formatting/embed helpers
   - extract Discord UI/view classes into dedicated view modules
   - centralize relationship announcement generation and posting flows
   - replace remaining raw-row usage in non-formatter/controller-side edge paths where useful
