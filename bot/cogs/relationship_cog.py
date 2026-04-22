@@ -1013,67 +1013,6 @@ class RelationshipCog(commands.Cog):
             lines.append("- Use the selector below to run this workflow without filling slash arguments.")
         return "\n".join(lines)
 
-    @staticmethod
-    def _row_request_id(row: object) -> str | None:
-        request_id = getattr(row, "request_id", None)
-        if isinstance(request_id, str) and request_id:
-            return request_id
-        metadata = getattr(row, "metadata", {})
-        if isinstance(metadata, dict):
-            metadata_request_id = metadata.get("request_id")
-            if isinstance(metadata_request_id, str) and metadata_request_id:
-                return metadata_request_id
-        return None
-
-    @staticmethod
-    def _row_initiator_id(row: object) -> int | None:
-        initiator_id = getattr(row, "initiator_id", None)
-        if isinstance(initiator_id, int):
-            return initiator_id
-        metadata = getattr(row, "metadata", {})
-        if isinstance(metadata, dict):
-            metadata_initiator_id = metadata.get("initiator_id")
-            if isinstance(metadata_initiator_id, int):
-                return metadata_initiator_id
-        return None
-
-    #def _list_relationship_records(
-    #    self,
-    #    *,
-    #    user_id: int | None = None,
-    #    request_id: str | None = None,
-    #    status: str | None = None,
-    #    relationship_type: str | None = None,
-    #) -> list[object]:
-    #    list_records = getattr(self.relationship_service, "list_relationship_records", None)
-    #    if callable(list_records):
-    #        return list_records(
-    #            user_id=user_id,
-    #            request_id=request_id,
-    #            status=status,
-    #            relationship_type=relationship_type,
-    #        )
-    #   debug_relationships = getattr(self.relationship_service, "debug_relationships", None)
-    #    list_relationships = getattr(self.relationship_service, "list_relationships", None)
-    #    if request_id is not None:
-    #        if callable(debug_relationships):
-    #            return debug_relationships(request_id=request_id)
-    #        return []
-    #    if user_id is not None:
-    #        if callable(list_relationships):
-    #            return list_relationships(
-    #                user_id=user_id,
-    #                status=status,
-    #                relationship_type=relationship_type,
-    #                direction="all",
-    #            )
-    #        if callable(debug_relationships):
-    #            return debug_relationships(user_id=user_id, request_id=None)
-    #        return []
-    #    if callable(debug_relationships):
-    #        return debug_relationships()
-    #    return []
-
     def _format_relationship_record_debug_lines(self, row: object) -> list[str]:
         metadata = getattr(row, "metadata", {})
         metadata_fragment = self._format_metadata(metadata) if isinstance(metadata, dict) else "none"
@@ -1980,7 +1919,7 @@ class RelationshipCog(commands.Cog):
                     relationship_type=None,
                     direction="all",
                 )
-                rows = self._collapse_relationship_rows_for_view(rows=fallback_rows, perspective_user_id=target_id)
+                rows = self.relationship_queries.collapse_relationship_rows_for_view(rows=fallback_rows, perspective_user_id=target_id)
                 rows = [row for row in rows if self._should_show_relationship_in_view(row)]
             if not rows:
                 await self._send_ephemeral(interaction, content="No relationships found for that filter.")
