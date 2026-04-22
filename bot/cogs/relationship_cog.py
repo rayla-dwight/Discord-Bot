@@ -2192,92 +2192,6 @@ class RelationshipCog(commands.Cog):
             view=view,
         )
 
-    async def _admin_relationship_edit(
-            self,
-            interaction: discord.Interaction,
-            relationship_id: str | None = None,
-            initiator: discord.User | None = None,
-            target: discord.User | None = None,
-            subject: discord.User | None = None,
-            relationship_type: str | None = None,
-            object_user: discord.User | None = None,
-            status: str | None = None,
-            created_at: str | None = None,
-            confirmed_at_mode: str = "keep",
-            metadata_json: str | None = None,
-    ) -> None:
-        if not self._is_admin_user(interaction):
-            await self._send_admin_embed_response(
-                interaction,
-                title="Not Authorized",
-                description="You are not authorized to use this command.",
-                action="moderator.relationship.request-update",
-                reason_code="NOT_AUTHORIZED",
-                style="error",
-            )
-            return
-
-        metadata: dict[str, object] | None = None
-        if metadata_json is not None:
-            try:
-                parsed = json.loads(metadata_json)
-            except json.JSONDecodeError:
-                await self._send_admin_embed_response(
-                    interaction,
-                    title="Invalid Metadata JSON",
-                    description="`metadata_json` must be valid JSON.",
-                    action="moderator.relationship.request-update",
-                    reason_code="INVALID_METADATA_JSON",
-                    style="error",
-                )
-                return
-
-            if not isinstance(parsed, dict):
-                await self._send_admin_embed_response(
-                    interaction,
-                    title="Invalid Metadata JSON",
-                    description="`metadata_json` must decode to a JSON object.",
-                    action="moderator.relationship.request-update",
-                    reason_code="METADATA_JSON_NOT_OBJECT",
-                    style="error",
-                )
-                return
-
-            metadata = parsed
-
-        result = self.relationship_admin_service.update_relationship_request(
-            relationship_id=relationship_id,
-            initiator_id=initiator.id if initiator is not None else None,
-            target_id=target.id if target is not None else None,
-            subject_id=subject.id if subject is not None else None,
-            relationship_type=relationship_type,
-            object_id=object_user.id if object_user is not None else None,
-            status=status,
-            created_at=created_at,
-            confirmed_at_mode=confirmed_at_mode,
-            metadata=metadata,
-        )
-
-        if result["allowed"]:
-            await self._maybe_post_admin_relationship_announcement(
-                interaction=interaction,
-                request_id=result["request_id"],
-                previous_status=result["previous_status"],
-            )
-
-        await self._send_admin_embed_response(
-            interaction,
-            title=(
-                "Relationship Request Updated"
-                if result["reason_code"] == "REQUEST_UPDATED"
-                else "Request Update Result"
-            ),
-            description=result["reason"],
-            action="moderator.relationship.request-update",
-            reason_code=result["reason_code"],
-            style="success" if result["allowed"] else "error",
-        )
-
     async def _admin_relationship_type_management_disabled(self, interaction: discord.Interaction) -> None:
         await self._send_admin_embed_response(
             interaction,
@@ -2290,52 +2204,6 @@ class RelationshipCog(commands.Cog):
             reason_code="RELATIONSHIP_TYPE_EDIT_DISABLED",
             style="warning",
         )
-
-    async def _admin_relationship_type_list(self, interaction: discord.Interaction) -> None:
-        definitions = self.relationship_service.list_relationship_types()
-        if not definitions:
-            await self._send_admin_embed_response(
-                interaction,
-                title="No Relationship Types",
-                description="No relationship types are configured.",
-                action="moderator.relationship-type.list",
-                reason_code="NO_RELATIONSHIP_TYPES",
-                style="info",
-            )
-            return
-
-        embed = build_admin_embed(
-            title="Relationship Types",
-            description="Configured relationship types available to the bot.",
-            action="moderator.relationship-type.list",
-            reason_code="RELATIONSHIP_TYPES_LISTED",
-            style="info",
-            audit_id=generate_admin_audit_id(prefix="RELTYPE"),
-        )
-        for relationship_type, rel in definitions:
-            display_name = rel.display_name or relationship_type
-            embed.add_field(
-                name=f"{display_name} (`{relationship_type}`)",
-                value=(
-                    f"Reverse: `{rel.reverse_type}`\n"
-                    f"Creatable: `{rel.creatable}` | Exclusive: `{rel.exclusive}` | "
-                    f"Allow self: `{rel.allow_self}`\n"
-                    f"Config: {self._format_metadata(self._relationship_type_config_for_display(rel))}"
-                ),
-                inline=False,
-            )
-        await self._send_ephemeral(interaction, embed=embed)
-        return
-
-        lines = ["### Relationship types"]
-        for relationship_type, rel in definitions:
-            lines.append(
-                f"• `{relationship_type}` ({rel.display_name or relationship_type})\n"
-                f"  reverse: `{rel.reverse_type}` · creatable={rel.creatable} · "
-                f"exclusive={rel.exclusive} · allow_self={rel.allow_self}\n"
-                f"  config: {self._format_metadata(self._relationship_type_config_for_display(rel))}"
-            )
-        await self._send_ephemeral_chunked(interaction, lines)
 
     async def _admin_updates_channel_set(
         self, interaction: discord.Interaction, announcement_channel: discord.TextChannel | None
@@ -2396,36 +2264,6 @@ class RelationshipCog(commands.Cog):
             reason_code="DASHBOARD_CHANNEL_SAVED",
             style="success",
         )
-
-
-    async def _admin_relationship_type_autocomplete(
-        self, _interaction: discord.Interaction, current: str
-    ) -> list[app_commands.Choice[str]]:
-        query = current.lower().strip()
-        definitions = self.relationship_service.list_relationship_types()
-        matches = [
-            app_commands.Choice(
-                name=f"{relationship_type} · {definition.display_name or relationship_type}"[:100],
-                value=relationship_type,
-            )
-            for relationship_type, definition in definitions
-            if not query
-            or query in relationship_type.lower()
-            or (definition.display_name is not None and query in definition.display_name.lower())
-        ]
-        return matches[:25]
-
-    async def _admin_request_id_autocomplete(
-        self, interaction: discord.Interaction, current: str
-    ) -> list[app_commands.Choice[str]]:
-        query = current.lower().strip()
-        request_ids = self.relationship_queries.collect_request_ids_for_autocomplete(interaction)
-        matches = [
-            app_commands.Choice(name=request_id, value=request_id)
-            for request_id in request_ids
-            if not query or query in request_id.lower()
-        ]
-        return matches[:25]
 
 class _SafeTemplateValues(dict[str, object]):
     def __missing__(self, key: str) -> str:
