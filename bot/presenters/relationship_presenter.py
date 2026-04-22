@@ -7,6 +7,11 @@
 #********** TO DO **********#
 
 #********** Imports **********#
+import discord
+from datetime import datetime
+
+from bot.services.relationship_query_service import RelationshipRecordView
+
 
 #********** Class Definition **********#
 class RelationshipPresenter:
@@ -55,8 +60,8 @@ class RelationshipPresenter:
 
     def format_relationship_summary_line(self, record: RelationshipRecordView) -> str:
         request_fragment = f" · request_id={record.request_id}" if record.request_id else ""
-        metadata_fragment = self._format_metadata(record.metadata)
-        created_at = self._format_timestamp(record.created_at)
+        metadata_fragment = self.format_metadata(record.metadata)
+        created_at = self.format_timestamp(record.created_at)
         row_label = (
             ",".join(str(value) for value in record.row_ids)
             if isinstance(record.row_ids, tuple)
@@ -69,9 +74,9 @@ class RelationshipPresenter:
         )
 
     def format_relationship_record_debug_lines(self, record: RelationshipRecordView) -> list[str]:
-        metadata_fragment = self._format_metadata(record.metadata)
-        created_at = self._format_timestamp(record.created_at)
-        confirmed_at = self._format_timestamp(record.confirmed_at)
+        metadata_fragment = self.format_metadata(record.metadata)
+        created_at = self.format_timestamp(record.created_at)
+        confirmed_at = self.format_timestamp(record.confirmed_at)
 
         lines = [
             f"- status: `{record.status or 'unknown'}`",

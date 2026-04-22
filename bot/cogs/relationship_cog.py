@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import logging
 import asyncio
-from datetime import datetime
 import io
 
 import discord
@@ -16,7 +15,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot.services.relationship_service import RelationshipService
-from bot.services.relationship_query_service import RelationshipQueryService, RelationshipRecordView
+from bot.services.relationship_query_service import RelationshipQueryService
 from bot.services.relationship_admin_service import RelationshipAdminService
 from bot.services.restart_service import RestartRequest, RestartService
 from bot.utils.admin_ui import build_admin_embed, generate_admin_audit_id
@@ -30,7 +29,6 @@ from bot.utils.permissions import (
 )
 from bot.presenters.relationship_presenter import RelationshipPresenter
 from bot.presenters.relationship_embeds import EmbedBuilder
-from bot.utils.shutdown import graceful_shutdown
 
 
 logger = logging.getLogger(__name__)
