@@ -15,22 +15,19 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot.cogs.admin_config_ui import VariableSelectView
 from bot.services.relationship_service import RelationshipService
 from bot.services.relationship_query_service import RelationshipQueryService
 from bot.services.relationship_admin_service import RelationshipAdminService
 from bot.services.restart_service import RestartRequest, RestartService
 from bot.utils.admin_ui import build_admin_embed, generate_admin_audit_id
-from bot.utils.config import (
-    ADMIN_SETUP_VISIBLE_ENV_VARS,
-    SENSITIVE_ENV_VARS,
-    ConfigError,
-    get_effective_config_values,
-    load_runtime_overrides,
-    save_runtime_overrides,
-    validate_override_value,
-)
+from bot.utils.config import load_runtime_overrides, save_runtime_overrides
 from bot.utils.ephemeral import send_managed_ephemeral
+from bot.utils.family_tree_renderer import FamilyTreeRenderUnavailable, render_family_tree_image
+from bot.utils.permissions import (
+    check_relationship_accept_permission,
+    check_relationship_create_permission,
+    check_relationship_end_permission,
+)
 from bot.utils.shutdown import graceful_shutdown
 
 
@@ -938,17 +935,18 @@ class RelationshipCog(commands.Cog):
             chunks.append(current)
         return chunks
 
-    def _format_relationship_summary_line(self, row: object) -> str:
-        metadata = getattr(row, "metadata", {})
-        request_id = self.relationship_queries._row_request_id(row)
-        request_fragment = f" · request_id={request_id}" if request_id else ""
-        metadata_fragment = self._format_metadata(metadata) if isinstance(metadata, dict) else "none"
-        created_at = self._format_timestamp(getattr(row, "created_at", None))
-        row_ids = getattr(row, "row_ids", None)
-        row_label = ",".join(str(value) for value in row_ids) if isinstance(row_ids, tuple) else str(getattr(row, "id", "n/a"))
+    def _format_relationship_summary_line(self, record: RelationshipRecordView) -> str:
+        request_fragment = f" · request_id={record.request_id}" if record.request_id else ""
+        metadata_fragment = self._format_metadata(record.metadata)
+        created_at = self._format_timestamp(record.created_at)
+        row_label = (
+            ",".join(str(value) for value in record.row_ids)
+            if isinstance(record.row_ids, tuple)
+            else str(record.row_id or "n/a")
+        )
         return (
-            f"• **#{row.id}** `{row.status}` `{row.relationship_type}`\n"
-            f"  {row.subject_id} → {row.object_id}{request_fragment}\n"
+            f"• **#{row_label}** `{record.status}` `{record.relationship_type}`\n"
+            f"  {record.subject_id} → {record.object_id}{request_fragment}\n"
             f"  created: {created_at} · metadata: {metadata_fragment}"
         )
 
