@@ -29,6 +29,7 @@ from bot.utils.permissions import (
     check_relationship_end_permission,
 )
 from bot.presenters.relationship_presenter import RelationshipPresenter
+from bot.presenters.admin_presenter import AdminPresenter
 from bot.utils.shutdown import graceful_shutdown
 
 
@@ -729,6 +730,7 @@ class RelationshipCog(commands.Cog):
         self.relationship_service = relationship_service
         self.restart_service = restart_service
         self.presenter = RelationshipPresenter()
+        self.admin_presenter = AdminPresenter()
         self.relationship_queries = RelationshipQueryService(relationship_service)
         self.relationship_admin = RelationshipAdminService(
             relationship_service=relationship_service,
@@ -937,60 +939,6 @@ class RelationshipCog(commands.Cog):
         if current:
             chunks.append(current)
         return chunks
-
-    def _build_admin_dashboard_embed(self) -> discord.Embed:
-        embed = discord.Embed(
-            title="🛠️ Admin Relationship Dashboard",
-            description=(
-                "Use `action` autocomplete to pick a workflow, then only fill parameters that action needs.\n"
-                "All replies from this command are private to you (ephemeral)."
-            ),
-            color=EMBED_COLORS["info"],
-        )
-        for action_value, action_label, action_description in ADMIN_ACTION_CHOICES:
-            guidance = ADMIN_ACTION_GUIDANCE.get(action_value, {})
-            required = guidance.get("required") or ["None"]
-            optional = guidance.get("optional") or ["None"]
-            embed.add_field(
-                name=f"{action_label} · `{action_value}`",
-                value=(
-                    f"{action_description}\n"
-                    f"**Required:** {', '.join(required)}\n"
-                    f"**Optional:** {', '.join(optional)}"
-                )[:1024],
-                inline=False,
-            )
-        embed.set_footer(
-            text=(
-                "Autocomplete: action/relationship_type/reverse_type. "
-                "Use /moderator relationship-type list for relationship-type management."
-            )
-        )
-        return embed
-
-    def _build_admin_action_guidance_text(self, action: str) -> str:
-        guidance = ADMIN_ACTION_GUIDANCE.get(action)
-        if guidance is None:
-            return "Unsupported admin action selected."
-
-        lines = [f"### Admin: {action}"]
-        required = guidance.get("required") or []
-        optional = guidance.get("optional") or []
-        examples = guidance.get("examples") or []
-
-        if required:
-            lines.append("Required:")
-            lines.extend(f"- {item}" for item in required)
-        if optional:
-            lines.append("\nOptional:")
-            lines.extend(f"- {item}" for item in optional)
-        if examples:
-            lines.append("\nExamples:")
-            lines.extend(f"- `{item}`" for item in examples)
-        if action in {"add_type", "remove_type", "set_updates_channel", "set_dashboard_channel"}:
-            lines.append("\nQuick picker:")
-            lines.append("- Use the selector below to run this workflow without filling slash arguments.")
-        return "\n".join(lines)
 
     def _relationship_display_name(self, relationship_type: str) -> str:
         formatter = getattr(self.relationship_service, "get_relationship_display_name", None)
