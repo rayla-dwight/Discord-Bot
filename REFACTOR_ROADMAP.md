@@ -90,9 +90,67 @@ Into this pattern:
 
 ---
 
+### 4. Introduce relationship read models / DTOs between query layer and cog
+**Status:** [~] In Progress
+
+**Purpose:**
+Stop passing raw relationship row objects and private row-helper lookups directly through `RelationshipCog`, presenters, and future UI modules.
+
+**Problem this solves:**
+Right now, even after query/admin decoupling, the cog still depends on row-shaped objects and helper access like:
+- `getattr(row, "subject_id", None)`
+- `getattr(row, "object_id", None)`
+- `relationship_queries._row_request_id(row)`
+- `relationship_queries._row_initiator_id(row)`
+
+That means the controller layer still knows too much about storage shape and metadata layout.
+
+**What to introduce:**
+Create small typed read models in `relationship_query_service.py`, starting with a core view model such as:
+
+- `RelationshipRecordView`
+  - `row_id`
+  - `request_id`
+  - `initiator_id`
+  - `subject_id`
+  - `object_id`
+  - `relationship_type`
+  - `status`
+  - `created_at`
+  - `confirmed_at`
+  - `metadata`
+
+Optionally later:
+- `RelationshipSummaryView`
+- `RelationshipDebugView`
+- `RelationshipPromptView`
+
+**Implementation approach:**
+- Add dataclass(es) to `relationship_query_service.py`
+- Add mapper helpers like:
+  - `to_relationship_record_view(row)`
+  - `to_relationship_record_views(rows)`
+- Update the highest-friction `RelationshipCog` paths first:
+  - relationship summary/debug line builders
+  - relationship view entry builders
+  - prompt generation helpers
+  - report/update formatting paths
+
+**Rules for this step:**
+- Do not refactor presenters yet
+- Do not move UI/view classes yet
+- Do not redesign service ownership
+- Only replace raw row access with stable typed read models
+
+**Expected outcome:**
+- `RelationshipCog` stops depending on raw storage-shaped objects
+- `_row_*` helper usage can be removed from cog/controller code
+- future presenter extraction becomes cleaner and safer
+- future UI extraction stops spreading raw row logic into more files
+
 ## Phase 2: Presentation and UI Separation
 
-### 4. Move formatting/embed generation into presenters
+### 5. Move formatting/embed generation into presenters
 **Status:** [ ] Planned
 
 **Purpose:**
@@ -119,7 +177,7 @@ Remove response formatting, embed construction, and display-line generation from
 
 ---
 
-### 5. Move Discord UI classes into separate `views` modules
+### 6. Move Discord UI classes into separate `views` modules
 **Status:** [ ] Planned
 
 **Purpose:**
@@ -148,7 +206,7 @@ Separate `discord.ui.View`, button, select, and modal classes from command/contr
 
 ## Anticipated Steps After Phase 2
 
-### 6. Split relationship moderation commands into `admin_relationship_cog.py`
+### 7. Split relationship moderation commands into `admin_relationship_cog.py`
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -167,7 +225,7 @@ Remove relationship-specific moderator/admin commands from the broader `admin_co
 
 ---
 
-### 7. Split `relationship_cog.py` by responsibility
+### 8. Split `relationship_cog.py` by responsibility
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -186,7 +244,7 @@ Break the giant relationship cog into focused modules.
 
 ---
 
-### 8. Split `relationship_service.py` by concern
+### 9. Split `relationship_service.py` by concern
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -207,7 +265,7 @@ Break the oversized domain service into focused services/repositories.
 
 ---
 
-### 9. Introduce structured result objects/dataclasses
+### 10. Introduce structured result objects/dataclasses
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -225,7 +283,7 @@ Replace temporary dictionary-based service responses with typed dataclasses or r
 
 ---
 
-### 10. Centralize announcement handling
+### 11. Centralize announcement handling
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -240,7 +298,7 @@ Move relationship announcement side effects out of cogs into a dedicated announc
 
 ---
 
-### 11. Normalize shared permission/policy checks
+### 12. Normalize shared permission/policy checks
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -257,7 +315,7 @@ Centralize admin/moderator permission logic and feature flag checks.
 
 ---
 
-### 12. Refactor `main.py` into a thin composition root
+### 13. Refactor `main.py` into a thin composition root
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -276,7 +334,7 @@ Reduce `main.py` to configuration, build, bootstrap, and run orchestration.
 
 ---
 
-### 13. Move blocking DB/file work off the event loop
+### 14. Move blocking DB/file work off the event loop
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -294,7 +352,7 @@ Reduce latency and responsiveness issues caused by synchronous SQLite and file I
 
 ---
 
-### 14. Expand targeted tests around new seams
+### 15. Expand targeted tests around new seams
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -329,14 +387,15 @@ Take advantage of newly extracted services and presenters by testing them direct
 1. [x] Create `relationship_query_service.py`
 2. [x] Create `relationship_admin_service.py`
 3. [x] Replace `AdminCog -> RelationshipCog` calls with service calls
-4. [ ] Move formatting/embed generation into presenters
-5. [ ] Move Discord UI classes into separate `views` modules
-6. [>] Split relationship moderation into `admin_relationship_cog.py`
-7. [>] Split `relationship_cog.py` by responsibility
-8. [>] Split `relationship_service.py` by concern
-9. [>] Introduce structured result objects/dataclasses
-10. [>] Centralize announcement handling
-11. [>] Normalize permission/policy checks
-12. [>] Refactor `main.py`
-13. [>] Move blocking I/O off the event loop
-14. [>] Expand targeted tests
+4. [~] Introduce relationship read models / DTOs between query layer and cog
+5. [ ] Move formatting/embed generation into presenters
+6. [ ] Move Discord UI classes into separate `views` modules
+7. [>] Split relationship moderation into `admin_relationship_cog.py`
+8. [>] Split `relationship_cog.py` by responsibility
+9. [>] Split `relationship_service.py` by concern
+10. [>] Introduce structured result objects/dataclasses
+11. [>] Centralize announcement handling
+12. [>] Normalize permission/policy checks
+13`. [>] Refactor `main.py`
+14. [>] Move blocking I/O off the event loop
+15. [>] Expand targeted tests
