@@ -161,6 +161,37 @@ class RelationshipQueryService:
 
         return []
 
+    def _collapse_relationship_rows_for_view(self, *, rows: list[object], perspective_user_id: int) -> list[object]:
+        collapsed: list[object] = []
+        seen_request_ids: set[str] = set()
+
+        for row in rows:
+            request_id = self.relationship_queries._row_initiator_id(row)
+            if not isinstance(request_id, str) or not request_id:
+                collapsed.append(row)
+                continue
+            if request_id in seen_request_ids:
+                continue
+
+            if getattr(row, "subject_id", None) != perspective_user_id:
+                counterpart = next(
+                    (
+                        candidate
+                        for candidate in rows
+                        if candidate is not row
+                        and getattr(candidate, "subject_id", None) == perspective_user_id
+                        and self.relationship_queries._row_initiator_id(candidate) == request_id
+                    ),
+                    None,
+                )
+                if counterpart is not None:
+                    row = counterpart
+
+            seen_request_ids.add(request_id)
+            collapsed.append(row)
+
+        return collapsed
+
     @staticmethod
     def _row_request_id(row: object) -> str | None:
         metadata = getattr(row, "metadata", {})
