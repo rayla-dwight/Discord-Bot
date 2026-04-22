@@ -903,43 +903,6 @@ class RelationshipCog(commands.Cog):
             self._persist_dashboard_message_id(dashboard_message.id)
         return dashboard_message
 
-    @staticmethod
-    def _format_timestamp(raw_timestamp: str | None) -> str:
-        if raw_timestamp is None:
-            return "—"
-        try:
-            parsed = datetime.fromisoformat(raw_timestamp.replace("Z", "+00:00"))
-        except ValueError:
-            return raw_timestamp
-        return discord.utils.format_dt(parsed, style="f")
-
-    @staticmethod
-    def _format_metadata(metadata: dict[str, object]) -> str:
-        if not metadata:
-            return "none"
-        items = ", ".join(f"{key}={value}" for key, value in sorted(metadata.items()))
-        return items
-
-    @staticmethod
-    def _chunk_message_lines(lines: list[str], *, max_chars: int = 1800) -> list[str]:
-        chunks: list[str] = []
-        current = ""
-        for line in lines:
-            candidate = f"{current}\n{line}" if current else line
-            if len(candidate) <= max_chars:
-                current = candidate
-                continue
-            if current:
-                chunks.append(current)
-            if len(line) > max_chars:
-                chunks.append(line[: max_chars - 15] + "\n...truncated")
-                current = ""
-                continue
-            current = line
-        if current:
-            chunks.append(current)
-        return chunks
-
     def _relationship_display_name(self, relationship_type: str) -> str:
         formatter = getattr(self.relationship_service, "get_relationship_display_name", None)
         if callable(formatter):

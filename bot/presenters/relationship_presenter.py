@@ -10,6 +10,43 @@
 
 #********** Class Definition **********#
 class RelationshipPresenter:
+    @staticmethod
+    def format_timestamp(raw_timestamp: str | None) -> str:
+        if raw_timestamp is None:
+            return "—"
+        try:
+            parsed = datetime.fromisoformat(raw_timestamp.replace("Z", "+00:00"))
+        except ValueError:
+            return raw_timestamp
+        return discord.utils.format_dt(parsed, style="f")
+
+    @staticmethod
+    def format_metadata(metadata: dict[str, object]) -> str:
+        if not metadata:
+            return "none"
+        items = ", ".join(f"{key}={value}" for key, value in sorted(metadata.items()))
+        return items
+
+    @staticmethod
+    def chunk_message_lines(lines: list[str], *, max_chars: int = 1800) -> list[str]:
+        chunks: list[str] = []
+        current = ""
+        for line in lines:
+            candidate = f"{current}\n{line}" if current else line
+            if len(candidate) <= max_chars:
+                current = candidate
+                continue
+            if current:
+                chunks.append(current)
+            if len(line) > max_chars:
+                chunks.append(line[: max_chars - 15] + "\n...truncated")
+                current = ""
+                continue
+            current = line
+        if current:
+            chunks.append(current)
+        return chunks
+
     def format_relationship_summary_line(self, record: RelationshipRecordView) -> str:
         request_fragment = f" · request_id={record.request_id}" if record.request_id else ""
         metadata_fragment = self._format_metadata(record.metadata)
