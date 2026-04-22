@@ -48,7 +48,7 @@ class RelationshipPresenter:
         return chunks
 
     @staticmethod
-    def _slice_relationship_page(*, rows: list[object], page_index: int, page_size: int) -> list[object]:
+    def slice_relationship_page(*, rows: list[object], page_index: int, page_size: int) -> list[object]:
         start = page_index * page_size
         end = start + page_size
         return rows[start:end]
