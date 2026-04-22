@@ -5,8 +5,7 @@
 # This module hosts administrative functions to be used by relationship modules
 
 #********** TO DO **********#
-# import dependencies
-# create data class?
+# triple check for errors
 
 #********** Imports **********#
 from __future__ import annotations
