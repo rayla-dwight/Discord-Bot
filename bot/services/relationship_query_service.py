@@ -46,23 +46,19 @@ class RelationshipQueryService:
         seen_request_ids: set[str] = set()
 
         for row in self.request_picker_rows():
-            metadata = getattr(row, "metadata", {})
-            if not isinstance(metadata, dict):
-                continue
-
-            request_id = metadata.get("request_id")
+            request_id = self._row_request_id(row)
             if not isinstance(request_id, str) or request_id in seen_request_ids:
                 continue
 
             seen_request_ids.add(request_id)
 
             subject_name = (
-                self.relationship_service.get_user_display_name(user_id=row.subject_id)
-                or f"<@{row.subject_id}>"
+                self.relationship_service.get_user_display_name(user_id=getattr(row, "subject_id", 0))
+                or f"<@{getattr(row, 'subject_id', 0)}>"
             )
             object_name = (
-                self.relationship_service.get_user_display_name(user_id=row.object_id)
-                or f"<@{row.object_id}>"
+                self.relationship_service.get_user_display_name(user_id=getattr(row, "object_id", 0))
+                or f"<@{getattr(row, 'object_id', 0)}>"
             )
 
             options.append(
@@ -84,13 +80,12 @@ class RelationshipQueryService:
             return SimpleNamespace(id=0, display_name="Unknown Request User")
 
         row = rows[0]
-        metadata = getattr(row, "metadata", {})
-        initiator_id = metadata.get("initiator_id") if isinstance(metadata, dict) else None
+        initiator_id = self._row_initiator_id(row)
 
         if role == "approver":
-            participant_id = row.object_id if initiator_id == row.subject_id else row.subject_id
+            participant_id = getattr(row, "object_id", 0) if initiator_id == getattr(row, "subject_id", None) else getattr(row, "subject_id", 0)
         else:
-            participant_id = row.subject_id
+            participant_id = getattr(row, "subject_id", 0)
 
         display_name = (
             self.relationship_service.get_user_display_name(user_id=participant_id)
@@ -128,7 +123,7 @@ class RelationshipQueryService:
         if not rows:
             return None
 
-        rows_by_recent = sorted(rows, key=lambda row: row.created_at, reverse=True)
+        rows_by_recent = sorted(rows, key=lambda row: getattr(row, "created_at", ""), reverse=True)
         for row in rows_by_recent:
             request_id = self._row_request_id(row)
             if isinstance(request_id, str):
@@ -178,10 +173,10 @@ class RelationshipQueryService:
         return []
 
     def collapse_relationship_rows_for_view(
-            self,
-            *,
-            rows: list[object],
-            perspective_user_id: int,
+        self,
+        *,
+        rows: list[object],
+        perspective_user_id: int,
     ) -> list[object]:
         collapsed: list[object] = []
         seen_request_ids: set[str] = set()
@@ -201,8 +196,8 @@ class RelationshipQueryService:
                         candidate
                         for candidate in rows
                         if candidate is not row
-                           and getattr(candidate, "subject_id", None) == perspective_user_id
-                           and self._row_request_id(candidate) == request_id
+                        and getattr(candidate, "subject_id", None) == perspective_user_id
+                        and self._row_request_id(candidate) == request_id
                     ),
                     None,
                 )
@@ -214,13 +209,44 @@ class RelationshipQueryService:
 
         return collapsed
 
+    def to_relationship_record_view(self, row: object) -> RelationshipRecordView:
+        metadata = getattr(row, "metadata", {})
+        if not isinstance(metadata, dict):
+            metadata = {}
+
+        row_ids = getattr(row, "row_ids", None)
+        if not isinstance(row_ids, tuple):
+            row_ids = None
+
+        return RelationshipRecordView(
+            row_id=getattr(row, "id", None),
+            request_id=self._row_request_id(row),
+            initiator_id=self._row_initiator_id(row),
+            subject_id=int(getattr(row, "subject_id", 0)),
+            object_id=int(getattr(row, "object_id", 0)),
+            relationship_type=str(getattr(row, "relationship_type", "")),
+            status=str(getattr(row, "status", "")),
+            created_at=getattr(row, "created_at", None),
+            confirmed_at=getattr(row, "confirmed_at", None),
+            metadata=metadata,
+            row_ids=row_ids,
+        )
+
+    def to_relationship_record_views(self, rows: list[object]) -> list[RelationshipRecordView]:
+        return [self.to_relationship_record_view(row) for row in rows]
+
     @staticmethod
     def _row_request_id(row: object) -> str | None:
+        request_id = getattr(row, "request_id", None)
+        if isinstance(request_id, str) and request_id:
+            return request_id
+
         metadata = getattr(row, "metadata", {})
         if isinstance(metadata, dict):
-            request_id = metadata.get("request_id")
-            if isinstance(request_id, str):
-                return request_id
+            metadata_request_id = metadata.get("request_id")
+            if isinstance(metadata_request_id, str) and metadata_request_id:
+                return metadata_request_id
+
         return None
 
     @staticmethod
