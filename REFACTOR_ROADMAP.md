@@ -151,7 +151,7 @@ Optionally later:
 ## Phase 2: Presentation and UI Separation
 
 ### 5. Move formatting/embed generation into presenters
-**Status:** [~] In-progress
+**Status:** [x] Complete
 
 **Purpose:**
 Remove response formatting, embed construction, and display-line generation from giant cog files.

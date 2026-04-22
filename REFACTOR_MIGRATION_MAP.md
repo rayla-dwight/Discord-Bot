@@ -134,7 +134,7 @@ These are embed builders / UI response builders.
 
 - [x] `RelationshipCog._build_admin_dashboard_embed`
 - [x] `RelationshipCog._build_admin_action_guidance_text`
-- [~] `RelationshipCog._build_dashboard_embed`
+- [x] `RelationshipCog._build_dashboard_embed`
 
 Potential additional split:
 - [>] admin-specific embed helpers into `admin_presenters.py`
