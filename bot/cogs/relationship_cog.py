@@ -2035,7 +2035,6 @@ class _SafeTemplateValues(dict[str, object]):
     def __missing__(self, key: str) -> str:
         return "{" + key + "}"
 
-
 async def setup(bot: commands.Bot) -> None:
     service: RelationshipService = bot.relationship_service  # type: ignore[attr-defined]
     restart_service: RestartService = bot.restart_service  # type: ignore[attr-defined]
