@@ -15,6 +15,22 @@ from __future__ import annotations
 from types import SimpleNamespace
 import discord
 
+#********** Dataclass **********#
+from dataclasses import dataclass
+from typing import Any
+
+@dataclass(slots=True)
+class RelationshipRecordView:
+    row_id: int | None
+    request_id: str | None
+    initiator_id: int | None
+    subject_id: int
+    object_id: int
+    relationship_type: str
+    status: str
+    created_at: str | None
+    confirmed_at: str | None
+    metadata: dict[str, Any]
 
 #********** Class Definition **********#
 class RelationshipQueryService:
