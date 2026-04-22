@@ -28,6 +28,7 @@ from bot.utils.permissions import (
     check_relationship_create_permission,
     check_relationship_end_permission,
 )
+from bot.presenters.relationship_presenter import RelationshipPresenter
 from bot.utils.shutdown import graceful_shutdown
 
 
@@ -727,6 +728,7 @@ class RelationshipCog(commands.Cog):
         self.bot = bot
         self.relationship_service = relationship_service
         self.restart_service = restart_service
+        self.presenter = RelationshipPresenter()
         self.relationship_queries = RelationshipQueryService(relationship_service)
         self.relationship_admin = RelationshipAdminService(
             relationship_service=relationship_service,
@@ -1363,21 +1365,6 @@ class RelationshipCog(commands.Cog):
         )
 
         return title, description, EMBED_COLORS["warning"]
-
-    def _build_dashboard_embed(self) -> discord.Embed:
-        custom_dashboard_text = self._get_custom_template("RELATIONSHIP_DASHBOARD_TEXT")
-        default_dashboard_text = (
-            f"{EMOJIS['sparkles']} Use the buttons below for quick relationship actions.\n"
-            f"{EMOJIS['info']} The dashboard message is public, but every button reply is private (ephemeral)."
-        )
-        description = custom_dashboard_text or default_dashboard_text
-        embed = discord.Embed(
-            title=f"{EMOJIS['heart']} Relationship Dashboard",
-            description=description,
-            color=EMBED_COLORS["primary"],
-        )
-        embed.set_footer(text=DASHBOARD_MARKER_TEXT)
-        return embed
 
     def _persist_dashboard_message_id(self, message_id: int) -> None:
         overrides = load_runtime_overrides()
