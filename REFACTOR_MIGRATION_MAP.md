@@ -116,25 +116,25 @@ These are announcement/report side-effect handlers and message generation entryp
 ## G. Move to `bot/presenters/relationship_presenter.py`
 These are pure formatting helpers and should not live in the cog.
 
-- [~] `RelationshipCog._format_timestamp`
-- [~] `RelationshipCog._format_metadata`
-- [~] `RelationshipCog._chunk_message_lines`
-- [~] `RelationshipCog._format_relationship_summary_line`
-- [~] `RelationshipCog._format_relationship_record_debug_lines`
-- [~] `RelationshipCog._format_relationship_card_line`
-- [~] `RelationshipCog._slice_relationship_page`
-- [~] `RelationshipCog._build_relationship_view_entry_lines`
-- [~] `RelationshipCog._build_relationship_view_lines`
-- [~] `RelationshipCog._format_user_prompt_lines`
+- [x] `RelationshipCog._format_timestamp`
+- [x] `RelationshipCog._format_metadata`
+- [x] `RelationshipCog._chunk_message_lines`
+- [x] `RelationshipCog._format_relationship_summary_line`
+- [x] `RelationshipCog._format_relationship_record_debug_lines`
+- [x] `RelationshipCog._format_relationship_card_line`
+- [x] `RelationshipCog._slice_relationship_page`
+- [x] `RelationshipCog._build_relationship_view_entry_lines`
+- [x] `RelationshipCog._build_relationship_view_lines`
+- [x] `RelationshipCog._format_user_prompt_lines`
 
 ---
 
 ## H. Move to `bot/presenters/relationship_embeds.py`
 These are embed builders / UI response builders.
 
-- [ ] `RelationshipCog._build_admin_dashboard_embed`
-- [ ] `RelationshipCog._build_admin_action_guidance_text`
-- [ ] `RelationshipCog._build_dashboard_embed`
+- [x] `RelationshipCog._build_admin_dashboard_embed`
+- [x] `RelationshipCog._build_admin_action_guidance_text`
+- [~] `RelationshipCog._build_dashboard_embed`
 
 Potential additional split:
 - [>] admin-specific embed helpers into `admin_presenters.py`

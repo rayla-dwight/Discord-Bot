@@ -1,8 +1,8 @@
 # EevieTheFox
 #
 # Adoption Bot
-# Relationship Presenter
-# This module hosts admin level presentation formatting for relationships
+# Relationship Embeds
+# This module hosts embed formatting for relationships
 from solaar.ui.about.presenter import Presenter
 
 
