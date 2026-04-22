@@ -1525,20 +1525,27 @@ class RelationshipCog(commands.Cog):
             return relationship_type
         return "owns_pet"
 
-    def _format_user_prompt_lines(self, *, title: str, rows: list[object], partner_attr: str) -> list[str]:
+    def _format_user_prompt_lines(
+            self,
+            *,
+            title: str,
+            records: list[RelationshipRecordView],
+            partner_attr: str,
+    ) -> list[str]:
         lines = [title]
-        if not rows:
+        if not records:
             lines.append("No matching relationships found.")
             return lines
-        for row in rows[:20]:
-            partner_id = getattr(row, partner_attr, None)
-            relationship_type = getattr(row, "relationship_type", "unknown")
-            display_name = self.relationship_service.get_relationship_display_name(relationship_type)
-            request_id = self.relationship_queries._row_request_id(row) or "n/a"
+
+        for record in records[:20]:
+            partner_id = getattr(record, partner_attr, None)
+            display_name = self.relationship_service.get_relationship_display_name(record.relationship_type)
+            request_id = record.request_id or "n/a"
             lines.append(
-                f"- <@{partner_id}> · `{getattr(row, 'status', 'unknown')}` · `{display_name}` "
+                f"- <@{partner_id}> · `{record.status or 'unknown'}` · `{display_name}` "
                 f"(request_id={request_id})"
             )
+
         return lines
 
     @app_commands.command(name="relationship", description="Relationship hub with quick actions.")
