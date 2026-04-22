@@ -990,25 +990,6 @@ class RelationshipCog(commands.Cog):
             lines.append("- Use the selector below to run this workflow without filling slash arguments.")
         return "\n".join(lines)
 
-    def _format_relationship_record_debug_lines(self, record: RelationshipRecordView) -> list[str]:
-        metadata_fragment = self._format_metadata(record.metadata)
-        created_at = self._format_timestamp(record.created_at)
-        confirmed_at = self._format_timestamp(record.confirmed_at)
-
-        lines = [
-            f"- status: `{record.status or 'unknown'}`",
-            f"  type: `{record.relationship_type or 'unknown'}`",
-            f"  participants: <@{record.subject_id}> -> <@{record.object_id}>",
-        ]
-        if record.request_id:
-            lines.append(f"  relationship_id: `{record.request_id}`")
-        if isinstance(record.row_ids, tuple):
-            lines.append(f"  backing_rows: `{','.join(str(value) for value in record.row_ids)}`")
-        lines.append(f"  created: {created_at}")
-        lines.append(f"  confirmed: {confirmed_at}")
-        lines.append(f"  metadata: {metadata_fragment}")
-        return lines
-
     def _relationship_display_name(self, relationship_type: str) -> str:
         formatter = getattr(self.relationship_service, "get_relationship_display_name", None)
         if callable(formatter):
