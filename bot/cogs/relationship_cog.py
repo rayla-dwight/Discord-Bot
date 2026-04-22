@@ -1136,33 +1136,51 @@ class RelationshipCog(commands.Cog):
         return lines
 
     def _build_relationship_view_lines(
-        self, *, rows: list[object], perspective_user_id: int, title: str, max_rows: int = 20, display_names: dict[int, str]
+            self,
+            *,
+            records: list[RelationshipRecordView],
+            perspective_user_id: int,
+            title: str,
+            max_rows: int = 20,
+            display_names: dict[int, str],
     ) -> list[str]:
-        preview_rows = rows[:max_rows]
-        lines = [f"### {title}", f"Showing {len(preview_rows)} of {len(rows)} relationship records."]
-        grouped_rows = {
-            "accepted": [row for row in preview_rows if getattr(row, "status", None) == "accepted"],
-            "pending": [row for row in preview_rows if getattr(row, "status", None) == "pending"],
-            "other": [row for row in preview_rows if getattr(row, "status", None) not in {"accepted", "pending"}],
+        preview_records = records[:max_rows]
+        lines = [f"### {title}", f"Showing {len(preview_records)} of {len(records)} relationship records."]
+        grouped_records = {
+            "accepted": [record for record in preview_records if record.status == "accepted"],
+            "pending": [record for record in preview_records if record.status == "pending"],
+            "other": [record for record in preview_records if record.status not in {"accepted", "pending"}],
         }
 
-        if grouped_rows["accepted"]:
+        if grouped_records["accepted"]:
             lines.append("\n**Active relationships**")
             lines.extend(
-                self._format_relationship_card_line(row=row, perspective_user_id=perspective_user_id, display_names=display_names)
-                for row in grouped_rows["accepted"]
+                self._format_relationship_card_line(
+                    record=record,
+                    perspective_user_id=perspective_user_id,
+                    display_names=display_names,
+                )
+                for record in grouped_records["accepted"]
             )
-        if grouped_rows["pending"]:
+        if grouped_records["pending"]:
             lines.append("\n**Pending relationships**")
             lines.extend(
-                self._format_relationship_card_line(row=row, perspective_user_id=perspective_user_id, display_names=display_names)
-                for row in grouped_rows["pending"]
+                self._format_relationship_card_line(
+                    record=record,
+                    perspective_user_id=perspective_user_id,
+                    display_names=display_names,
+                )
+                for record in grouped_records["pending"]
             )
-        if grouped_rows["other"]:
+        if grouped_records["other"]:
             lines.append("\n**History**")
             lines.extend(
-                self._format_relationship_card_line(row=row, perspective_user_id=perspective_user_id, display_names=display_names)
-                for row in grouped_rows["other"]
+                self._format_relationship_card_line(
+                    record=record,
+                    perspective_user_id=perspective_user_id,
+                    display_names=display_names,
+                )
+                for record in grouped_records["other"]
             )
         return lines
 
