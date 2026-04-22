@@ -1832,14 +1832,19 @@ class RelationshipCog(commands.Cog):
             if user is None:
                 rows = [
                     row
-                    for row in self.relationship_queries.list_relationship_records(user_id=interaction.user.id, status="pending")
+                    for row in self.relationship_queries.list_relationship_records(
+                        user_id=interaction.user.id,
+                        status="pending",
+                    )
                     if getattr(row, "object_id", None) == interaction.user.id
                 ]
+                records = self.relationship_queries.to_relationship_record_views(rows)
+
                 await self._send_ephemeral_chunked(
                     interaction,
                     self._format_user_prompt_lines(
                         title="### Pending requests you can reject\nUse the Reject button and choose a member.",
-                        rows=rows,
+                        records=records,
                         partner_attr="subject_id",
                     ),
                 )
