@@ -1004,22 +1004,20 @@ class RelationshipCog(commands.Cog):
             lines.append("- Use the selector below to run this workflow without filling slash arguments.")
         return "\n".join(lines)
 
-    def _format_relationship_record_debug_lines(self, row: object) -> list[str]:
-        metadata = getattr(row, "metadata", {})
-        metadata_fragment = self._format_metadata(metadata) if isinstance(metadata, dict) else "none"
-        request_id = self.relationship_queries._row_request_id(row)
-        created_at = self._format_timestamp(getattr(row, "created_at", None))
-        confirmed_at = self._format_timestamp(getattr(row, "confirmed_at", None))
+    def _format_relationship_record_debug_lines(self, record: RelationshipRecordView) -> list[str]:
+        metadata_fragment = self._format_metadata(record.metadata)
+        created_at = self._format_timestamp(record.created_at)
+        confirmed_at = self._format_timestamp(record.confirmed_at)
+
         lines = [
-            f"- status: `{getattr(row, 'status', 'unknown')}`",
-            f"  type: `{getattr(row, 'relationship_type', 'unknown')}`",
-            f"  participants: <@{getattr(row, 'subject_id', 'unknown')}> -> <@{getattr(row, 'object_id', 'unknown')}>",
+            f"- status: `{record.status or 'unknown'}`",
+            f"  type: `{record.relationship_type or 'unknown'}`",
+            f"  participants: <@{record.subject_id}> -> <@{record.object_id}>",
         ]
-        if request_id:
-            lines.append(f"  relationship_id: `{request_id}`")
-        row_ids = getattr(row, "row_ids", None)
-        if isinstance(row_ids, tuple):
-            lines.append(f"  backing_rows: `{','.join(str(value) for value in row_ids)}`")
+        if record.request_id:
+            lines.append(f"  relationship_id: `{record.request_id}`")
+        if isinstance(record.row_ids, tuple):
+            lines.append(f"  backing_rows: `{','.join(str(value) for value in record.row_ids)}`")
         lines.append(f"  created: {created_at}")
         lines.append(f"  confirmed: {confirmed_at}")
         lines.append(f"  metadata: {metadata_fragment}")
