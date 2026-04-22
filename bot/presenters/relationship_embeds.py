@@ -12,7 +12,7 @@ from solaar.ui.about.presenter import Presenter
 #********** Imports **********#
 
 #********** Class Definition **********#
-class AdminPresenter:
+class EmbedBuilder:
     def build_admin_dashboard_embed(self) -> discord.Embed:
         embed = discord.Embed(
             title="🛠️ Admin Relationship Dashboard",
@@ -66,3 +66,18 @@ class AdminPresenter:
             lines.append("\nQuick picker:")
             lines.append("- Use the selector below to run this workflow without filling slash arguments.")
         return "\n".join(lines)
+
+    def build_dashboard_embed(self) -> discord.Embed:
+        custom_dashboard_text = self._get_custom_template("RELATIONSHIP_DASHBOARD_TEXT")
+        default_dashboard_text = (
+            f"{EMOJIS['sparkles']} Use the buttons below for quick relationship actions.\n"
+            f"{EMOJIS['info']} The dashboard message is public, but every button reply is private (ephemeral)."
+        )
+        description = custom_dashboard_text or default_dashboard_text
+        embed = discord.Embed(
+            title=f"{EMOJIS['heart']} Relationship Dashboard",
+            description=description,
+            color=EMBED_COLORS["primary"],
+        )
+        embed.set_footer(text=DASHBOARD_MARKER_TEXT)
+        return embed

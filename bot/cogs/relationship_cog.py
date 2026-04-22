@@ -29,7 +29,7 @@ from bot.utils.permissions import (
     check_relationship_end_permission,
 )
 from bot.presenters.relationship_presenter import RelationshipPresenter
-from bot.presenters.admin_presenter import AdminPresenter
+from bot.presenters.relationship_embeds import EmbedBuilder
 from bot.utils.shutdown import graceful_shutdown
 
 
@@ -730,7 +730,7 @@ class RelationshipCog(commands.Cog):
         self.relationship_service = relationship_service
         self.restart_service = restart_service
         self.presenter = RelationshipPresenter()
-        self.admin_presenter = AdminPresenter()
+        self.embed_builder = EmbedBuilder()
         self.relationship_queries = RelationshipQueryService(relationship_service)
         self.relationship_admin = RelationshipAdminService(
             relationship_service=relationship_service,
@@ -877,7 +877,7 @@ class RelationshipCog(commands.Cog):
         dashboard_message = await self._find_existing_dashboard_message(channel)
         try:
             if dashboard_message is None:
-                dashboard_message = await channel.send(embed=self.presenter.build_dashboard_embed(), view=RelationshipDashboardView())
+                dashboard_message = await channel.send(embed=self.embed_builder.build_dashboard_embed(), view=RelationshipDashboardView())
                 logger.info(
                     "Posted relationship dashboard. channel_id=%s message_id=%s",
                     getattr(channel, "id", None),
