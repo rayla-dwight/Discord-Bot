@@ -26,6 +26,14 @@ if TYPE_CHECKING:
 #********** Global Constants **********#
 RELATIONSHIP_VIEW_PAGE_SIZE = 8
 
+# UI Constants
+RELATIONSHIP_VIEW_FILTERS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "active": ("Active relationships", ("accepted",)),
+    "pending": ("Pending relationships", ("pending",)),
+    "history": ("Previous / ended relationships", ("ended", "rejected", "cancelled", "expired")),
+    "all": ("All relationships", ("accepted", "pending", "ended", "rejected", "cancelled", "expired")),
+}
+
 #********** UI Classes ***********#
 class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
     def __init__(self, *, cog: "RelationshipCog") -> None:

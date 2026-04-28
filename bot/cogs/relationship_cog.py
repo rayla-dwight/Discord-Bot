@@ -74,13 +74,6 @@ EMOJIS = {
     "sparkles": "✨",
 }
 
-RELATIONSHIP_VIEW_FILTERS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "active": ("Active relationships", ("accepted",)),
-    "pending": ("Pending relationships", ("pending",)),
-    "history": ("Previous / ended relationships", ("ended", "rejected", "cancelled", "expired")),
-    "all": ("All relationships", ("accepted", "pending", "ended", "rejected", "cancelled", "expired")),
-}
-
 ANNOUNCEMENT_TEMPLATE_KEYS: dict[str, str] = {
     "pet": "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_PET",
     "partner": "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_PARTNER",
