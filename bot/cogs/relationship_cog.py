@@ -4,6 +4,7 @@
 # Relationship Cog
 # This module is a discord cog for user level relationship commands
 
+#********** Imports **********#
 from __future__ import annotations
 
 import logging
@@ -30,7 +31,7 @@ from bot.utils.permissions import (
 from bot.presenters.relationship_presenter import RelationshipPresenter
 from bot.presenters.relationship_embeds import EmbedBuilder
 
-
+#********** Global Constants **********#
 logger = logging.getLogger(__name__)
 DASHBOARD_MARKER_TEXT = "relationship-dashboard-static-v1"
 RELATIONSHIP_VIEW_PAGE_SIZE = 8
