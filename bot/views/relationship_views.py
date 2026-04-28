@@ -289,3 +289,101 @@ class RelationshipDashboardView(discord.ui.View):
                 custom_id="relhub:cancel_request",
             )
         )
+
+class RelationshipViewPagination(discord.ui.View):
+    def __init__(
+        self,
+        *,
+        cog: "RelationshipCog",
+        viewer_id: int,
+        rows: list[object],
+        perspective_user_id: int,
+        title: str,
+    ) -> None:
+        super().__init__(timeout=180)
+        self.cog = cog
+        self.viewer_id = viewer_id
+        self.rows = rows
+        self.perspective_user_id = perspective_user_id
+        self.title = title
+        self.filter_mode = "active"
+        self.page_index = 0
+        self.page_size = RELATIONSHIP_VIEW_PAGE_SIZE
+        # Collect display names for all users in the relationships
+        user_ids = set()
+        for row in rows:
+            user_ids.add(row.subject_id)
+            user_ids.add(row.object_id)
+        self.display_names = {user_id: self.cog.relationship_service.get_user_display_name(user_id=user_id) or f"<@{user_id}>" for user_id in user_ids}
+        self.add_item(RelationshipViewFilterSelect(parent_view=self))
+        self._sync_button_states()
+
+    @property
+    def filtered_rows(self) -> list[object]:
+        _label, statuses = RELATIONSHIP_VIEW_FILTERS.get(self.filter_mode, RELATIONSHIP_VIEW_FILTERS["active"])
+        return [row for row in self.rows if getattr(row, "status", None) in statuses]
+
+    @property
+    def current_filter_label(self) -> str:
+        label, _statuses = RELATIONSHIP_VIEW_FILTERS.get(self.filter_mode, RELATIONSHIP_VIEW_FILTERS["active"])
+        return label
+
+    @property
+    def total_pages(self) -> int:
+        return max(1, (len(self.filtered_rows) + self.page_size - 1) // self.page_size)
+
+    def _sync_button_states(self) -> None:
+        self.prev_page.disabled = self.page_index <= 0
+        self.next_page.disabled = self.page_index >= self.total_pages - 1
+
+    def build_embed_for_page(self) -> discord.Embed:
+        filtered_rows = self.filtered_rows
+        page_rows = self.cog.presenter.slice_relationship_page(rows=filtered_rows, page_index=self.page_index, page_size=self.page_size)
+        total_rows = len(filtered_rows)
+        start_index = (self.page_index * self.page_size) + 1 if total_rows > 0 else 0
+        end_index = min((self.page_index + 1) * self.page_size, total_rows) if total_rows > 0 else 0
+        page_records = self.cog.relationship_queries.to_relationship_record_views(page_rows)
+        entry_lines = self.cog.presenter.build_relationship_view_entry_lines(
+            records=page_records,
+            perspective_user_id=self.perspective_user_id,
+            start_index=start_index if start_index > 0 else 1,
+            display_names=self.display_names,
+        )
+
+        description_lines = [
+            f"{EMOJIS['info']} Showing {self.current_filter_label.lower()} {start_index}–{end_index} of {total_rows}."
+            if total_rows > 0
+            else f"{EMOJIS['info']} No {self.current_filter_label.lower()} found.",
+        ]
+        if total_rows > 0:
+            description_lines.extend(["", *entry_lines])
+
+        embed = discord.Embed(
+            title=f"{EMOJIS['family']} {self.title} · {self.current_filter_label}",
+            description="\n".join(description_lines),
+            color=EMBED_COLORS["primary"],
+        )
+        embed.set_footer(text=f"{EMOJIS['arrow_left']} Page {self.page_index + 1}/{self.total_pages} {EMOJIS['arrow_right']}")
+        return embed
+
+    async def _ensure_owner(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id == self.viewer_id:
+            return True
+        await self.cog._send_ephemeral(interaction, content="Only the command invoker can use these pagination buttons.")
+        return False
+
+    @discord.ui.button(label="Previous", style=discord.ButtonStyle.secondary)
+    async def prev_page(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        if not await self._ensure_owner(interaction):
+            return
+        self.page_index = max(0, self.page_index - 1)
+        self._sync_button_states()
+        await interaction.response.edit_message(embed=self.build_embed_for_page(), view=self)
+
+    @discord.ui.button(label="Next", style=discord.ButtonStyle.secondary)
+    async def next_page(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        if not await self._ensure_owner(interaction):
+            return
+        self.page_index = min(self.total_pages - 1, self.page_index + 1)
+        self._sync_button_states()
+        await interaction.response.edit_message(embed=self.build_embed_for_page(), view=self)
