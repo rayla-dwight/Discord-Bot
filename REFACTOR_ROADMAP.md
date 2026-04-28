@@ -178,7 +178,7 @@ Remove response formatting, embed construction, and display-line generation from
 ---
 
 ### 6. Move Discord UI classes into separate `views` modules
-**Status:** [x] Completed
+**Status:** [x] Complete
 
 - [x] Extract relationship UI classes from `relationship_cog.py` → `bot/views/relationship_views.py`
 - [x] Extract admin UI classes from `admin_cog.py` → `bot/views/admin_views.py`
@@ -200,10 +200,34 @@ Remove response formatting, embed construction, and display-line generation from
 
 ---
 
-## Phase 3
+### 7. Replace protected view calls with public handler methods
+**Status:** [ ] Planned
 
-### 7. Split relationship moderation commands into `admin_relationship_cog.py`
-**Status:** [~] In Progress
+- [ ] Add public view-handler methods to `RelationshipCog`
+- [ ] Add public view-handler methods to `AdminCog`
+- [ ] Update `relationship_views.py` to call public handler methods instead of protected `_methods`
+- [ ] Update `admin_views.py` to call public handler methods instead of protected `_methods`
+- [ ] Preserve all existing behavior, arguments, and interaction flows
+- [ ] Keep views structurally separated in `bot/views`
+
+#### Notes
+- Views may still retain references to their respective cogs during this step
+- This step removes protected member access from the UI layer without fully replacing cog dependencies yet
+- No service/presenter injection required during this step
+- This is an interface cleanup step, not a behavioral rewrite
+
+#### Result
+- Extracted views no longer call protected cog internals directly
+- Cog/view boundary becomes explicit through public handler methods
+- UI layer becomes safer, cleaner, and easier to decouple further
+- Foundation established for replacing cog references with handler/service/presenter injection in future steps
+
+---
+
+## Anticipated steps after Phase 2
+
+### 8. Split relationship moderation commands into `admin_relationship_cog.py`
+**Status:** [ ] Planned
 
 **Purpose:**
 Remove relationship-specific moderator/admin commands from the broader `admin_cog.py` and give them their own bounded home.
@@ -221,7 +245,7 @@ Remove relationship-specific moderator/admin commands from the broader `admin_co
 
 ---
 
-### 8. Split `relationship_cog.py` by responsibility
+### 9. Split `relationship_cog.py` by responsibility
 **Status:** [ ] Planned
 
 **Purpose:**
@@ -240,7 +264,7 @@ Break the giant relationship cog into focused modules.
 
 ---
 
-### 9. Split `relationship_service.py` by concern
+### 10. Split `relationship_service.py` by concern
 **Status:** [ ] Planned
 
 **Purpose:**
@@ -261,9 +285,7 @@ Break the oversized domain service into focused services/repositories.
 
 ---
 
-## Anticipated steps after Phase 3
-
-### 10. Introduce structured result objects/dataclasses
+### 11. Introduce structured result objects/dataclasses
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -281,7 +303,7 @@ Replace temporary dictionary-based service responses with typed dataclasses or r
 
 ---
 
-### 11. Centralize announcement handling
+### 12. Centralize announcement handling
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -296,7 +318,7 @@ Move relationship announcement side effects out of cogs into a dedicated announc
 
 ---
 
-### 12. Normalize shared permission/policy checks
+### 13. Normalize shared permission/policy checks
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -313,7 +335,7 @@ Centralize admin/moderator permission logic and feature flag checks.
 
 ---
 
-### 13. Refactor `main.py` into a thin composition root
+### 14. Refactor `main.py` into a thin composition root
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -332,7 +354,7 @@ Reduce `main.py` to configuration, build, bootstrap, and run orchestration.
 
 ---
 
-### 14. Move blocking DB/file work off the event loop
+### 15. Move blocking DB/file work off the event loop
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -350,7 +372,7 @@ Reduce latency and responsiveness issues caused by synchronous SQLite and file I
 
 ---
 
-### 15. Expand targeted tests around new seams
+### 16. Expand targeted tests around new seams
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -388,12 +410,13 @@ Take advantage of newly extracted services and presenters by testing them direct
 4. [x] Introduce relationship read models / DTOs between query layer and cog
 5. [x] Move formatting/embed generation into presenters
 6. [x] Move Discord UI classes into separate `views` modules
-7. [~] Split relationship moderation into `admin_relationship_cog.py`
-8. [ ] Split `relationship_cog.py` by responsibility
-9. [ ] Split `relationship_service.py` by concern
-10. [>] Introduce structured result objects/dataclasses
-11. [>] Centralize announcement handling
-12. [>] Normalize permission/policy checks
-13. [>] Refactor `main.py`
-14. [>] Move blocking I/O off the event loop
-15. [>] Expand targeted tests
+7. [~]
+8. [ ] Split relationship moderation into `admin_relationship_cog.py`
+9. [ ] Split `relationship_cog.py` by responsibility
+10. [ ] Split `relationship_service.py` by concern
+11. [>] Introduce structured result objects/dataclasses
+12. [>] Centralize announcement handling
+13. [>] Normalize permission/policy checks
+14. [>] Refactor `main.py`
+15. [>] Move blocking I/O off the event loop
+16. [>] Expand targeted tests
