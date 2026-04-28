@@ -492,3 +492,20 @@ class RelationshipCreateTypeSelect(discord.ui.Select):
                 relationship_type=relationship_type,
             ),
         )
+
+class RelationshipCreateTypeSelectView(discord.ui.View):
+    def __init__(
+        self,
+        *,
+        cog: "RelationshipCog",
+        target_user: discord.User | discord.Member,
+        creatable_types: list[tuple[str, object]],
+    ) -> None:
+        super().__init__(timeout=120)
+        self.add_item(
+            RelationshipCreateTypeSelect(
+                cog=cog,
+                target_user=target_user,
+                creatable_types=creatable_types,
+            )
+        )
