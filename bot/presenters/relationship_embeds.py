@@ -3,13 +3,14 @@
 # Adoption Bot
 # Relationship Embeds
 # This module hosts embed formatting for relationships
-from solaar.ui.about.presenter import Presenter
+
 
 
 #********** TO DO **********#
 # migrate relationship presentation/format methods
 
 #********** Imports **********#
+from solaar.ui.about.presenter import Presenter
 
 #********** Class Definition **********#
 class EmbedBuilder:
