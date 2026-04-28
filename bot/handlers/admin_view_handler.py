@@ -1,8 +1,8 @@
 # EevieTheFox
 #
 # Adoption Bot
-# Admin View Handlers
-# This module hosts handler functions for admin views
+# Admin View Handler
+# This module hosts a handler class for admin views
 
 #********** TO DO **********#
 # create handlers
