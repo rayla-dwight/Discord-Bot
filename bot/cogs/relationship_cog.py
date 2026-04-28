@@ -50,30 +50,6 @@ DASHBOARD_MARKER_TEXT = "relationship-dashboard-static-v1"
 CLEANUP_EXPIRED_RELATIONSHIPS_INTERVAL_SECONDS = 3600
 
 # UI Constants
-EMBED_COLORS = {
-    "primary": discord.Color.blurple(),
-    "success": discord.Color.green(),
-    "error": discord.Color.red(),
-    "warning": discord.Color.orange(),
-    "info": discord.Color.blue(),
-}
-
-EMOJIS = {
-    "heart": "❤️",
-    "broken_heart": "💔",
-    "checkmark": "✅",
-    "cross": "❌",
-    "warning": "⚠️",
-    "info": "ℹ️",
-    "arrow_right": "➡️",
-    "arrow_left": "⬅️",
-    "family": "👨‍👩‍👧‍👦",
-    "paw": "🐾",
-    "crown": "👑",
-    "clock": "🕐",
-    "sparkles": "✨",
-}
-
 ANNOUNCEMENT_TEMPLATE_KEYS: dict[str, str] = {
     "pet": "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_PET",
     "partner": "RELATIONSHIP_ANNOUNCEMENT_TEMPLATE_PARTNER",
