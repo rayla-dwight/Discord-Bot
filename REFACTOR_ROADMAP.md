@@ -410,7 +410,7 @@ Take advantage of newly extracted services and presenters by testing them direct
 4. [x] Introduce relationship read models / DTOs between query layer and cog
 5. [x] Move formatting/embed generation into presenters
 6. [x] Move Discord UI classes into separate `views` modules
-7. [~]
+7. [ ] Replace protected view calls with public handler methods
 8. [ ] Split relationship moderation into `admin_relationship_cog.py`
 9. [ ] Split `relationship_cog.py` by responsibility
 10. [ ] Split `relationship_service.py` by concern
