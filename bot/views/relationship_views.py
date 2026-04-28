@@ -23,41 +23,6 @@ from bot.utils.ephemeral import send_managed_ephemeral
 if TYPE_CHECKING:
     from bot.cogs.relationship_cog import RelationshipCog
 
-#********** Global Constants **********#
-RELATIONSHIP_VIEW_PAGE_SIZE = 8
-
-# UI Constants
-RELATIONSHIP_VIEW_FILTERS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "active": ("Active relationships", ("accepted",)),
-    "pending": ("Pending relationships", ("pending",)),
-    "history": ("Previous / ended relationships", ("ended", "rejected", "cancelled", "expired")),
-    "all": ("All relationships", ("accepted", "pending", "ended", "rejected", "cancelled", "expired")),
-}
-
-EMBED_COLORS = {
-    "primary": discord.Color.blurple(),
-    "success": discord.Color.green(),
-    "error": discord.Color.red(),
-    "warning": discord.Color.orange(),
-    "info": discord.Color.blue(),
-}
-
-EMOJIS = {
-    "heart": "❤️",
-    "broken_heart": "💔",
-    "checkmark": "✅",
-    "cross": "❌",
-    "warning": "⚠️",
-    "info": "ℹ️",
-    "arrow_right": "➡️",
-    "arrow_left": "⬅️",
-    "family": "👨‍👩‍👧‍👦",
-    "paw": "🐾",
-    "crown": "👑",
-    "clock": "🕐",
-    "sparkles": "✨",
-}
-
 #********** UI Classes ***********#
 class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
     def __init__(self, *, cog: "RelationshipCog") -> None:
