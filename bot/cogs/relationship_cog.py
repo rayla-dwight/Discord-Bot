@@ -11,10 +11,12 @@ import logging
 import asyncio
 import io
 
+# Discord Imports
 import discord
 from discord import app_commands
 from discord.ext import commands
 
+# Service Imports
 from bot.services.relationship_service import RelationshipService
 from bot.services.relationship_query_service import RelationshipQueryService
 from bot.services.relationship_admin_service import RelationshipAdminService
@@ -28,8 +30,19 @@ from bot.utils.permissions import (
     check_relationship_create_permission,
     check_relationship_end_permission,
 )
+
+# Presenter Imports
 from bot.presenters.relationship_presenter import RelationshipPresenter
 from bot.presenters.relationship_embeds import EmbedBuilder
+
+#View Imports
+from bot.views.relationship_views import (
+    RelationshipActionUserSelectView,
+    RelationshipCreateTypeSelectView,
+    RelationshipDashboardView,
+    RelationshipRequestActionView,
+    RelationshipViewPagination,
+)
 
 #********** Global Constants **********#
 logger = logging.getLogger(__name__)
