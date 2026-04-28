@@ -141,12 +141,6 @@ ADMIN_REQUEST_ATTRIBUTE_CHOICES: tuple[tuple[str, str], ...] = (
     ("confirmed_at", "Confirmation Time"),
 )
 
-class RelationshipGuidedFlowView(discord.ui.View):
-    def __init__(self) -> None:
-        super().__init__(timeout=180)
-        self.add_item(RelationshipActionSelect())
-
-
 class RelationshipActionSelect(discord.ui.Select):
     def __init__(self) -> None:
         options = [

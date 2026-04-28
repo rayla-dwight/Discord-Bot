@@ -111,3 +111,8 @@ class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
             user=target_user,
             relationship_type=relationship_type
         )
+
+class RelationshipGuidedFlowView(discord.ui.View):
+    def __init__(self) -> None:
+        super().__init__(timeout=180)
+        self.add_item(RelationshipActionSelect())
