@@ -356,3 +356,8 @@ class AdminRelationshipRequestPicker(discord.ui.Select):
             ),
             view=AdminRelationshipSpecificRequestUpdateView(cog=self.cog, request_id=request_id, user=scoped_user),
         )
+
+class AdminRelationshipRequestPickerView(discord.ui.View):
+    def __init__(self, *, cog: "AdminCog", mode: str) -> None:
+        super().__init__(timeout=180)
+        self.add_item(AdminRelationshipRequestPicker(cog=cog, mode=mode))

@@ -91,14 +91,6 @@ CONFIG_CATEGORY_MAP: dict[str, dict[str, object]] = {
     },
 }
 
-
-
-class AdminRelationshipRequestPickerView(discord.ui.View):
-    def __init__(self, *, cog: "AdminCog", mode: str) -> None:
-        super().__init__(timeout=180)
-        self.add_item(AdminRelationshipRequestPicker(cog=cog, mode=mode))
-
-
 class AdminCog(commands.Cog):
     admin_group = app_commands.Group(name="admin", description="Administrative commands.")
     moderator_group = app_commands.Group(name="moderator", description="Moderator commands.")
