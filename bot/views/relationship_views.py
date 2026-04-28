@@ -23,6 +23,14 @@ from bot.utils.ephemeral import send_managed_ephemeral
 if TYPE_CHECKING:
     from bot.cogs.relationship_cog import RelationshipCog
 
+# Constants Imports
+from bot.constants.ui import (
+    EMBED_COLORS,
+    EMOJIS,
+    RELATIONSHIP_VIEW_PAGE_SIZE,
+    RELATIONSHIP_VIEW_FILTERS
+)
+
 #********** UI Classes ***********#
 class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
     def __init__(self, *, cog: "RelationshipCog") -> None:

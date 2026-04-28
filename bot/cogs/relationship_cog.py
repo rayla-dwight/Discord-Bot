@@ -44,6 +44,12 @@ from bot.views.relationship_views import (
     RelationshipViewPagination,
 )
 
+# Constants Imports
+from bot.constants.ui import (
+    EMBED_COLORS,
+    EMOJIS,
+)
+
 #********** Global Constants **********#
 logger = logging.getLogger(__name__)
 DASHBOARD_MARKER_TEXT = "relationship-dashboard-static-v1"
