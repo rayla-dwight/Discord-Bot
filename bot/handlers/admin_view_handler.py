@@ -9,3 +9,104 @@
 # clean up dependencies
 
 #********** Imports **********#
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import discord
+
+if TYPE_CHECKING:
+    from bot.cogs.admin_cog import AdminCog
+
+
+class AdminViewHandler:
+    """Public handler boundary for admin UI views."""
+
+    def __init__(self, cog: AdminCog) -> None:
+        self.cog = cog
+
+    async def send_ephemeral_response(
+        self,
+        interaction: discord.Interaction,
+        *,
+        content: str | None = None,
+        embed: discord.Embed | None = None,
+        view: discord.ui.View | None = None,
+    ) -> None:
+        await self.cog.send_ephemeral_response(
+            interaction,
+            content=content,
+            embed=embed,
+            view=view,
+        )
+
+    def cache_relationship_display_names(
+        self,
+        *users: discord.abc.User | None,
+    ) -> None:
+        self.cog.cache_relationship_display_names(*users)
+
+    async def handle_relationship_request_view(
+        self,
+        interaction: discord.Interaction,
+        *,
+        user: discord.User | None = None,
+        request_id: str | None = None,
+    ) -> None:
+        await self.cog.handle_relationship_request_view(
+            interaction,
+            user=user,
+            request_id=request_id,
+        )
+
+    async def handle_relationship_request_approve(
+        self,
+        interaction: discord.Interaction,
+        *,
+        request_id: str | None = None,
+        user: discord.User | None = None,
+    ) -> None:
+        await self.cog.handle_relationship_request_approve(
+            interaction,
+            request_id=request_id,
+            user=user,
+        )
+
+    async def handle_relationship_request_update(
+        self,
+        interaction: discord.Interaction,
+        *,
+        request_id: str | None = None,
+        user: discord.User | None = None,
+        attribute: str,
+        attribute_value: str,
+    ) -> None:
+        await self.cog.handle_relationship_request_update(
+            interaction,
+            request_id=request_id,
+            user=user,
+            attribute=attribute,
+            attribute_value=attribute_value,
+        )
+
+    async def prompt_clear_relationship_history(
+        self,
+        interaction: discord.Interaction,
+        *,
+        user: discord.User,
+    ) -> None:
+        await self.cog.prompt_clear_relationship_history(
+            interaction,
+            user=user,
+        )
+
+    def get_request_participant_for_action(
+        self,
+        request_id: str,
+        *,
+        role: str,
+    ) -> discord.abc.User:
+        return self.cog.get_request_participant_for_action(
+            request_id,
+            role=role,
+        )
