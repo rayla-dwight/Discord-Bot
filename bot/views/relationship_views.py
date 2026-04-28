@@ -77,7 +77,7 @@ class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
                 description=f"Valid actions: {', '.join(sorted(valid_actions))}",
                 color=EMBED_COLORS["error"],
             )
-            await self.cog._send_ephemeral(interaction, embed=embed)
+            await self.cog.send_ephemeral_response(interaction, embed=embed)
             return
 
         # Parse target user
@@ -116,18 +116,15 @@ class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
                     description=f"Could not find user: {target_input}",
                     color=EMBED_COLORS["error"],
                 )
-                await self.cog._send_ephemeral(interaction, embed=embed)
+                await self.cog.send_ephemeral_response(interaction, embed=embed)
                 return
 
         # Update display name cache for target user if found
         if target_user:
-            self.cog.relationship_service.update_user_display_name(
-                user_id=target_user.id,
-                display_name=target_user.display_name,
-            )
+            self.cog.cache_relationship_display_name(selected_user)
 
         # Execute the action
-        await self.cog._run_relationship_action(
+        await self.cog.handle_relationship_action(
             interaction,
             action=action,
             user=target_user,
@@ -391,7 +388,7 @@ class RelationshipViewPagination(discord.ui.View):
     async def _ensure_owner(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id == self.viewer_id:
             return True
-        await self.cog._send_ephemeral(interaction, content="Only the command invoker can use these pagination buttons.")
+        await sself.cog.send_ephemeral_response(interaction, content="Only the command invoker can use these pagination buttons.")
         return False
 
     @discord.ui.button(label="Previous", style=discord.ButtonStyle.secondary)
@@ -452,11 +449,8 @@ class RelationshipActionUserSelect(discord.ui.UserSelect):
     async def callback(self, interaction: discord.Interaction) -> None:
         selected_user = self.values[0]
         # Update display name cache for selected user
-        self.cog.relationship_service.update_user_display_name(
-            user_id=selected_user.id,
-            display_name=selected_user.display_name,
-        )
-        await self.cog._run_relationship_action(interaction, action=self.action, user=selected_user)
+        self.cog.cache_relationship_display_name(selected_user)
+        await self.cog.handle_relationship_action(interaction, action=self.action, user=selected_user)
 
 class RelationshipActionUserSelectView(discord.ui.View):
     def __init__(self, *, cog: "RelationshipCog", action: str) -> None:
@@ -499,7 +493,7 @@ class RelationshipCreateTypeSelect(discord.ui.Select):
             return
 
         if relationship_def.reverse_type == relationship_type:
-            await self.cog._create_relationship_request(
+            await self.cog.create_relationship_request(
                 interaction=interaction,
                 user=self.target_user,
                 relationship_type=relationship_type,
@@ -572,7 +566,7 @@ class RelationshipCreateRoleSelect(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction) -> None:
         requester_is_subject = self.values[0] == "requester_is_subject"
-        await self.cog._create_relationship_request(
+        await self.cog.create_relationship_request(
             interaction=interaction,
             user=self.target_user,
             relationship_type=self.relationship_type,
