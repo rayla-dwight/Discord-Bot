@@ -8,6 +8,20 @@
 # refactor calls in relationship_cog
 
 #********** Imports **********#
+from __future__ import annotations
+from typing import TYPE_CHECKING, Optional
+
+# Discord Imports
+import discord
+from discord import ui
+from discord import SelectOption
+
+# Utils Imports
+from bot.utils.ephemeral import send_managed_ephemeral
+
+# Cog Imports
+if TYPE_CHECKING:
+    from bot.cogs.relationship_cog import RelationshipCog
 
 #********** UI Classes ***********#
 class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
