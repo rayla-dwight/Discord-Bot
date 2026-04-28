@@ -49,6 +49,7 @@ from bot.views.admin_views import (
     AdminActionConfirmView,
     AdminRelationshipGuideView,
 )
+from bot.handlers.admin_view_handler import AdminViewHandler
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +133,7 @@ class AdminCog(commands.Cog):
             relationship_service=relationship_service,
             relationship_queries=self.relationship_queries,
         )
+        self.view_handler = AdminViewHandler(self)
         self._cooldown_state: dict[tuple[str, int], float] = {}
 
     async def send_ephemeral_response(
