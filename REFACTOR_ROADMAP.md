@@ -478,9 +478,9 @@ Take advantage of newly extracted services and presenters by testing them direct
 8. [ ] Convert handler layer from cog bridge to orchestration boundary
 9. [ ] Consolidate shared Discord response helpers
 10. [ ] Audit remaining cog responsibilities before splitting
-11. [ ] Split relationship moderation into `admin_relationship_cog.py`
-12. [ ] Split `relationship_cog.py` by responsibility
-13. [ ] Split `relationship_service.py` by concern
+11. [>] Split relationship moderation into `admin_relationship_cog.py`
+12. [>] Split `relationship_cog.py` by responsibility
+13. [>] Split `relationship_service.py` by concern
 14. [>] Introduce structured result objects/dataclasses
 15. [>] Centralize announcement handling
 16. [>] Normalize permission/policy checks
