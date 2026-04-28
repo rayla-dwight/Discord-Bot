@@ -387,3 +387,32 @@ class RelationshipViewPagination(discord.ui.View):
         self.page_index = min(self.total_pages - 1, self.page_index + 1)
         self._sync_button_states()
         await interaction.response.edit_message(embed=self.build_embed_for_page(), view=self)
+
+class RelationshipViewFilterSelect(discord.ui.Select):
+    def __init__(self, *, parent_view: RelationshipViewPagination) -> None:
+        self.parent_view = parent_view
+        options = [
+            discord.SelectOption(
+                label=label,
+                value=value,
+                default=value == parent_view.filter_mode,
+            )
+            for value, (label, _statuses) in RELATIONSHIP_VIEW_FILTERS.items()
+        ]
+        super().__init__(
+            placeholder="Choose which relationships to view...",
+            min_values=1,
+            max_values=1,
+            row=1,
+            options=options,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        if not await self.parent_view._ensure_owner(interaction):
+            return
+        self.parent_view.filter_mode = self.values[0]
+        self.parent_view.page_index = 0
+        for option in self.options:
+            option.default = option.value == self.parent_view.filter_mode
+        self.parent_view._sync_button_states()
+        await interaction.response.edit_message(embed=self.parent_view.build_embed_for_page(), view=self.parent_view)
