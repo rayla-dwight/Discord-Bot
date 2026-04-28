@@ -200,10 +200,10 @@ Remove response formatting, embed construction, and display-line generation from
 
 ---
 
-## Anticipated Steps After Phase 2
+## Phase 3
 
 ### 7. Split relationship moderation commands into `admin_relationship_cog.py`
-**Status:** [>] Anticipated
+**Status:** [~] In Progress
 
 **Purpose:**
 Remove relationship-specific moderator/admin commands from the broader `admin_cog.py` and give them their own bounded home.
@@ -222,7 +222,7 @@ Remove relationship-specific moderator/admin commands from the broader `admin_co
 ---
 
 ### 8. Split `relationship_cog.py` by responsibility
-**Status:** [>] Anticipated
+**Status:** [ ] Planned
 
 **Purpose:**
 Break the giant relationship cog into focused modules.
@@ -241,7 +241,7 @@ Break the giant relationship cog into focused modules.
 ---
 
 ### 9. Split `relationship_service.py` by concern
-**Status:** [>] Anticipated
+**Status:** [ ] Planned
 
 **Purpose:**
 Break the oversized domain service into focused services/repositories.
@@ -260,6 +260,8 @@ Break the oversized domain service into focused services/repositories.
 - easier future maintenance and lower coupling
 
 ---
+
+## Anticipated steps after Phase 3
 
 ### 10. Introduce structured result objects/dataclasses
 **Status:** [>] Anticipated
@@ -386,9 +388,9 @@ Take advantage of newly extracted services and presenters by testing them direct
 4. [x] Introduce relationship read models / DTOs between query layer and cog
 5. [x] Move formatting/embed generation into presenters
 6. [x] Move Discord UI classes into separate `views` modules
-7. [>] Split relationship moderation into `admin_relationship_cog.py`
-8. [>] Split `relationship_cog.py` by responsibility
-9. [>] Split `relationship_service.py` by concern
+7. [~] Split relationship moderation into `admin_relationship_cog.py`
+8. [ ] Split `relationship_cog.py` by responsibility
+9. [ ] Split `relationship_service.py` by concern
 10. [>] Introduce structured result objects/dataclasses
 11. [>] Centralize announcement handling
 12. [>] Normalize permission/policy checks
