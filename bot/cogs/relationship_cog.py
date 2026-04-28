@@ -141,26 +141,6 @@ ADMIN_REQUEST_ATTRIBUTE_CHOICES: tuple[tuple[str, str], ...] = (
     ("confirmed_at", "Confirmation Time"),
 )
 
-class RelationshipActionUserSelect(discord.ui.UserSelect):
-    def __init__(self, *, cog: "RelationshipCog", action: str) -> None:
-        self.cog = cog
-        self.action = action
-        super().__init__(
-            placeholder="Select a member...",
-            min_values=1,
-            max_values=1,
-        )
-
-    async def callback(self, interaction: discord.Interaction) -> None:
-        selected_user = self.values[0]
-        # Update display name cache for selected user
-        self.cog.relationship_service.update_user_display_name(
-            user_id=selected_user.id,
-            display_name=selected_user.display_name,
-        )
-        await self.cog._run_relationship_action(interaction, action=self.action, user=selected_user)
-
-
 class RelationshipActionUserSelectView(discord.ui.View):
     def __init__(self, *, cog: "RelationshipCog", action: str) -> None:
         super().__init__(timeout=120)

@@ -416,3 +416,22 @@ class RelationshipViewFilterSelect(discord.ui.Select):
             option.default = option.value == self.parent_view.filter_mode
         self.parent_view._sync_button_states()
         await interaction.response.edit_message(embed=self.parent_view.build_embed_for_page(), view=self.parent_view)
+
+class RelationshipActionUserSelect(discord.ui.UserSelect):
+    def __init__(self, *, cog: "RelationshipCog", action: str) -> None:
+        self.cog = cog
+        self.action = action
+        super().__init__(
+            placeholder="Select a member...",
+            min_values=1,
+            max_values=1,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        selected_user = self.values[0]
+        # Update display name cache for selected user
+        self.cog.relationship_service.update_user_display_name(
+            user_id=selected_user.id,
+            display_name=selected_user.display_name,
+        )
+        await self.cog._run_relationship_action(interaction, action=self.action, user=selected_user)
