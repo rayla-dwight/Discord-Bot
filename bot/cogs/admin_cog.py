@@ -9,11 +9,15 @@ from __future__ import annotations
 import logging
 import time
 
+# Discord Imports
 import discord
 from discord import app_commands
 from discord.ext import commands
 
+# Cog Imports
 from bot.cogs.admin_config_ui import VariableSelectView
+
+# Services Imports
 from bot.services.relationship_admin_service import (
     AdminDebugRelationshipResult,
     AdminRelationshipApproveResult,
@@ -25,6 +29,8 @@ from bot.services.relationship_admin_service import (
 from bot.services.relationship_query_service import RelationshipQueryService
 from bot.services.relationship_service import RelationshipService
 from bot.services.restart_service import RestartRequest, RestartService
+
+# Utils Imports
 from bot.utils.admin_ui import build_admin_embed, generate_admin_audit_id
 from bot.utils.config import (
     ADMIN_SETUP_VISIBLE_ENV_VARS,
@@ -37,6 +43,12 @@ from bot.utils.config import (
 )
 from bot.utils.ephemeral import send_managed_ephemeral
 from bot.utils.shutdown import graceful_shutdown
+
+# Views Imports
+from bot.views.admin_views import (
+    AdminActionConfirmView,
+    AdminRelationshipGuideView,
+)
 
 logger = logging.getLogger(__name__)
 

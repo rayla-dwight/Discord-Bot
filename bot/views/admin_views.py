@@ -8,6 +8,14 @@
 # import UI classes from admin_cog
 
 #********** Imports **********#
+from __future__ import annotations
+
+# Discord Imports
+import discord
+
+# Util Imports
+from bot.utils.admin_ui import build_admin_embed, generate_admin_audit_id
+from bot.utils.ephemeral import send_managed_ephemeral
 
 #********** UI Classes ***********#
 class AdminActionConfirmView(discord.ui.View):
