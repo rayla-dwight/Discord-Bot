@@ -66,3 +66,120 @@ class AdminActionConfirmView(discord.ui.View):
             ),
             view=None,
         )
+
+class AdminRelationshipGuideView(discord.ui.View):
+    def __init__(self, *, cog: "AdminCog") -> None:
+        super().__init__(timeout=240)
+        self.cog = cog
+
+    @discord.ui.button(label="User View", style=discord.ButtonStyle.secondary)
+    async def user_view(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await interaction.response.edit_message(
+            embed=build_admin_embed(
+                title="Relationship User View",
+                description="Pick a user to inspect their relationship rows.",
+                style="info",
+                action="moderator.relationship.user-view",
+                reason_code="GUIDED_FLOW_OPENED",
+                audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
+            ),
+            view=AdminRelationshipUserPickerView(cog=self.cog, mode="view"),
+        )
+
+    @discord.ui.button(label="Clear History", style=discord.ButtonStyle.danger)
+    async def clear_history(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await interaction.response.edit_message(
+            embed=build_admin_embed(
+                title="Clear Relationship History",
+                description="Pick a user to start the clear-history flow.",
+                style="warning",
+                action="moderator.relationship.user-clear-history",
+                reason_code="GUIDED_FLOW_OPENED",
+                audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
+            ),
+            view=AdminRelationshipUserPickerView(cog=self.cog, mode="clear_history"),
+        )
+
+    @discord.ui.button(label="Request View", style=discord.ButtonStyle.secondary)
+    async def request_view(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await interaction.response.edit_message(
+            embed=build_admin_embed(
+                title="Relationship Request View",
+                description="Pick a user to inspect their latest relationship request history.",
+                style="info",
+                action="moderator.relationship.request-view",
+                reason_code="GUIDED_FLOW_OPENED",
+                audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
+            ),
+            view=AdminRelationshipUserPickerView(cog=self.cog, mode="request_view"),
+        )
+
+    @discord.ui.button(label="Approve Latest", style=discord.ButtonStyle.primary)
+    async def approve_latest(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await interaction.response.edit_message(
+            embed=build_admin_embed(
+                title="Approve Latest Request",
+                description="Pick a user to approve their latest pending relationship request.",
+                style="info",
+                action="moderator.relationship.approve",
+                reason_code="GUIDED_FLOW_OPENED",
+                audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
+            ),
+            view=AdminRelationshipUserPickerView(cog=self.cog, mode="approve_latest"),
+        )
+
+    @discord.ui.button(label="Update Latest", style=discord.ButtonStyle.secondary)
+    async def update_latest(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await interaction.response.edit_message(
+            embed=build_admin_embed(
+                title="Update Latest Request",
+                description="Pick a user to update their latest relationship request.",
+                style="info",
+                action="moderator.relationship.request-update",
+                reason_code="GUIDED_FLOW_OPENED",
+                audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
+            ),
+            view=AdminRelationshipUserPickerView(cog=self.cog, mode="request_update"),
+        )
+
+    @discord.ui.button(label="View by Request ID", style=discord.ButtonStyle.secondary, row=1)
+    async def request_view_by_id(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await interaction.response.edit_message(
+            embed=build_admin_embed(
+                title="Request View by ID",
+                description="Pick the exact relationship request ID you want to inspect.",
+                style="info",
+                action="moderator.relationship.request-view",
+                reason_code="GUIDED_FLOW_OPENED",
+                audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
+            ),
+            view=AdminRelationshipRequestPickerView(cog=self.cog, mode="request_view_specific"),
+        )
+
+    @discord.ui.button(label="Update by Request ID", style=discord.ButtonStyle.secondary, row=1)
+    async def request_update_by_id(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await interaction.response.edit_message(
+            embed=build_admin_embed(
+                title="Request Update by ID",
+                description="Pick the exact relationship request ID you want to update.",
+                style="info",
+                action="moderator.relationship.request-update",
+                reason_code="GUIDED_FLOW_OPENED",
+                audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
+            ),
+            view=AdminRelationshipRequestPickerView(cog=self.cog, mode="request_update_specific"),
+        )
+
+    @discord.ui.button(label="Approve by Request ID", style=discord.ButtonStyle.primary, row=1)
+    async def approve_by_id(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await interaction.response.edit_message(
+            embed=build_admin_embed(
+                title="Approve Request by ID",
+                description="Pick the exact relationship request ID you want to approve.",
+                style="info",
+                action="moderator.relationship.approve",
+                reason_code="GUIDED_FLOW_OPENED",
+                audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
+            ),
+            view=AdminRelationshipRequestPickerView(cog=self.cog, mode="approve_specific"),
+        )
