@@ -178,29 +178,25 @@ Remove response formatting, embed construction, and display-line generation from
 ---
 
 ### 6. Move Discord UI classes into separate `views` modules
-**Status:** [~] In-progress - relationship view classes extracted
+**Status:** [x] Completed
 
-**Purpose:**
-Separate `discord.ui.View`, button, select, and modal classes from command/controller files.
+- [x] Extract relationship UI classes from `relationship_cog.py` → `bot/views/relationship_views.py`
+- [x] Extract admin UI classes from `admin_cog.py` → `bot/views/admin_views.py`
+- [x] Create `bot/views` module with proper package structure
+- [x] Update cog imports to reference extracted view modules
+- [x] Preserve all existing behavior and method signatures
 
-**Likely extraction targets:**
-- relationship dashboard views
-- request action views
-- pagination views
-- filter/select views
-- guided flow views
-- admin request picker/update views
-- shared confirmation views
+#### Notes
+- Views currently retain references to their respective cogs (`RelationshipCog`, `AdminCog`)
+- Protected member access (`_methods`) is still present and accepted as a transitional state
+- No behavioral refactoring performed during this step (structure-only)
 
-**Suggested destinations:**
-- `relationship_views.py`
-- `admin_relationship_views.py`
-- `admin_confirm_views.py`
-
-**Expected outcome:**
-- cog files stop being UI class dump sites
-- interactive components become easier to navigate and maintain
-- UI behavior is isolated from command routing logic
+#### Result
+- Significant reduction in cog file size
+- Clear separation between:
+  - Command/control layer (Cogs)
+  - UI interaction layer (Views)
+- Foundation established for full UI decoupling in future steps
 
 ---
 
@@ -389,7 +385,7 @@ Take advantage of newly extracted services and presenters by testing them direct
 3. [x] Replace `AdminCog -> RelationshipCog` calls with service calls
 4. [x] Introduce relationship read models / DTOs between query layer and cog
 5. [x] Move formatting/embed generation into presenters
-6. [~] Move Discord UI classes into separate `views` modules
+6. [x] Move Discord UI classes into separate `views` modules
 7. [>] Split relationship moderation into `admin_relationship_cog.py`
 8. [>] Split `relationship_cog.py` by responsibility
 9. [>] Split `relationship_service.py` by concern
