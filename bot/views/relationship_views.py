@@ -2,10 +2,10 @@
 #
 # Adoption Bot
 # Relationship Views
-# This module hosts UI functions called in cogs
+# This module hosts user level UI classes called in cogs
 
 #********** TO DO **********#
-# import UI functions from relationship_cog and admin_cog
+# refactor calls in relationship_cog
 
 #********** Imports **********#
 
