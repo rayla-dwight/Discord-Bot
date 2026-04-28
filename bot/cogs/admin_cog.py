@@ -91,48 +91,6 @@ CONFIG_CATEGORY_MAP: dict[str, dict[str, object]] = {
     },
 }
 
-class AdminRelationshipUserPicker(discord.ui.UserSelect):
-    def __init__(self, *, cog: "AdminCog", mode: str) -> None:
-        self.cog = cog
-        self.mode = mode
-        placeholders = {
-            "view": "Select user to inspect...",
-            "clear_history": "Select user to clear...",
-            "request_view": "Select user to inspect requests...",
-            "approve_latest": "Select user to approve for...",
-            "request_update": "Select user to update...",
-        }
-        placeholder = placeholders.get(mode, "Select user...")
-        super().__init__(placeholder=placeholder, min_values=1, max_values=1)
-
-    async def callback(self, interaction: discord.Interaction) -> None:
-        selected_user = self.values[0]
-        self.cog._sync_display_names(interaction.user, selected_user)
-        if self.mode == "view":
-            await self.cog._run_relationship_request_view(interaction, user=selected_user, request_id=None)
-            return
-        if self.mode == "request_view":
-            await self.cog._run_relationship_request_view(interaction, user=selected_user, request_id=None)
-            return
-        if self.mode == "approve_latest":
-            await self.cog._run_relationship_approve(interaction, request_id=None, user=selected_user)
-            return
-        if self.mode == "request_update":
-            await interaction.response.edit_message(
-                embed=build_admin_embed(
-                    title="Update Latest Request",
-                    description=f"Choose what to update for <@{selected_user.id}>'s latest request.",
-                    style="info",
-                    action="moderator.relationship.request-update",
-                    reason_code="GUIDED_FLOW_OPENED",
-                    audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
-                ),
-                view=AdminRelationshipRequestUpdateView(cog=self.cog, user=selected_user),
-            )
-            return
-        await self.cog._confirm_clear_relationship_history_prompt(interaction, user=selected_user)
-
-
 class AdminRelationshipUserPickerView(discord.ui.View):
     def __init__(self, *, cog: "AdminCog", mode: str) -> None:
         super().__init__(timeout=180)
