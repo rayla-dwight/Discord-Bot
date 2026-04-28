@@ -211,15 +211,15 @@ class AdminRelationshipUserPicker(discord.ui.UserSelect):
 
     async def callback(self, interaction: discord.Interaction) -> None:
         selected_user = self.values[0]
-        self.cog._sync_display_names(interaction.user, selected_user)
+        self.cog.cache_relationship_display_names(interaction.user, selected_user)
         if self.mode == "view":
-            await self.cog._run_relationship_request_view(interaction, user=selected_user, request_id=None)
+            await self.cog.handle_relationship_request_view(interaction, user=selected_user, request_id=None)
             return
         if self.mode == "request_view":
-            await self.cog._run_relationship_request_view(interaction, user=selected_user, request_id=None)
+            await self.cog.handle_relationship_request_view(interaction, user=selected_user, request_id=None)
             return
         if self.mode == "approve_latest":
-            await self.cog._run_relationship_approve(interaction, request_id=None, user=selected_user)
+            await self.cog.handle_relationship_request_approve(interaction, request_id=None, user=selected_user)
             return
         if self.mode == "request_update":
             await interaction.response.edit_message(
@@ -234,7 +234,7 @@ class AdminRelationshipUserPicker(discord.ui.UserSelect):
                 view=AdminRelationshipRequestUpdateView(cog=self.cog, user=selected_user),
             )
             return
-        await self.cog._confirm_clear_relationship_history_prompt(interaction, user=selected_user)
+        await self.cog.prompt_clear_relationship_history(interaction, user=selected_user)
 
 class AdminRelationshipUserPickerView(discord.ui.View):
     def __init__(self, *, cog: "AdminCog", mode: str) -> None:
@@ -248,7 +248,7 @@ class AdminRelationshipRequestUpdateView(discord.ui.View):
         self.user = user
 
     async def _run_update(self, interaction: discord.Interaction, *, attribute: str, attribute_value: str) -> None:
-        await self.cog._run_relationship_request_update(
+        await self.cog.handle_relationship_request_update(
             interaction=interaction,
             request_id=None,
             user=self.user,
@@ -284,7 +284,7 @@ class AdminRelationshipSpecificRequestUpdateView(discord.ui.View):
         self.user = user
 
     async def _run_update(self, interaction: discord.Interaction, *, attribute: str, attribute_value: str) -> None:
-        await self.cog._run_relationship_request_update(
+        await self.cog.handle_relationship_request_update(
             interaction=interaction,
             request_id=self.request_id,
             user=self.user,
@@ -335,7 +335,7 @@ class AdminRelationshipRequestPicker(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction) -> None:
         request_id = self.values[0]
         if request_id == "__none__":
-            await self.cog._send_ephemeral(
+            await self.cog.send_ephemeral_response(
                 interaction,
                 embed=build_admin_embed(
                     title="No Relationship Requests",
@@ -349,13 +349,13 @@ class AdminRelationshipRequestPicker(discord.ui.Select):
             return
 
         if self.mode == "request_view_specific":
-            await self.cog._run_relationship_request_view(interaction, user=None, request_id=request_id)
+            await sself.cog.handle_relationship_request_view(interaction, user=None, request_id=request_id)
             return
         if self.mode == "approve_specific":
-            await self.cog._run_relationship_approve(interaction, request_id=request_id, user=None)
+            await self.cog.handle_relationship_request_approve(interaction, request_id=request_id, user=None)
             return
 
-        scoped_user = self.cog._request_participant_for_action(request_id, role="subject")
+        scoped_user = self.cog.get_request_participant_for_action(request_id, role="subject")
         await interaction.response.edit_message(
             embed=build_admin_embed(
                 title=f"Update Request `{request_id}`",

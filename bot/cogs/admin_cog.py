@@ -134,6 +134,140 @@ class AdminCog(commands.Cog):
         )
         self._cooldown_state: dict[tuple[str, int], float] = {}
 
+    async def send_ephemeral_response(
+            self,
+            interaction: discord.Interaction,
+            *,
+            content: str | None = None,
+            embed: discord.Embed | None = None,
+            view: discord.ui.View | None = None,
+    ) -> None:
+        await self._send_ephemeral(
+            interaction,
+            content=content,
+            embed=embed,
+            view=view,
+        )
+
+    async def handle_relationship_action(
+            self,
+            interaction: discord.Interaction,
+            *,
+            action: str,
+            user: discord.User | discord.Member | None = None,
+            relationship_type: str | None = None,
+    ) -> None:
+        await self._run_relationship_action(
+            interaction,
+            action=action,
+            user=user,
+            relationship_type=relationship_type,
+        )
+
+    async def create_relationship_request(
+            self,
+            *,
+            interaction: discord.Interaction,
+            user: discord.User | discord.Member,
+            relationship_type: str,
+            requester_is_subject: bool = True,
+    ) -> None:
+        await self._create_relationship_request(
+            interaction=interaction,
+            user=user,
+            relationship_type=relationship_type,
+            requester_is_subject=requester_is_subject,
+        )
+
+    def cache_relationship_display_name(self, user: discord.abc.User) -> None:
+        self.relationship_service.update_user_display_name(
+            user_id=user.id,
+            display_name=user.display_name,
+        )
+
+    async def send_ephemeral_response(
+            self,
+            interaction: discord.Interaction,
+            *,
+            content: str | None = None,
+            embed: discord.Embed | None = None,
+            view: discord.ui.View | None = None,
+    ) -> None:
+        await self._send_ephemeral(
+            interaction,
+            content=content,
+            embed=embed,
+            view=view,
+        )
+
+    def cache_relationship_display_names(
+            self,
+            *users: discord.abc.User | None,
+    ) -> None:
+        self._sync_display_names(*users)
+
+    async def handle_relationship_request_view(
+            self,
+            interaction: discord.Interaction,
+            *,
+            user: discord.User | None,
+            request_id: str | None,
+    ) -> None:
+        await self._run_relationship_request_view(
+            interaction,
+            user=user,
+            request_id=request_id,
+        )
+
+    async def handle_relationship_request_approve(
+            self,
+            interaction: discord.Interaction,
+            *,
+            request_id: str | None,
+            user: discord.User | None,
+    ) -> None:
+        await self._run_relationship_approve(
+            interaction,
+            request_id=request_id,
+            user=user,
+        )
+
+    async def handle_relationship_request_update(
+            self,
+            interaction: discord.Interaction,
+            *,
+            request_id: str | None,
+            user: discord.User | None,
+            attribute: str,
+            attribute_value: str,
+    ) -> None:
+        await self._run_relationship_request_update(
+            interaction,
+            request_id=request_id,
+            user=user,
+            attribute=attribute,
+            attribute_value=attribute_value,
+        )
+
+    async def prompt_clear_relationship_history(
+            self,
+            interaction: discord.Interaction,
+            *,
+            user: discord.User,
+    ) -> None:
+        await self._confirm_clear_relationship_history_prompt(
+            interaction,
+            user=user,
+        )
+
+    def get_request_participant_for_action(
+            self,
+            request_id: str,
+            *,
+            role: str,
+    ) -> discord.abc.User:
+        return self._request_participant_for_action(request_id, role=role)
+
     async def _send_ephemeral(
         self,
         interaction: discord.Interaction,
