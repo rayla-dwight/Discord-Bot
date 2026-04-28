@@ -556,3 +556,20 @@ class RelationshipCreateRoleSelect(discord.ui.Select):
             relationship_type=self.relationship_type,
             requester_is_subject=requester_is_subject,
         )
+
+class RelationshipCreateRoleSelectView(discord.ui.View):
+    def __init__(
+        self,
+        *,
+        cog: "RelationshipCog",
+        target_user: discord.User | discord.Member,
+        relationship_type: str,
+    ) -> None:
+        super().__init__(timeout=120)
+        self.add_item(
+            RelationshipCreateRoleSelect(
+                cog=cog,
+                target_user=target_user,
+                relationship_type=relationship_type,
+            )
+        )

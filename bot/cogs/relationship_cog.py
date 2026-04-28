@@ -141,23 +141,6 @@ ADMIN_REQUEST_ATTRIBUTE_CHOICES: tuple[tuple[str, str], ...] = (
     ("confirmed_at", "Confirmation Time"),
 )
 
-class RelationshipCreateRoleSelectView(discord.ui.View):
-    def __init__(
-        self,
-        *,
-        cog: "RelationshipCog",
-        target_user: discord.User | discord.Member,
-        relationship_type: str,
-    ) -> None:
-        super().__init__(timeout=120)
-        self.add_item(
-            RelationshipCreateRoleSelect(
-                cog=cog,
-                target_user=target_user,
-                relationship_type=relationship_type,
-            )
-        )
-
 class RelationshipCog(commands.Cog):
     def __init__(
         self,
