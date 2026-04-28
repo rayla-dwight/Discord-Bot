@@ -435,3 +435,8 @@ class RelationshipActionUserSelect(discord.ui.UserSelect):
             display_name=selected_user.display_name,
         )
         await self.cog._run_relationship_action(interaction, action=self.action, user=selected_user)
+
+class RelationshipActionUserSelectView(discord.ui.View):
+    def __init__(self, *, cog: "RelationshipCog", action: str) -> None:
+        super().__init__(timeout=120)
+        self.add_item(RelationshipActionUserSelect(cog=cog, action=action))
