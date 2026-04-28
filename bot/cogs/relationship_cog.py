@@ -141,32 +141,6 @@ ADMIN_REQUEST_ATTRIBUTE_CHOICES: tuple[tuple[str, str], ...] = (
     ("confirmed_at", "Confirmation Time"),
 )
 
-class RelationshipRequestActionView(discord.ui.View):
-    def __init__(self, *, request_id: str, target_id: int) -> None:
-        super().__init__(timeout=None)
-        self.request_id = request_id
-        self.target_id = target_id
-
-        accept_button = discord.ui.Button(
-            label="Accept",
-            style=discord.ButtonStyle.success,
-            custom_id=f"relreq:accept:{request_id}:{target_id}",
-        )
-        reject_button = discord.ui.Button(
-            label="Deny",
-            style=discord.ButtonStyle.danger,
-            custom_id=f"relreq:reject:{request_id}:{target_id}",
-        )
-        report_button = discord.ui.Button(
-            label="Report",
-            style=discord.ButtonStyle.secondary,
-            custom_id=f"relreq:report:{request_id}:{target_id}",
-        )
-        self.add_item(accept_button)
-        self.add_item(reject_button)
-        self.add_item(report_button)
-
-
 class RelationshipDashboardView(discord.ui.View):
     def __init__(self) -> None:
         super().__init__(timeout=None)
