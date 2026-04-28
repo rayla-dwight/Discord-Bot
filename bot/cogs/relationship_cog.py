@@ -141,60 +141,6 @@ ADMIN_REQUEST_ATTRIBUTE_CHOICES: tuple[tuple[str, str], ...] = (
     ("confirmed_at", "Confirmation Time"),
 )
 
-class RelationshipDashboardView(discord.ui.View):
-    def __init__(self) -> None:
-        super().__init__(timeout=None)
-
-        self.add_item(
-            discord.ui.Button(
-                label="Create / Start",
-                style=discord.ButtonStyle.success,
-                emoji="💞",
-                custom_id="relhub:create",
-            )
-        )
-        self.add_item(
-            discord.ui.Button(
-                label="End Relationship",
-                style=discord.ButtonStyle.danger,
-                emoji="💔",
-                custom_id="relhub:end",
-            )
-        )
-        self.add_item(
-            discord.ui.Button(
-                label="View Relationships",
-                style=discord.ButtonStyle.secondary,
-                emoji="📖",
-                custom_id="relhub:view",
-            )
-        )
-        self.add_item(
-            discord.ui.Button(
-                label="Accept Request",
-                style=discord.ButtonStyle.primary,
-                emoji="✅",
-                custom_id="relhub:accept",
-            )
-        )
-        self.add_item(
-            discord.ui.Button(
-                label="Reject Request",
-                style=discord.ButtonStyle.primary,
-                emoji="❌",
-                custom_id="relhub:reject",
-            )
-        )
-        self.add_item(
-            discord.ui.Button(
-                label="Cancel Request",
-                style=discord.ButtonStyle.secondary,
-                emoji="🛑",
-                custom_id="relhub:cancel_request",
-            )
-        )
-
-
 class RelationshipViewPagination(discord.ui.View):
     def __init__(
         self,
