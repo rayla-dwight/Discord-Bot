@@ -229,3 +229,38 @@ class AdminRelationshipUserPickerView(discord.ui.View):
     def __init__(self, *, cog: "AdminCog", mode: str) -> None:
         super().__init__(timeout=180)
         self.add_item(AdminRelationshipUserPicker(cog=cog, mode=mode))
+
+class AdminRelationshipRequestUpdateView(discord.ui.View):
+    def __init__(self, *, cog: "AdminCog", user: discord.abc.User) -> None:
+        super().__init__(timeout=180)
+        self.cog = cog
+        self.user = user
+
+    async def _run_update(self, interaction: discord.Interaction, *, attribute: str, attribute_value: str) -> None:
+        await self.cog._run_relationship_request_update(
+            interaction=interaction,
+            request_id=None,
+            user=self.user,
+            attribute=attribute,
+            attribute_value=attribute_value,
+        )
+
+    @discord.ui.button(label="Set Accepted", style=discord.ButtonStyle.success)
+    async def set_accepted(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await self._run_update(interaction, attribute="status", attribute_value="accepted")
+
+    @discord.ui.button(label="Set Rejected", style=discord.ButtonStyle.danger)
+    async def set_rejected(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await self._run_update(interaction, attribute="status", attribute_value="rejected")
+
+    @discord.ui.button(label="Set Pending", style=discord.ButtonStyle.secondary)
+    async def set_pending(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await self._run_update(interaction, attribute="status", attribute_value="pending")
+
+    @discord.ui.button(label="Confirm Now", style=discord.ButtonStyle.primary)
+    async def confirm_now(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await self._run_update(interaction, attribute="confirmed_at", attribute_value="set_now")
+
+    @discord.ui.button(label="Clear Confirmed", style=discord.ButtonStyle.secondary, row=1)
+    async def clear_confirmed(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await self._run_update(interaction, attribute="confirmed_at", attribute_value="clear")
