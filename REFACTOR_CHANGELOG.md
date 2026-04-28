@@ -172,15 +172,13 @@
 
 ## Step 6 – View Layer Extraction (Relationship UI Decoupling)
 
-### Overview
-Initiated Phase 2 Step 6 by extracting all Discord UI view and modal classes from `relationship_cog.py` into a dedicated `bot.views` module. This reduces file size, improves separation of concerns, and establishes a clear boundary between interaction logic and UI components.
-
-### Changes
-- Created new module:
+- Created `bot/views` package for UI layer organization
+- Added:
   - `bot/views/relationship_views.py`
+  - `bot/views/admin_views.py`
   - `bot/views/__init__.py`
 
-- Moved the following classes out of `relationship_cog.py`:
+- Extracted all relationship UI classes from `relationship_cog.py` into `relationship_views.py`:
   - `RelationshipActionModal`
   - `RelationshipGuidedFlowView`
   - `RelationshipActionSelect`
@@ -194,40 +192,81 @@ Initiated Phase 2 Step 6 by extracting all Discord UI view and modal classes fro
   - `RelationshipCreateTypeSelectView`
   - `RelationshipCreateRoleSelect`
   - `RelationshipCreateRoleSelectView`
-- Updated `relationship_cog.py` to import views from:
-  ```python
-  from bot.views.relationship_views import (...)
-- Preserved all existing behavior and method signatures (no functional changes)
 
-### DesignNotes
-- Views currently retain a reference to RelationshipCog (cog parameter)
-  → This is intentional for incremental refactoring and will be addressed in a later phase
-- No logic was rewritten during this step
-  → This was a pure structural refactor to reduce risk
-- This extraction establishes the foundation for:
-  - Presenter-driven UI rendering
-  - Future dependency injection into views
-  - Full decoupling of UI from cog logic
+- Extracted all admin UI classes from `admin_cog.py` into `admin_views.py`:
+  - `AdminActionConfirmView`
+  - `AdminRelationshipGuideView`
+  - `AdminRelationshipUserPicker`
+  - `AdminRelationshipUserPickerView`
+  - `AdminRelationshipRequestUpdateView`
+  - `AdminRelationshipSpecificRequestUpdateView`
+  - `AdminRelationshipRequestPicker`
+  - `AdminRelationshipRequestPickerView`
 
-### Impact
-- Reduced size and complexity of relationship_cog.py
-- Improved readability and maintainability
-- Clear separation between:
-  - Command/control logic (Cog)
-  - Presentation (Presenter)
-  - UI interaction layer (Views)
+- Updated both cogs to import view classes from `bot.views` instead of defining them inline
+
+- Preserved all constructor signatures and callback behavior for views
+- Preserved all interaction flows and UI state handling
+
+- Introduced TYPE_CHECKING pattern for:
+  - `RelationshipCog`
+  - `AdminCog`
+  to avoid circular imports between views and cogs
+
+- Moved UI dependencies into view layer:
+  - `send_managed_ephemeral`
+  - UI constants (`EMBED_COLORS`, `RELATIONSHIP_VIEW_PAGE_SIZE`, `RELATIONSHIP_VIEW_FILTERS`, `EMOJIS`)
+
+- Result:
+  - Removed UI class definitions from both cogs
+  - Significantly reduced file size and cognitive load in:
+    - `relationship_cog.py`
+    - `admin_cog.py`
+  - Established clear UI layer boundary separate from:
+    - cog orchestration
+    - service logic
+    - presenter formatting
+
+---
+
+## Step 6 Notes
+
+- Views still depend on their respective cogs (`self.cog`)
+- Views still access protected cog methods (`_methods`)
+  → accepted transitional state for this step
+
+- No behavioral refactoring performed
+  → this step is strictly structural
+
+- UI layer is now isolated but not yet decoupled
+
+---
+
+## Step 6 Fixes
+
+- Added missing constant imports in `relationship_views.py`
+  - `EMBED_COLORS`
+  - `RELATIONSHIP_VIEW_PAGE_SIZE`
+  - `RELATIONSHIP_VIEW_FILTERS`
+  - `EMOJIS`
+
+- Resolved missing `AdminCog` and `RelationshipCog` references using `TYPE_CHECKING`
+
+- Cleaned up unused UI-related imports in both cogs after extraction
 
 ---
 
 ## Current State
+
 - `AdminCog` is fully decoupled from `RelationshipCog`
 - `RelationshipCog` is fully decoupled from query and admin logic ownership
+
 - Services now act as the backend layer:
   - `RelationshipService` → core relationship rules and mutations
   - `RelationshipQueryService` → read/query layer + DTO mapping
   - `RelationshipAdminService` → admin/moderator workflows
 
-- Cog responsibilities are now clearly separated:
+- Cog responsibilities are clearly separated:
   - `AdminCog` → admin orchestration and moderation entrypoints
   - `RelationshipCog` → user interaction, dashboard orchestration, and user-facing relationship workflows
 
@@ -237,14 +276,21 @@ Initiated Phase 2 Step 6 by extracting all Discord UI view and modal classes fro
   - centralized admin workflows into `RelationshipAdminService`
   - introduced read-model / DTO boundaries for formatter-heavy relationship display paths
   - presenter separation for relationship formatting and embed-building logic
+  - extracted all UI/view classes into dedicated modules:
+    - `bot/views/relationship_views.py`
+    - `bot/views/admin_views.py`
 
-- In progress:
-  - Relationship views extracted
-  - Admin views still embedded
+- UI layer is now isolated from cog definitions:
+  - cogs no longer define Discord UI classes inline
+  - views are organized under `bot.views`
 
-- Remaining work:
-  - Extract remaining UI classes from admin_cog into bot/views/admin_views
-  - Begin decoupling views from direct cog dependency
-  - continue shrinking cog files toward single-responsibility boundaries
-  - centralize relationship announcement generation and posting flows
-  - replace remaining raw-row usage in non-formatter/controller-side edge paths where useful
+- Remaining architectural gaps:
+  - views still depend on cog instances (`self.cog`)
+  - views still call protected cog methods (`_methods`)
+  - UI layer is not yet fully service/presenter-driven
+
+- Next focus:
+  - decouple views from cog dependencies
+  - route UI actions through service layer instead of cog methods
+  - shift UI rendering responsibility fully into presenter layer where appropriate
+  - eliminate protected member access from views
