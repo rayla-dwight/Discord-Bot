@@ -11,7 +11,7 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from bot.cogs.admin_cog import AdminCog
+    from bot.handlers.admin_view_handler import AdminViewHandler
 
 # Discord Imports
 import discord
@@ -79,9 +79,9 @@ class AdminActionConfirmView(discord.ui.View):
         )
 
 class AdminRelationshipGuideView(discord.ui.View):
-    def __init__(self, *, cog: "AdminCog") -> None:
+    def __init__(self, *, handler: "AdminViewHandler") -> None:
         super().__init__(timeout=240)
-        self.cog = cog
+        self.handler = handler
 
     @discord.ui.button(label="User View", style=discord.ButtonStyle.secondary)
     async def user_view(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
@@ -94,7 +94,7 @@ class AdminRelationshipGuideView(discord.ui.View):
                 reason_code="GUIDED_FLOW_OPENED",
                 audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
             ),
-            view=AdminRelationshipUserPickerView(cog=self.cog, mode="view"),
+            view=AdminRelationshipUserPickerView(handler=self.handler, mode="view"),
         )
 
     @discord.ui.button(label="Clear History", style=discord.ButtonStyle.danger)
@@ -108,7 +108,7 @@ class AdminRelationshipGuideView(discord.ui.View):
                 reason_code="GUIDED_FLOW_OPENED",
                 audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
             ),
-            view=AdminRelationshipUserPickerView(cog=self.cog, mode="clear_history"),
+            view=AdminRelationshipUserPickerView(handler=self.handler, mode="clear_history"),
         )
 
     @discord.ui.button(label="Request View", style=discord.ButtonStyle.secondary)
@@ -122,7 +122,7 @@ class AdminRelationshipGuideView(discord.ui.View):
                 reason_code="GUIDED_FLOW_OPENED",
                 audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
             ),
-            view=AdminRelationshipUserPickerView(cog=self.cog, mode="request_view"),
+            view=AdminRelationshipUserPickerView(handler=self.handler, mode="request_view"),
         )
 
     @discord.ui.button(label="Approve Latest", style=discord.ButtonStyle.primary)
@@ -136,7 +136,7 @@ class AdminRelationshipGuideView(discord.ui.View):
                 reason_code="GUIDED_FLOW_OPENED",
                 audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
             ),
-            view=AdminRelationshipUserPickerView(cog=self.cog, mode="approve_latest"),
+            view=AdminRelationshipUserPickerView(handler=self.handler, mode="approve_latest"),
         )
 
     @discord.ui.button(label="Update Latest", style=discord.ButtonStyle.secondary)
@@ -150,7 +150,7 @@ class AdminRelationshipGuideView(discord.ui.View):
                 reason_code="GUIDED_FLOW_OPENED",
                 audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
             ),
-            view=AdminRelationshipUserPickerView(cog=self.cog, mode="request_update"),
+            view=AdminRelationshipUserPickerView(handler=self.handler, mode="request_update"),
         )
 
     @discord.ui.button(label="View by Request ID", style=discord.ButtonStyle.secondary, row=1)
@@ -164,7 +164,7 @@ class AdminRelationshipGuideView(discord.ui.View):
                 reason_code="GUIDED_FLOW_OPENED",
                 audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
             ),
-            view=AdminRelationshipRequestPickerView(cog=self.cog, mode="request_view_specific"),
+            view=AdminRelationshipRequestPickerView(handler=self.handler, mode="request_view_specific"),
         )
 
     @discord.ui.button(label="Update by Request ID", style=discord.ButtonStyle.secondary, row=1)
@@ -178,7 +178,7 @@ class AdminRelationshipGuideView(discord.ui.View):
                 reason_code="GUIDED_FLOW_OPENED",
                 audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
             ),
-            view=AdminRelationshipRequestPickerView(cog=self.cog, mode="request_update_specific"),
+            view=AdminRelationshipRequestPickerView(handler=self.handler, mode="request_update_specific"),
         )
 
     @discord.ui.button(label="Approve by Request ID", style=discord.ButtonStyle.primary, row=1)
@@ -192,12 +192,12 @@ class AdminRelationshipGuideView(discord.ui.View):
                 reason_code="GUIDED_FLOW_OPENED",
                 audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
             ),
-            view=AdminRelationshipRequestPickerView(cog=self.cog, mode="approve_specific"),
+            view=AdminRelationshipRequestPickerView(handler=self.handler, mode="approve_specific"),
         )
 
 class AdminRelationshipUserPicker(discord.ui.UserSelect):
-    def __init__(self, *, cog: "AdminCog", mode: str) -> None:
-        self.cog = cog
+    def __init__(self, *, handler: "AdminViewHandler", mode: str) -> None:
+        self.handler = handler
         self.mode = mode
         placeholders = {
             "view": "Select user to inspect...",
@@ -211,15 +211,15 @@ class AdminRelationshipUserPicker(discord.ui.UserSelect):
 
     async def callback(self, interaction: discord.Interaction) -> None:
         selected_user = self.values[0]
-        self.cog.cache_relationship_display_names(interaction.user, selected_user)
+        self.handler.cache_relationship_display_names(interaction.user, selected_user)
         if self.mode == "view":
-            await self.cog.handle_relationship_request_view(interaction, user=selected_user, request_id=None)
+            await self.handler.handle_relationship_request_view(interaction, user=selected_user, request_id=None)
             return
         if self.mode == "request_view":
-            await self.cog.handle_relationship_request_view(interaction, user=selected_user, request_id=None)
+            await self.handler.handle_relationship_request_view(interaction, user=selected_user, request_id=None)
             return
         if self.mode == "approve_latest":
-            await self.cog.handle_relationship_request_approve(interaction, request_id=None, user=selected_user)
+            await self.handler.handle_relationship_request_approve(interaction, request_id=None, user=selected_user)
             return
         if self.mode == "request_update":
             await interaction.response.edit_message(
@@ -231,10 +231,10 @@ class AdminRelationshipUserPicker(discord.ui.UserSelect):
                     reason_code="GUIDED_FLOW_OPENED",
                     audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
                 ),
-                view=AdminRelationshipRequestUpdateView(cog=self.cog, user=selected_user),
+                view=AdminRelationshipRequestUpdateView(handler=self.handler, user=selected_user),
             )
             return
-        await self.cog.prompt_clear_relationship_history(interaction, user=selected_user)
+        await self.handler.prompt_clear_relationship_history(interaction, user=selected_user)
 
 class AdminRelationshipUserPickerView(discord.ui.View):
     def __init__(self, *, cog: "AdminCog", mode: str) -> None:
@@ -242,13 +242,13 @@ class AdminRelationshipUserPickerView(discord.ui.View):
         self.add_item(AdminRelationshipUserPicker(cog=cog, mode=mode))
 
 class AdminRelationshipRequestUpdateView(discord.ui.View):
-    def __init__(self, *, cog: "AdminCog", user: discord.abc.User) -> None:
+    def __init__(self, *, handler: "AdminViewHandler", user: discord.abc.User) -> None:
         super().__init__(timeout=180)
-        self.cog = cog
+        self.handler = handler
         self.user = user
 
     async def _run_update(self, interaction: discord.Interaction, *, attribute: str, attribute_value: str) -> None:
-        await self.cog.handle_relationship_request_update(
+        await self.handler.handle_relationship_request_update(
             interaction=interaction,
             request_id=None,
             user=self.user,
@@ -277,14 +277,14 @@ class AdminRelationshipRequestUpdateView(discord.ui.View):
         await self._run_update(interaction, attribute="confirmed_at", attribute_value="clear")
 
 class AdminRelationshipSpecificRequestUpdateView(discord.ui.View):
-    def __init__(self, *, cog: "AdminCog", request_id: str, user: discord.abc.User) -> None:
+    def __init__(self, *, handler: "AdminViewHandler", request_id: str, user: discord.abc.User) -> None:
         super().__init__(timeout=180)
-        self.cog = cog
+        self.handler = handler
         self.request_id = request_id
         self.user = user
 
     async def _run_update(self, interaction: discord.Interaction, *, attribute: str, attribute_value: str) -> None:
-        await self.cog.handle_relationship_request_update(
+        await self.handle.handle_relationship_request_update(
             interaction=interaction,
             request_id=self.request_id,
             user=self.user,
@@ -313,8 +313,8 @@ class AdminRelationshipSpecificRequestUpdateView(discord.ui.View):
         await self._run_update(interaction, attribute="confirmed_at", attribute_value="clear")
 
 class AdminRelationshipRequestPicker(discord.ui.Select):
-    def __init__(self, *, cog: "AdminCog", mode: str) -> None:
-        self.cog = cog
+    def __init__(self, *, handler: "AdminViewHandler", mode: str) -> None:
+        self.handler = handler
         self.mode = mode
         options = cog._guided_request_picker_options()
         if not options:
@@ -335,7 +335,7 @@ class AdminRelationshipRequestPicker(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction) -> None:
         request_id = self.values[0]
         if request_id == "__none__":
-            await self.cog.send_ephemeral_response(
+            await self.handler.send_ephemeral_response(
                 interaction,
                 embed=build_admin_embed(
                     title="No Relationship Requests",
@@ -349,13 +349,13 @@ class AdminRelationshipRequestPicker(discord.ui.Select):
             return
 
         if self.mode == "request_view_specific":
-            await sself.cog.handle_relationship_request_view(interaction, user=None, request_id=request_id)
+            await sself.handler.handle_relationship_request_view(interaction, user=None, request_id=request_id)
             return
         if self.mode == "approve_specific":
-            await self.cog.handle_relationship_request_approve(interaction, request_id=request_id, user=None)
+            await self.handler.handle_relationship_request_approve(interaction, request_id=request_id, user=None)
             return
 
-        scoped_user = self.cog.get_request_participant_for_action(request_id, role="subject")
+        scoped_user = self.handler.get_request_participant_for_action(request_id, role="subject")
         await interaction.response.edit_message(
             embed=build_admin_embed(
                 title=f"Update Request `{request_id}`",
@@ -365,7 +365,7 @@ class AdminRelationshipRequestPicker(discord.ui.Select):
                 reason_code="GUIDED_FLOW_OPENED",
                 audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
             ),
-            view=AdminRelationshipSpecificRequestUpdateView(cog=self.cog, request_id=request_id, user=scoped_user),
+            view=AdminRelationshipSpecificRequestUpdateView(handler=self.handler, request_id=request_id, user=scoped_user),
         )
 
 class AdminRelationshipRequestPickerView(discord.ui.View):
