@@ -509,3 +509,50 @@ class RelationshipCreateTypeSelectView(discord.ui.View):
                 creatable_types=creatable_types,
             )
         )
+
+class RelationshipCreateRoleSelect(discord.ui.Select):
+    def __init__(
+        self,
+        *,
+        cog: "RelationshipCog",
+        target_user: discord.User | discord.Member,
+        relationship_type: str,
+    ) -> None:
+        self.cog = cog
+        self.target_user = target_user
+        self.relationship_type = relationship_type
+
+        rel_def = self.cog.relationship_service.relationship_types.get(relationship_type)
+        if rel_def is None:
+            options = []
+        else:
+            reverse_display = self.cog.relationship_service.get_relationship_display_name(rel_def.reverse_type)
+            forward_display = self.cog.relationship_service.get_relationship_display_name(relationship_type)
+            options = [
+                discord.SelectOption(
+                    label=f"I am {forward_display}",
+                    value="requester_is_subject",
+                    description=f"{self.target_user.display_name} will see themselves as {reverse_display}."[:100],
+                ),
+                discord.SelectOption(
+                    label=f"I am {reverse_display}",
+                    value="requester_is_object",
+                    description=f"{self.target_user.display_name} will see themselves as {forward_display}."[:100],
+                ),
+            ]
+
+        super().__init__(
+            placeholder="Select your role in this relationship...",
+            min_values=1,
+            max_values=1,
+            options=options,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        requester_is_subject = self.values[0] == "requester_is_subject"
+        await self.cog._create_relationship_request(
+            interaction=interaction,
+            user=self.target_user,
+            relationship_type=self.relationship_type,
+            requester_is_subject=requester_is_subject,
+        )
