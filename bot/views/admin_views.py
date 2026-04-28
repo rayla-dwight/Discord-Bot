@@ -5,7 +5,7 @@
 # This module hosts admin level UI classes called in cogs
 
 #********** TO DO **********#
-# import UI classes from admin_cog
+# clean up dependencies and resolve references to protected members
 
 #********** Imports **********#
 from __future__ import annotations
