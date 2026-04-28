@@ -77,7 +77,7 @@ class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
                 description=f"Valid actions: {', '.join(sorted(valid_actions))}",
                 color=EMBED_COLORS["error"],
             )
-            await self.cog.send_ephemeral_response(interaction, embed=embed)
+            await self.handler.send_ephemeral_response(interaction, embed=embed)
             return
 
         # Parse target user
@@ -90,7 +90,7 @@ class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
                     user_id = int(target_input[2:-1].lstrip("!"))
                     target_user = interaction.guild.get_member(user_id) if interaction.guild else None
                     if not target_user:
-                        target_user = self.cog.bot.get_user(user_id)
+                        target_user = self.handler.get_user(user_id)
                 except (ValueError, IndexError):
                     pass
             elif target_input.isdigit():
@@ -99,7 +99,7 @@ class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
                     user_id = int(target_input)
                     target_user = interaction.guild.get_member(user_id) if interaction.guild else None
                     if not target_user:
-                        target_user = self.cog.bot.get_user(user_id)
+                        target_user = self.handler.get_user(user_id)
                 except ValueError:
                     pass
             else:
@@ -116,15 +116,15 @@ class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
                     description=f"Could not find user: {target_input}",
                     color=EMBED_COLORS["error"],
                 )
-                await self.cog.send_ephemeral_response(interaction, embed=embed)
+                await self.handler.send_ephemeral_response(interaction, embed=embed)
                 return
 
         # Update display name cache for target user if found
         if target_user:
-            self.cog.cache_relationship_display_name(selected_user)
+            self.handler.cache_relationship_display_name(selected_user)
 
         # Execute the action
-        await self.cog.handle_relationship_action(
+        await self.handler.handle_relationship_action(
             interaction,
             action=action,
             user=target_user,
@@ -333,7 +333,7 @@ class RelationshipViewPagination(discord.ui.View):
         for row in rows:
             user_ids.add(row.subject_id)
             user_ids.add(row.object_id)
-        self.display_names = {user_id: self.cog.relationship_service.get_user_display_name(user_id=user_id) or f"<@{user_id}>" for user_id in user_ids}
+        self.display_names = {user_id: self.handler.get_user_display_name(user_id=user_id) or f"<@{user_id}>" for user_id in user_ids}
         self.add_item(RelationshipViewFilterSelect(parent_view=self))
         self._sync_button_states()
 
@@ -357,12 +357,12 @@ class RelationshipViewPagination(discord.ui.View):
 
     def build_embed_for_page(self) -> discord.Embed:
         filtered_rows = self.filtered_rows
-        page_rows = self.cog.presenter.slice_relationship_page(rows=filtered_rows, page_index=self.page_index, page_size=self.page_size)
+        page_rows = self.handler.slice_relationship_page(rows=filtered_rows, page_index=self.page_index, page_size=self.page_size)
         total_rows = len(filtered_rows)
         start_index = (self.page_index * self.page_size) + 1 if total_rows > 0 else 0
         end_index = min((self.page_index + 1) * self.page_size, total_rows) if total_rows > 0 else 0
-        page_records = self.cog.relationship_queries.to_relationship_record_views(page_rows)
-        entry_lines = self.cog.presenter.build_relationship_view_entry_lines(
+        page_records = self.handler.to_relationship_record_views(page_rows)
+        entry_lines = self.handler.build_relationship_view_entry_lines(
             records=page_records,
             perspective_user_id=self.perspective_user_id,
             start_index=start_index if start_index > 0 else 1,
@@ -388,7 +388,7 @@ class RelationshipViewPagination(discord.ui.View):
     async def _ensure_owner(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id == self.viewer_id:
             return True
-        await self.cog.send_ephemeral_response(interaction, content="Only the command invoker can use these pagination buttons.")
+        await self.handler.send_ephemeral_response(interaction, content="Only the command invoker can use these pagination buttons.")
         return False
 
     @discord.ui.button(label="Previous", style=discord.ButtonStyle.secondary)
@@ -449,8 +449,8 @@ class RelationshipActionUserSelect(discord.ui.UserSelect):
     async def callback(self, interaction: discord.Interaction) -> None:
         selected_user = self.values[0]
         # Update display name cache for selected user
-        self.cog.cache_relationship_display_name(selected_user)
-        await self.cog.handle_relationship_action(interaction, action=self.action, user=selected_user)
+        self.handler.cache_relationship_display_name(selected_user)
+        await self.handler.handle_relationship_action(interaction, action=self.action, user=selected_user)
 
 class RelationshipActionUserSelectView(discord.ui.View):
     def __init__(self, *, handler: "RelationshipViewHandler", action: str) -> None:
@@ -484,7 +484,7 @@ class RelationshipCreateTypeSelect(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction) -> None:
         relationship_type = self.values[0]
-        relationship_def = self.cog.relationship_service.relationship_types.get(relationship_type)
+        relationship_def = self.handler.get_relationship_definition(relationship_type)
         if relationship_def is None:
             await interaction.response.edit_message(
                 content="That relationship type is no longer available. Please try again.",
@@ -493,7 +493,7 @@ class RelationshipCreateTypeSelect(discord.ui.Select):
             return
 
         if relationship_def.reverse_type == relationship_type:
-            await self.cog.create_relationship_request(
+            await self.handler.create_relationship_request(
                 interaction=interaction,
                 user=self.target_user,
                 relationship_type=relationship_type,
@@ -501,9 +501,9 @@ class RelationshipCreateTypeSelect(discord.ui.Select):
             return
 
         await interaction.response.edit_message(
-            content=f"Choose your role for `{self.cog.relationship_service.get_relationship_display_name(relationship_type)}` with <@{self.target_user.id}>:",
+            content=f"Choose your role for `{self.handler.get_relationship_display_name(relationship_type)}` with <@{self.target_user.id}>:",
             view=RelationshipCreateRoleSelectView(
-                cog=self.cog,
+                handler=self.handler,
                 target_user=self.target_user,
                 relationship_type=relationship_type,
             ),
@@ -538,12 +538,12 @@ class RelationshipCreateRoleSelect(discord.ui.Select):
         self.target_user = target_user
         self.relationship_type = relationship_type
 
-        rel_def = self.cog.relationship_service.relationship_types.get(relationship_type)
+        rel_def = self.handler.get_relationship_definition(relationship_type)
         if rel_def is None:
             options = []
         else:
-            reverse_display = self.cog.relationship_service.get_relationship_display_name(rel_def.reverse_type)
-            forward_display = self.cog.relationship_service.get_relationship_display_name(relationship_type)
+            reverse_display = self.handler.get_relationship_display_name(rel_def.reverse_type)
+            forward_display = self.handler.get_relationship_display_name(relationship_type)
             options = [
                 discord.SelectOption(
                     label=f"I am {forward_display}",
@@ -566,7 +566,7 @@ class RelationshipCreateRoleSelect(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction) -> None:
         requester_is_subject = self.values[0] == "requester_is_subject"
-        await self.cog.create_relationship_request(
+        await self.handler.create_relationship_request(
             interaction=interaction,
             user=self.target_user,
             relationship_type=self.relationship_type,

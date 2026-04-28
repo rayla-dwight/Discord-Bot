@@ -82,3 +82,35 @@ class RelationshipViewHandler:
 
     def cache_relationship_display_name(self, user: discord.abc.User) -> None:
         self.cog.cache_relationship_display_name(user)
+
+    #***** Temp Passthroughs *****#
+    def get_relationship_display_name(self, relationship_type: str) -> str:
+        return self.cog.relationship_service.get_relationship_display_name(relationship_type)
+
+    def get_user(self, user_id: int) -> discord.User | None:
+        return self.cog.bot.get_user(user_id)
+
+    def get_user_display_name(self, user_id: int) -> str:
+        return self.cog.relationship_service.get_user_display_name(user_id)
+
+    def slice_relationship_page(
+            self,
+            records,
+            *,
+            page: int,
+            page_size: int,
+    ):
+        return self.cog.presenter.slice_relationship_page(
+            records,
+            page=page,
+            page_size=page_size,
+        )
+
+    def to_relationship_record_views(self, rows):
+        return self.cog.relationship_queries.to_relationship_record_views(rows)
+
+    def build_relationship_view_entry_lines(self, records):
+        return self.cog.presenter.build_relationship_view_entry_lines(records)
+
+    def get_relationship_definition(self, relationship_type: str):
+        return self.cog.relationship_service.relationship_types.get(relationship_type)
