@@ -224,7 +224,7 @@ Remove response formatting, embed construction, and display-line generation from
 
 ---
 
-## Anticipated steps after Phase 2
+## Phase 3
 
 ### 8. Split relationship moderation commands into `admin_relationship_cog.py`
 **Status:** [ ] Planned
@@ -284,6 +284,8 @@ Break the oversized domain service into focused services/repositories.
 - easier future maintenance and lower coupling
 
 ---
+
+## Anticipated steps after Phase 3
 
 ### 11. Introduce structured result objects/dataclasses
 **Status:** [>] Anticipated
