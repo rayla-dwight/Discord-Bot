@@ -47,7 +47,6 @@ from bot.views.relationship_views import (
 #********** Global Constants **********#
 logger = logging.getLogger(__name__)
 DASHBOARD_MARKER_TEXT = "relationship-dashboard-static-v1"
-RELATIONSHIP_VIEW_PAGE_SIZE = 8
 CLEANUP_EXPIRED_RELATIONSHIPS_INTERVAL_SECONDS = 3600
 
 # UI Constants

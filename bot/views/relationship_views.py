@@ -23,6 +23,9 @@ from bot.utils.ephemeral import send_managed_ephemeral
 if TYPE_CHECKING:
     from bot.cogs.relationship_cog import RelationshipCog
 
+#********** Global Constants **********#
+RELATIONSHIP_VIEW_PAGE_SIZE = 8
+
 #********** UI Classes ***********#
 class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
     def __init__(self, *, cog: "RelationshipCog") -> None:
