@@ -300,3 +300,59 @@ class AdminRelationshipSpecificRequestUpdateView(discord.ui.View):
     @discord.ui.button(label="Clear Confirmed", style=discord.ButtonStyle.secondary, row=1)
     async def clear_confirmed(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await self._run_update(interaction, attribute="confirmed_at", attribute_value="clear")
+
+class AdminRelationshipRequestPicker(discord.ui.Select):
+    def __init__(self, *, cog: "AdminCog", mode: str) -> None:
+        self.cog = cog
+        self.mode = mode
+        options = cog._guided_request_picker_options()
+        if not options:
+            options = [discord.SelectOption(label="No requests found", value="__none__", description="Nothing to select")]
+
+        placeholders = {
+            "request_view_specific": "Select request to inspect...",
+            "request_update_specific": "Select request to update...",
+            "approve_specific": "Select request to approve...",
+        }
+        super().__init__(
+            placeholder=placeholders.get(mode, "Select request..."),
+            min_values=1,
+            max_values=1,
+            options=options,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        request_id = self.values[0]
+        if request_id == "__none__":
+            await self.cog._send_ephemeral(
+                interaction,
+                embed=build_admin_embed(
+                    title="No Relationship Requests",
+                    description="No relationship requests are available for guided actions.",
+                    style="info",
+                    action="moderator.relationship.guide",
+                    reason_code="NO_RELATIONSHIP_REQUESTS",
+                    audit_id=generate_admin_audit_id(prefix="MODREQ"),
+                ),
+            )
+            return
+
+        if self.mode == "request_view_specific":
+            await self.cog._run_relationship_request_view(interaction, user=None, request_id=request_id)
+            return
+        if self.mode == "approve_specific":
+            await self.cog._run_relationship_approve(interaction, request_id=request_id, user=None)
+            return
+
+        scoped_user = self.cog._request_participant_for_action(request_id, role="subject")
+        await interaction.response.edit_message(
+            embed=build_admin_embed(
+                title=f"Update Request `{request_id}`",
+                description="Choose what to update for this specific relationship request.",
+                style="info",
+                action="moderator.relationship.request-update",
+                reason_code="GUIDED_FLOW_OPENED",
+                audit_id=generate_admin_audit_id(prefix="MODGUIDE"),
+            ),
+            view=AdminRelationshipSpecificRequestUpdateView(cog=self.cog, request_id=request_id, user=scoped_user),
+        )
