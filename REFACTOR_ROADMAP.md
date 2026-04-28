@@ -178,7 +178,7 @@ Remove response formatting, embed construction, and display-line generation from
 ---
 
 ### 6. Move Discord UI classes into separate `views` modules
-**Status:** [~] In-progress
+**Status:** [~] In-progress - relationship view classes extracted
 
 **Purpose:**
 Separate `discord.ui.View`, button, select, and modal classes from command/controller files.

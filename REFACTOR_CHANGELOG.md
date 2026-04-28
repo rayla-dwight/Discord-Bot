@@ -170,6 +170,55 @@
 
 ---
 
+## Step 6 – View Layer Extraction (Relationship UI Decoupling)
+
+### Overview
+Initiated Phase 2 Step 6 by extracting all Discord UI view and modal classes from `relationship_cog.py` into a dedicated `bot.views` module. This reduces file size, improves separation of concerns, and establishes a clear boundary between interaction logic and UI components.
+
+### Changes
+- Created new module:
+  - `bot/views/relationship_views.py`
+  - `bot/views/__init__.py`
+
+- Moved the following classes out of `relationship_cog.py`:
+  - `RelationshipActionModal`
+  - `RelationshipGuidedFlowView`
+  - `RelationshipActionSelect`
+  - `RelationshipRequestActionView`
+  - `RelationshipDashboardView`
+  - `RelationshipViewPagination`
+  - `RelationshipViewFilterSelect`
+  - `RelationshipActionUserSelect`
+  - `RelationshipActionUserSelectView`
+  - `RelationshipCreateTypeSelect`
+  - `RelationshipCreateTypeSelectView`
+  - `RelationshipCreateRoleSelect`
+  - `RelationshipCreateRoleSelectView`
+- Updated `relationship_cog.py` to import views from:
+  ```python
+  from bot.views.relationship_views import (...)
+- Preserved all existing behavior and method signatures (no functional changes)
+
+### DesignNotes
+- Views currently retain a reference to RelationshipCog (cog parameter)
+  → This is intentional for incremental refactoring and will be addressed in a later phase
+- No logic was rewritten during this step
+  → This was a pure structural refactor to reduce risk
+- This extraction establishes the foundation for:
+  - Presenter-driven UI rendering
+  - Future dependency injection into views
+  - Full decoupling of UI from cog logic
+
+### Impact
+- Reduced size and complexity of relationship_cog.py
+- Improved readability and maintainability
+- Clear separation between:
+  - Command/control logic (Cog)
+  - Presentation (Presenter)
+  - UI interaction layer (Views)
+
+---
+
 ## Current State
 - `AdminCog` is fully decoupled from `RelationshipCog`
 - `RelationshipCog` is fully decoupled from query and admin logic ownership
@@ -187,12 +236,15 @@
   - centralized query logic into `RelationshipQueryService`
   - centralized admin workflows into `RelationshipAdminService`
   - introduced read-model / DTO boundaries for formatter-heavy relationship display paths
-
-- In progress:
   - presenter separation for relationship formatting and embed-building logic
 
+- In progress:
+  - Relationship views extracted
+  - Admin views still embedded
+
 - Remaining work:
-  - finish presenter extraction for remaining formatting/embed helpers
-  - extract Discord UI/view classes into dedicated view modules
+  - Extract remaining UI classes from admin_cog into bot/views/admin_views
+  - Begin decoupling views from direct cog dependency
+  - continue shrinking cog files toward single-responsibility boundaries
   - centralize relationship announcement generation and posting flows
   - replace remaining raw-row usage in non-formatter/controller-side edge paths where useful
