@@ -256,6 +256,98 @@
 
 ---
 
+## Step 7 – View Handler Boundary (UI Decoupling)
+
+- Created `bot/handlers` package for UI handler layer
+- Added:
+  - `bot/handlers/relationship_view_handler.py`
+  - `bot/handlers/admin_view_handler.py`
+  - `bot/handlers/__init__.py`
+
+- Introduced handler layer as the single interface between views and application logic
+
+- Added public wrapper methods to `RelationshipCog`:
+  - `send_ephemeral_response`
+  - `send_ephemeral_chunked_response`
+  - `handle_relationship_action`
+  - `create_relationship_request`
+  - `cache_relationship_display_name`
+
+- Added public wrapper methods to `AdminCog`:
+  - `send_ephemeral_response`
+  - `cache_relationship_display_names`
+  - `handle_relationship_request_view`
+  - `handle_relationship_request_approve`
+  - `handle_relationship_request_update`
+  - `prompt_clear_relationship_history`
+  - `get_request_participant_for_action`
+
+- Replaced all protected `_method` calls in views with public cog methods
+
+- Migrated all relationship views to use `RelationshipViewHandler`:
+  - Updated constructors to accept `handler` instead of `cog`
+  - Replaced all `self.cog.*` usage with `self.handler.*`
+  - Routed all service, query, presenter, and bot access through handler methods
+
+- Migrated all admin views to use `AdminViewHandler`:
+  - Updated constructors to accept `handler` instead of `cog`
+  - Replaced all `self.cog.*` usage with `self.handler.*`
+  - Routed all admin workflows through handler methods
+
+- Added handler passthrough methods for:
+  - relationship service access
+  - relationship query layer access
+  - presenter formatting methods
+  - bot user retrieval
+  - internal relationship type and display name lookups
+
+- Updated all view-to-view instantiations to pass `handler` instead of `cog`
+
+- Result:
+  - Removed all direct `self.cog` references from `bot/views`
+  - Established a strict UI boundary:
+    - views interact only with handler interfaces
+  - Isolated UI layer from:
+    - cog internals
+    - service structure
+    - presenter implementation
+  - Enabled future refactoring without modifying view layer
+
+---
+
+## Step 7 Notes
+
+- Handlers currently delegate to cog public methods (bridge layer)
+- Business logic still resides in:
+  - `RelationshipCog`
+  - `AdminCog`
+- No logic was moved into handlers during this step
+  → this step focuses on boundary enforcement only
+
+- Handler layer now acts as:
+  - facade over services, queries, presenter, and bot access
+  - controlled API surface for UI interactions
+
+---
+
+## Step 7 Fixes
+
+- Added missing handler passthroughs for:
+  - relationship service access (`get_relationship_display_name`, `get_user_display_name`, etc.)
+  - relationship query mapping (`to_relationship_record_views`)
+  - presenter formatting (`slice_relationship_page`, `build_relationship_view_entry_lines`)
+  - bot user lookup (`get_user`)
+
+- Corrected remaining direct access patterns:
+  - `self.cog.relationship_service.*`
+  - `self.cog.relationship_queries.*`
+  - `self.cog.presenter.*`
+  - `self.cog.bot.*`
+
+- Ensured all nested view instantiations pass `handler` consistently
+
+---
+
 ## Current State
 
 - `AdminCog` is fully decoupled from `RelationshipCog`
@@ -279,18 +371,21 @@
   - extracted all UI/view classes into dedicated modules:
     - `bot/views/relationship_views.py`
     - `bot/views/admin_views.py`
+  - introduced handler layer for UI interaction:
+    - `bot/handlers/relationship_view_handler.py`
+    - `bot/handlers/admin_view_handler.py`
 
-- UI layer is now isolated from cog definitions:
-  - cogs no longer define Discord UI classes inline
-  - views are organized under `bot.views`
+- UI layer is now fully decoupled from cog implementations:
+  - views no longer reference `self.cog`
+  - views interact exclusively through handler interfaces
 
 - Remaining architectural gaps:
-  - views still depend on cog instances (`self.cog`)
-  - views still call protected cog methods (`_methods`)
-  - UI layer is not yet fully service/presenter-driven
+  - handlers currently delegate to cog methods (bridge layer still present)
+  - business logic is still centralized in cogs
+  - handler layer not yet fully service-driven
 
 - Next focus:
-  - decouple views from cog dependencies
-  - route UI actions through service layer instead of cog methods
-  - shift UI rendering responsibility fully into presenter layer where appropriate
-  - eliminate protected member access from views
+  - move orchestration logic from cogs into handlers
+  - route handler operations directly to service layer
+  - further reduce cog responsibilities to command entrypoints only
+  - continue isolating presenter and formatting responsibilities
