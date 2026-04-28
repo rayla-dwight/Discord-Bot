@@ -141,59 +141,6 @@ ADMIN_REQUEST_ATTRIBUTE_CHOICES: tuple[tuple[str, str], ...] = (
     ("confirmed_at", "Confirmation Time"),
 )
 
-class RelationshipCreateTypeSelect(discord.ui.Select):
-    def __init__(
-        self,
-        *,
-        cog: "RelationshipCog",
-        target_user: discord.User | discord.Member,
-        creatable_types: list[tuple[str, object]],
-    ) -> None:
-        self.cog = cog
-        self.target_user = target_user
-        options = [
-            discord.SelectOption(
-                label=str(getattr(definition, "display_name", relationship_type))[:100],
-                value=relationship_type,
-                description=f"Create a {relationship_type} request."[:100],
-            )
-            for relationship_type, definition in creatable_types[:25]
-        ]
-        super().__init__(
-            placeholder="Select relationship type...",
-            min_values=1,
-            max_values=1,
-            options=options,
-        )
-
-    async def callback(self, interaction: discord.Interaction) -> None:
-        relationship_type = self.values[0]
-        relationship_def = self.cog.relationship_service.relationship_types.get(relationship_type)
-        if relationship_def is None:
-            await interaction.response.edit_message(
-                content="That relationship type is no longer available. Please try again.",
-                view=None,
-            )
-            return
-
-        if relationship_def.reverse_type == relationship_type:
-            await self.cog._create_relationship_request(
-                interaction=interaction,
-                user=self.target_user,
-                relationship_type=relationship_type,
-            )
-            return
-
-        await interaction.response.edit_message(
-            content=f"Choose your role for `{self.cog.relationship_service.get_relationship_display_name(relationship_type)}` with <@{self.target_user.id}>:",
-            view=RelationshipCreateRoleSelectView(
-                cog=self.cog,
-                target_user=self.target_user,
-                relationship_type=relationship_type,
-            ),
-        )
-
-
 class RelationshipCreateTypeSelectView(discord.ui.View):
     def __init__(
         self,
