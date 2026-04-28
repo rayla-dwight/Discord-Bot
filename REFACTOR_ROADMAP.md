@@ -224,10 +224,72 @@ Remove response formatting, embed construction, and display-line generation from
 
 ---
 
+### 8. Convert handler layer from cog bridge to orchestration boundary
+**Status:** [ ] Planned
+
+- [ ] Move view-facing orchestration out of cog wrapper methods and into handlers
+- [ ] Let handlers call services, query services, presenters, and bot helpers directly where appropriate
+- [ ] Reduce public cog handler methods that only delegate to existing private methods
+- [ ] Keep cogs responsible for slash commands and top-level interaction entrypoints
+- [ ] Preserve all existing behavior and interaction flows
+
+#### Notes
+- Handlers currently act as a bridge:
+  - View → Handler → Cog → Services/Presenter
+- This step begins shifting toward:
+  - View → Handler → Services/Presenter
+- Do not split cogs yet during this step
+
+#### Result
+- Handlers become meaningful orchestration objects
+- Cogs become thinner
+- Future cog splitting becomes safer and less tangled
+
+---
+
+### 9. Consolidate shared Discord response helpers
+**Status:** [ ] Planned
+
+- [ ] Centralize ephemeral response helpers used by admin and relationship flows
+- [ ] Review `_send_ephemeral` / `_send_ephemeral_chunked` duplication
+- [ ] Move generic response helpers into a shared utility or response service if appropriate
+- [ ] Keep Discord response formatting out of domain services
+
+#### Notes
+- This should stay Discord/UI-layer focused
+- Do not move domain logic into response helpers
+
+#### Result
+- Less duplicate interaction-response code
+- Cleaner handler and cog methods
+- Shared response behavior becomes easier to maintain
+
+---
+
+### 10. Audit remaining cog responsibilities before splitting
+**Status:** [ ] Planned
+
+- [ ] Identify which methods in `admin_cog.py` are command entrypoints
+- [ ] Identify which methods are relationship moderation workflows
+- [ ] Identify which methods now belong in handlers/services/presenters
+- [ ] Identify dead or duplicate helpers left behind after Steps 6–9
+- [ ] Build a method migration map before physically splitting files
+
+#### Notes
+- This is a planning/audit step before the old Step 8
+- The goal is to avoid splitting messy responsibilities into multiple messy files
+
+#### Result
+- Clear map for `admin_relationship_cog.py`
+- Lower risk when splitting `admin_cog.py`
+- Better confidence that moved methods land in the right layer
+
+---
+
 ## Phase 3
 
-### 8. Split relationship moderation commands into `admin_relationship_cog.py`
-**Status:** [ ] Planned
+### 11. Split relationship moderation commands into `admin_relationship_cog.py`
+**Status:** [>] Anticipated
 
 **Purpose:**
 Remove relationship-specific moderator/admin commands from the broader `admin_cog.py` and give them their own bounded home.
@@ -245,8 +307,8 @@ Remove relationship-specific moderator/admin commands from the broader `admin_co
 
 ---
 
-### 9. Split `relationship_cog.py` by responsibility
-**Status:** [ ] Planned
+### 12. Split `relationship_cog.py` by responsibility
+**Status:** [>] Anticipated
 
 **Purpose:**
 Break the giant relationship cog into focused modules.
@@ -264,8 +326,8 @@ Break the giant relationship cog into focused modules.
 
 ---
 
-### 10. Split `relationship_service.py` by concern
-**Status:** [ ] Planned
+### 13. Split `relationship_service.py` by concern
+**Status:** [>] Anticipated
 
 **Purpose:**
 Break the oversized domain service into focused services/repositories.
@@ -287,7 +349,7 @@ Break the oversized domain service into focused services/repositories.
 
 ## Anticipated steps after Phase 3
 
-### 11. Introduce structured result objects/dataclasses
+### 14. Introduce structured result objects/dataclasses
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -305,7 +367,7 @@ Replace temporary dictionary-based service responses with typed dataclasses or r
 
 ---
 
-### 12. Centralize announcement handling
+### 15. Centralize announcement handling
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -320,7 +382,7 @@ Move relationship announcement side effects out of cogs into a dedicated announc
 
 ---
 
-### 13. Normalize shared permission/policy checks
+### 16. Normalize shared permission/policy checks
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -337,7 +399,7 @@ Centralize admin/moderator permission logic and feature flag checks.
 
 ---
 
-### 14. Refactor `main.py` into a thin composition root
+### 17. Refactor `main.py` into a thin composition root
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -356,7 +418,7 @@ Reduce `main.py` to configuration, build, bootstrap, and run orchestration.
 
 ---
 
-### 15. Move blocking DB/file work off the event loop
+### 18. Move blocking DB/file work off the event loop
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -374,7 +436,7 @@ Reduce latency and responsiveness issues caused by synchronous SQLite and file I
 
 ---
 
-### 16. Expand targeted tests around new seams
+### 19. Expand targeted tests around new seams
 **Status:** [>] Anticipated
 
 **Purpose:**
@@ -413,12 +475,15 @@ Take advantage of newly extracted services and presenters by testing them direct
 5. [x] Move formatting/embed generation into presenters
 6. [x] Move Discord UI classes into separate `views` modules
 7. [X] Replace protected view calls with public handler methods
-8. [ ] Split relationship moderation into `admin_relationship_cog.py`
-9. [ ] Split `relationship_cog.py` by responsibility
-10. [ ] Split `relationship_service.py` by concern
-11. [>] Introduce structured result objects/dataclasses
-12. [>] Centralize announcement handling
-13. [>] Normalize permission/policy checks
-14. [>] Refactor `main.py`
-15. [>] Move blocking I/O off the event loop
-16. [>] Expand targeted tests
+8. [ ] Convert handler layer from cog bridge to orchestration boundary
+9. [ ] Consolidate shared Discord response helpers
+10. [ ] Audit remaining cog responsibilities before splitting
+11. [ ] Split relationship moderation into `admin_relationship_cog.py`
+12. [ ] Split `relationship_cog.py` by responsibility
+13. [ ] Split `relationship_service.py` by concern
+14. [>] Introduce structured result objects/dataclasses
+15. [>] Centralize announcement handling
+16. [>] Normalize permission/policy checks
+17. [>] Refactor `main.py`
+18. [>] Move blocking I/O off the event loop
+19. [>] Expand targeted tests
