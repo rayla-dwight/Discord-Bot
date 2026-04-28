@@ -19,9 +19,9 @@ from discord import SelectOption
 # Utils Imports
 from bot.utils.ephemeral import send_managed_ephemeral
 
-# Cog Imports
+# Type Checking
 if TYPE_CHECKING:
-    from bot.cogs.relationship_cog import RelationshipCog
+    from bot.handlers.relationship_view_handler import RelationshipViewHandler
 
 # Constants Imports
 from bot.constants.ui import (
@@ -33,9 +33,9 @@ from bot.constants.ui import (
 
 #********** UI Classes ***********#
 class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
-    def __init__(self, *, cog: "RelationshipCog") -> None:
+    def __init__(self, *, handler: "RelationsipViewHandler") -> None:
         super().__init__()
-        self.cog = cog
+        self.handler = handler
 
         self.action = discord.ui.TextInput(
             label="Action",
@@ -313,14 +313,14 @@ class RelationshipViewPagination(discord.ui.View):
     def __init__(
         self,
         *,
-        cog: "RelationshipCog",
+        handler: "RelationshipViewHandler",
         viewer_id: int,
         rows: list[object],
         perspective_user_id: int,
         title: str,
     ) -> None:
         super().__init__(timeout=180)
-        self.cog = cog
+        self.handler = handler
         self.viewer_id = viewer_id
         self.rows = rows
         self.perspective_user_id = perspective_user_id
@@ -388,7 +388,7 @@ class RelationshipViewPagination(discord.ui.View):
     async def _ensure_owner(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id == self.viewer_id:
             return True
-        await sself.cog.send_ephemeral_response(interaction, content="Only the command invoker can use these pagination buttons.")
+        await self.cog.send_ephemeral_response(interaction, content="Only the command invoker can use these pagination buttons.")
         return False
 
     @discord.ui.button(label="Previous", style=discord.ButtonStyle.secondary)
@@ -437,8 +437,8 @@ class RelationshipViewFilterSelect(discord.ui.Select):
         await interaction.response.edit_message(embed=self.parent_view.build_embed_for_page(), view=self.parent_view)
 
 class RelationshipActionUserSelect(discord.ui.UserSelect):
-    def __init__(self, *, cog: "RelationshipCog", action: str) -> None:
-        self.cog = cog
+    def __init__(self, *, handler: "RelationshipViewHandler", action: str) -> None:
+        self.handler = handler
         self.action = action
         super().__init__(
             placeholder="Select a member...",
@@ -453,19 +453,19 @@ class RelationshipActionUserSelect(discord.ui.UserSelect):
         await self.cog.handle_relationship_action(interaction, action=self.action, user=selected_user)
 
 class RelationshipActionUserSelectView(discord.ui.View):
-    def __init__(self, *, cog: "RelationshipCog", action: str) -> None:
+    def __init__(self, *, handler: "RelationshipViewHandler", action: str) -> None:
         super().__init__(timeout=120)
-        self.add_item(RelationshipActionUserSelect(cog=cog, action=action))
+        self.add_item(RelationshipActionUserSelect(handler=handler, action=action))
 
 class RelationshipCreateTypeSelect(discord.ui.Select):
     def __init__(
         self,
         *,
-        cog: "RelationshipCog",
+        handler: "RelationshipViewHandler",
         target_user: discord.User | discord.Member,
         creatable_types: list[tuple[str, object]],
     ) -> None:
-        self.cog = cog
+        self.handler = handler
         self.target_user = target_user
         options = [
             discord.SelectOption(
@@ -513,14 +513,14 @@ class RelationshipCreateTypeSelectView(discord.ui.View):
     def __init__(
         self,
         *,
-        cog: "RelationshipCog",
+        handler: "RelationshipViewHandler",
         target_user: discord.User | discord.Member,
         creatable_types: list[tuple[str, object]],
     ) -> None:
         super().__init__(timeout=120)
         self.add_item(
             RelationshipCreateTypeSelect(
-                cog=cog,
+                handler=handler,
                 target_user=target_user,
                 creatable_types=creatable_types,
             )
@@ -530,11 +530,11 @@ class RelationshipCreateRoleSelect(discord.ui.Select):
     def __init__(
         self,
         *,
-        cog: "RelationshipCog",
+        handler: "RelationshipViewHandler",
         target_user: discord.User | discord.Member,
         relationship_type: str,
     ) -> None:
-        self.cog = cog
+        self.handler = handler
         self.target_user = target_user
         self.relationship_type = relationship_type
 
@@ -577,14 +577,14 @@ class RelationshipCreateRoleSelectView(discord.ui.View):
     def __init__(
         self,
         *,
-        cog: "RelationshipCog",
+        handler: "RelationshipViewHandler",
         target_user: discord.User | discord.Member,
         relationship_type: str,
     ) -> None:
         super().__init__(timeout=120)
         self.add_item(
             RelationshipCreateRoleSelect(
-                cog=cog,
+                handler=handler,
                 target_user=target_user,
                 relationship_type=relationship_type,
             )

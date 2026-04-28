@@ -43,6 +43,7 @@ from bot.views.relationship_views import (
     RelationshipRequestActionView,
     RelationshipViewPagination,
 )
+from bot.handlers.relationship_view_handler import RelationshipViewHandler
 
 # Constants Imports
 from bot.constants.ui import (
@@ -140,6 +141,7 @@ class RelationshipCog(commands.Cog):
         self.restart_service = restart_service
         self.presenter = RelationshipPresenter()
         self.embed_builder = EmbedBuilder()
+        self.view_handler = RelationshipViewHandler(self)
         self.relationship_queries = RelationshipQueryService(relationship_service)
         self.relationship_admin = RelationshipAdminService(
             relationship_service=relationship_service,
