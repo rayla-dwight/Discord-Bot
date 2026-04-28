@@ -224,3 +224,8 @@ class AdminRelationshipUserPicker(discord.ui.UserSelect):
             )
             return
         await self.cog._confirm_clear_relationship_history_prompt(interaction, user=selected_user)
+
+class AdminRelationshipUserPickerView(discord.ui.View):
+    def __init__(self, *, cog: "AdminCog", mode: str) -> None:
+        super().__init__(timeout=180)
+        self.add_item(AdminRelationshipUserPicker(cog=cog, mode=mode))

@@ -91,12 +91,6 @@ CONFIG_CATEGORY_MAP: dict[str, dict[str, object]] = {
     },
 }
 
-class AdminRelationshipUserPickerView(discord.ui.View):
-    def __init__(self, *, cog: "AdminCog", mode: str) -> None:
-        super().__init__(timeout=180)
-        self.add_item(AdminRelationshipUserPicker(cog=cog, mode=mode))
-
-
 class AdminRelationshipRequestUpdateView(discord.ui.View):
     def __init__(self, *, cog: "AdminCog", user: discord.abc.User) -> None:
         super().__init__(timeout=180)
