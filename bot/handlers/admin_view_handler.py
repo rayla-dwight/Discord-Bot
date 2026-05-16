@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING
 import discord
 
 from bot.utils.ephemeral import send_managed_ephemeral
+from bot.cogs.admin_config_ui import build_admin_embed, generate_admin_audit_id
+from bot.models.service_results import AdminDebugRelationshipResult
 
 if TYPE_CHECKING:
     from bot.cogs.admin_cog import AdminCog
@@ -24,7 +26,7 @@ if TYPE_CHECKING:
 class AdminViewHandler:
     """Public handler boundary for admin UI views."""
 
-    def __init__(self, cog: AdminCog) -> None:
+    def __init__(self, cog: "AdminCog") -> None:
         self.cog = cog
         self.relationship_queries = cog.relationship_queries
         self.relationship_admin_service = cog.relationship_admin_service
@@ -59,17 +61,41 @@ class AdminViewHandler:
             )
 
     async def handle_relationship_request_view(
-        self,
-        interaction: discord.Interaction,
-        *,
-        user: discord.User | None = None,
-        request_id: str | None = None,
+            self,
+            interaction: discord.Interaction,
+            *,
+            user: discord.User | None = None,
+            request_id: str | None = None,
     ) -> None:
-        await self.cog.handle_relationship_request_view(
-            interaction,
-            user=user,
+        result: AdminDebugRelationshipResult = self.relationship_admin_service.debug_relationship(
+            user_id=user.id if user is not None else None,
             request_id=request_id,
         )
+
+        if not result.allowed:
+            await self.send_ephemeral_response(
+                interaction,
+                embed=build_admin_embed(
+                    title="No Relationship Rows",
+                    description=result.reason,
+                    style="info",
+                    action="moderator.relationship.request-view",
+                    reason_code=result.reason_code,
+                    audit_id=generate_admin_audit_id(prefix="MODREQ"),
+                    next_step="Try a different user or provide a specific request ID.",
+                ),
+            )
+            return
+
+        chunks = self._chunk_message_lines(result.lines)
+
+        first = True
+        for chunk in chunks:
+            if first:
+                await self.send_ephemeral_response(interaction, content=chunk)
+                first = False
+            else:
+                await interaction.followup.send(chunk, ephemeral=True)
 
     async def handle_relationship_request_approve(
         self,
@@ -125,3 +151,23 @@ class AdminViewHandler:
 
     def guided_request_picker_options(self) -> list[discord.SelectOption]:
         return self.relationship_queries.guided_request_picker_options()
+
+    @staticmethod
+    def _chunk_message_lines(lines: list[str], max_length: int = 1800) -> list[str]:
+        chunks: list[str] = []
+        current = ""
+
+        for line in lines:
+            candidate = f"{current}\n{line}" if current else line
+
+            if len(candidate) <= max_length:
+                current = candidate
+            else:
+                if current:
+                    chunks.append(current)
+                current = line
+
+        if current:
+            chunks.append(current)
+
+        return chunks

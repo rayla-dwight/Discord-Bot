@@ -166,19 +166,6 @@ class AdminCog(commands.Cog):
             requester_is_subject=requester_is_subject,
         )
 
-    async def handle_relationship_request_view(
-            self,
-            interaction: discord.Interaction,
-            *,
-            user: discord.User | None,
-            request_id: str | None,
-    ) -> None:
-        await self._run_relationship_request_view(
-            interaction,
-            user=user,
-            request_id=request_id,
-        )
-
     async def handle_relationship_request_approve(
             self,
             interaction: discord.Interaction,
