@@ -95,14 +95,14 @@ class RelationshipViewHandler:
 
     def slice_relationship_page(
             self,
-            records,
             *,
-            page: int,
+            rows: list[object],
+            page_index: int,
             page_size: int,
-    ):
+    ) -> list[object]:
         return self.cog.presenter.slice_relationship_page(
-            records,
-            page=page,
+            rows=rows,
+            page_index=page_index,
             page_size=page_size,
         )
 

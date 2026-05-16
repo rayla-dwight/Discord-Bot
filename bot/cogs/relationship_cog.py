@@ -228,7 +228,7 @@ class RelationshipCog(commands.Cog):
         return await send_managed_ephemeral(interaction, content=content, **kwargs)
 
     async def cog_load(self) -> None:
-        self.bot.add_view(RelationshipDashboardView())
+        self.bot.add_view(RelationshipDashboardView(handler=self.view_handler))
         if self._expired_relationship_cleanup_task is None:
             self._expired_relationship_cleanup_task = asyncio.create_task(
                 self._run_periodic_expired_relationship_cleanup()
@@ -339,14 +339,14 @@ class RelationshipCog(commands.Cog):
         dashboard_message = await self._find_existing_dashboard_message(channel)
         try:
             if dashboard_message is None:
-                dashboard_message = await channel.send(embed=self.embed_builder.build_dashboard_embed(), view=RelationshipDashboardView())
+                dashboard_message = await channel.send(embed=self.embed_builder.build_dashboard_embed(), view=RelationshipDashboardView(handler=self.view_handler))
                 logger.info(
                     "Posted relationship dashboard. channel_id=%s message_id=%s",
                     getattr(channel, "id", None),
                     dashboard_message.id,
                 )
             else:
-                await dashboard_message.edit(embed=self.presenter.build_dashboard_embed(), view=RelationshipDashboardView())
+                await dashboard_message.edit(embed=self.embed_builder.build_dashboard_embed(), view=RelationshipDashboardView(handler=self.view_handler))
                 logger.info(
                     "Updated relationship dashboard. channel_id=%s message_id=%s",
                     getattr(channel, "id", None),
@@ -803,7 +803,7 @@ class RelationshipCog(commands.Cog):
     )
     async def relationship_dashboard(self, interaction: discord.Interaction) -> None:
         embed = self.presenter.build_dashboard_embed()
-        view = RelationshipDashboardView()
+        view = RelationshipDashboardView(handler=self.view_handler)
 
         if interaction.guild is None:
             await self._send_ephemeral(interaction, content="This command is only available in servers.")
@@ -930,7 +930,7 @@ class RelationshipCog(commands.Cog):
                 await self._send_ephemeral(
                     interaction,
                     content="Choose who you want to start this relationship with:",
-                    view=RelationshipActionUserSelectView(cog=self, action="create"),
+                    view=RelationshipActionUserSelectView(handler=self.view_handler, action="create"),
                 )
                 return
 
@@ -947,7 +947,7 @@ class RelationshipCog(commands.Cog):
                 interaction,
                 content=f"Choose the relationship type for <@{user.id}>:",
                 view=RelationshipCreateTypeSelectView(
-                    cog=self,
+                    handler=self.view_handler,
                     target_user=user,
                     creatable_types=creatable_types,
                 ),
@@ -1066,7 +1066,7 @@ class RelationshipCog(commands.Cog):
                 await self._send_ephemeral(
                     interaction,
                     content="Choose who you want to cancel pending requests for:",
-                    view=RelationshipActionUserSelectView(cog=self, action="cancel_request"),
+                    view=RelationshipActionUserSelectView(handler=self.view_handler, action="cancel_request"),
                 )
                 return
             decision = self.relationship_service.cancel_request_for_users(
@@ -1101,7 +1101,7 @@ class RelationshipCog(commands.Cog):
                 await self._send_ephemeral(
                     interaction,
                     content="Choose which member you want to end a relationship with:",
-                    view=RelationshipActionUserSelectView(cog=self, action="end"),
+                    view=RelationshipActionUserSelectView(handler=self.view_handler, action="end"),
                 )
                 return
             decision = self.relationship_service.end_relationship_for_users(
@@ -1159,7 +1159,7 @@ class RelationshipCog(commands.Cog):
                 else f"Relationship view for <@{target_id}>"
             )
             pagination_view = RelationshipViewPagination(
-                cog=self,
+                handler=self.view_handler,
                 viewer_id=interaction.user.id,
                 rows=rows,
                 perspective_user_id=target_id,

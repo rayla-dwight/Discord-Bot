@@ -33,7 +33,7 @@ from bot.constants.ui import (
 
 #********** UI Classes ***********#
 class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
-    def __init__(self, *, handler: "RelationsipViewHandler") -> None:
+    def __init__(self, *, handler: "RelationshipViewHandler") -> None:
         super().__init__()
         self.handler = handler
 
@@ -121,7 +121,7 @@ class RelationshipActionModal(discord.ui.Modal, title="Relationship Actions"):
 
         # Update display name cache for target user if found
         if target_user:
-            self.handler.cache_relationship_display_name(selected_user)
+            self.handler.cache_relationship_display_name(target_user)
 
         # Execute the action
         await self.handler.handle_relationship_action(
