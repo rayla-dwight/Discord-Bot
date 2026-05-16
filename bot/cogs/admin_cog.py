@@ -458,9 +458,6 @@ class AdminCog(commands.Cog):
     # -------------------------------------------------------------------------
     # Temporary helper methods -- to be replaced in future refactoring
     # -------------------------------------------------------------------------
-    def _guided_request_picker_options(self) -> list[discord.SelectOption]:
-        return self.relationship_queries.guided_request_picker_options()
-
     def _request_participant_for_action(self, request_id: str, *, role: str) -> discord.abc.User:
         return self.relationship_queries.request_participant_for_action(request_id, role=role)
 
