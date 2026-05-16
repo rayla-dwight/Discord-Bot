@@ -98,17 +98,19 @@ class RelationshipPresenter:
             record: RelationshipRecordView,
             perspective_user_id: int,
             display_names: dict[int, str],
+            relationship_display_name,
+            reverse_relationship_display_name,
     ) -> str:
         if record.subject_id == perspective_user_id:
             partner_id = record.object_id
-            relationship_label = self._relationship_display_name(record.relationship_type)
+            relationship_label = relationship_display_name(record.relationship_type)
             direction_emoji = "➡️"
         else:
             partner_id = record.subject_id
-            relationship_label = self._reverse_relationship_display_name(record.relationship_type)
+            relationship_label = reverse_relationship_display_name(record.relationship_type)
             direction_emoji = "⬅️"
 
-        created_at = self._format_timestamp(record.created_at)
+        created_at = self.format_timestamp(record.created_at)
         return (
             f"{direction_emoji} {display_names.get(partner_id, f'<@{partner_id}>')} · **{relationship_label}** · "
             f"`{record.status}` · {created_at}"

@@ -22,6 +22,7 @@ from typing import Any
 @dataclass(slots=True)
 class RelationshipRecordView:
     row_id: int | None
+    row_ids: tuple[int, ...] | None
     request_id: str | None
     initiator_id: int | None
     subject_id: int

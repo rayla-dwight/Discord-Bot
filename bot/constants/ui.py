@@ -6,6 +6,9 @@
 
 #********** TO DO **********#
 
+#********** Imports **********#
+import discord
+
 #********** UI CONSTANTS **********#
 RELATIONSHIP_VIEW_PAGE_SIZE = 8
 

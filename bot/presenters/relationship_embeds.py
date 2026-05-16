@@ -10,7 +10,12 @@
 # migrate relationship presentation/format methods
 
 #********** Imports **********#
-from solaar.ui.about.presenter import Presenter
+import discord
+
+from bot.constants.ui import EMBED_COLORS, EMOJIS
+
+#********** Discord Names **********#
+DASHBOARD_MARKER_TEXT = "relationship-dashboard-static-v1"
 
 #********** Class Definition **********#
 class EmbedBuilder:
@@ -69,12 +74,10 @@ class EmbedBuilder:
         return "\n".join(lines)
 
     def build_dashboard_embed(self) -> discord.Embed:
-        custom_dashboard_text = self._get_custom_template("RELATIONSHIP_DASHBOARD_TEXT")
-        default_dashboard_text = (
+        description = (
             f"{EMOJIS['sparkles']} Use the buttons below for quick relationship actions.\n"
             f"{EMOJIS['info']} The dashboard message is public, but every button reply is private (ephemeral)."
         )
-        description = custom_dashboard_text or default_dashboard_text
         embed = discord.Embed(
             title=f"{EMOJIS['heart']} Relationship Dashboard",
             description=description,
