@@ -166,12 +166,6 @@ class AdminCog(commands.Cog):
             requester_is_subject=requester_is_subject,
         )
 
-    def cache_relationship_display_name(self, user: discord.abc.User) -> None:
-        self.relationship_service.update_user_display_name(
-            user_id=user.id,
-            display_name=user.display_name,
-        )
-
     async def handle_relationship_request_view(
             self,
             interaction: discord.Interaction,
