@@ -237,9 +237,9 @@ class AdminRelationshipUserPicker(discord.ui.UserSelect):
         await self.handler.prompt_clear_relationship_history(interaction, user=selected_user)
 
 class AdminRelationshipUserPickerView(discord.ui.View):
-    def __init__(self, *, cog: "AdminCog", mode: str) -> None:
+    def __init__(self, *, handler: "AdminViewHandler", mode: str) -> None:
         super().__init__(timeout=180)
-        self.add_item(AdminRelationshipUserPicker(cog=cog, mode=mode))
+        self.add_item(AdminRelationshipUserPicker(handler=handler, mode=mode))
 
 class AdminRelationshipRequestUpdateView(discord.ui.View):
     def __init__(self, *, handler: "AdminViewHandler", user: discord.abc.User) -> None:
@@ -284,7 +284,7 @@ class AdminRelationshipSpecificRequestUpdateView(discord.ui.View):
         self.user = user
 
     async def _run_update(self, interaction: discord.Interaction, *, attribute: str, attribute_value: str) -> None:
-        await self.handle.handle_relationship_request_update(
+        await self.handler.handle_relationship_request_update(
             interaction=interaction,
             request_id=self.request_id,
             user=self.user,
@@ -316,7 +316,7 @@ class AdminRelationshipRequestPicker(discord.ui.Select):
     def __init__(self, *, handler: "AdminViewHandler", mode: str) -> None:
         self.handler = handler
         self.mode = mode
-        options = cog._guided_request_picker_options()
+        options = handler.guided_request_picker_options()
         if not options:
             options = [discord.SelectOption(label="No requests found", value="__none__", description="Nothing to select")]
 
@@ -349,7 +349,7 @@ class AdminRelationshipRequestPicker(discord.ui.Select):
             return
 
         if self.mode == "request_view_specific":
-            await sself.handler.handle_relationship_request_view(interaction, user=None, request_id=request_id)
+            await self.handler.handle_relationship_request_view(interaction, user=None, request_id=request_id)
             return
         if self.mode == "approve_specific":
             await self.handler.handle_relationship_request_approve(interaction, request_id=request_id, user=None)
@@ -369,6 +369,6 @@ class AdminRelationshipRequestPicker(discord.ui.Select):
         )
 
 class AdminRelationshipRequestPickerView(discord.ui.View):
-    def __init__(self, *, cog: "AdminCog", mode: str) -> None:
+    def __init__(self, *, handler: "AdminViewHandler", mode: str) -> None:
         super().__init__(timeout=180)
-        self.add_item(AdminRelationshipRequestPicker(cog=cog, mode=mode))
+        self.add_item(AdminRelationshipRequestPicker(handler=handler, mode=mode))

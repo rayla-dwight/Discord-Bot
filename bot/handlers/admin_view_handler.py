@@ -110,3 +110,6 @@ class AdminViewHandler:
             request_id,
             role=role,
         )
+
+    def guided_request_picker_options(self) -> list[discord.SelectOption]:
+        return self.cog.relationship_queries.guided_request_picker_options()
