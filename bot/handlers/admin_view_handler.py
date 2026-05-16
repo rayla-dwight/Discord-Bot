@@ -46,10 +46,17 @@ class AdminViewHandler:
         )
 
     def cache_relationship_display_names(
-        self,
-        *users: discord.abc.User | None,
+            self,
+            *users: discord.abc.User | None,
     ) -> None:
-        self.cog.cache_relationship_display_names(*users)
+        for user in users:
+            if user is None:
+                continue
+
+            self.relationship_service.update_user_display_name(
+                user_id=user.id,
+                display_name=user.display_name,
+            )
 
     async def handle_relationship_request_view(
         self,
