@@ -348,6 +348,72 @@
 
 ---
 
+## Step 7.1 – Handler/View Migration Stabilization
+
+- Performed a focused stabilization pass after the Step 7 handler-boundary migration
+- Fixed remaining migration seams that prevented reliable compile/runtime preparation
+- Confirmed the goal of this pass was stabilization only, not additional architecture migration
+
+### Patched
+
+- Added missing `row_ids` support to `RelationshipRecordView`
+  - fixes DTO construction from collapsed relationship rows
+  - supports presenter/view formatting that needs grouped row IDs
+
+- Fixed admin view constructor mismatches
+  - updated remaining admin picker/view construction from `cog=` to `handler=`
+  - aligned extracted admin views with `AdminViewHandler`
+
+- Added missing admin handler passthrough:
+  - `guided_request_picker_options()`
+
+- Fixed admin request picker wiring
+  - replaced stale direct cog picker-option access with handler access
+  - corrected migration typos in admin request update/view callbacks
+
+- Fixed relationship view migration issues
+  - corrected handler type annotation typo
+  - fixed modal display-name caching variable mismatch
+  - aligned relationship view calls with handler-owned access paths
+
+- Fixed relationship handler method signatures
+  - updated pagination slicing passthrough to match view call sites
+  - updated relationship entry-line formatting passthrough to match presenter/view expectations
+
+- Fixed presenter/embed integration seams
+  - corrected dashboard embed builder usage after presenter/embed separation
+  - removed stale/mismatched embed builder references introduced during extraction
+  - ensured dashboard embed construction routes through `EmbedBuilder`
+
+- Fixed cog-to-view construction call sites
+  - updated remaining relationship/admin cog view instantiations to pass handlers consistently
+  - reduced stale `cog=self` usage after handler migration
+
+### Verified
+
+- Local source compilation completed successfully after patches
+- Ubuntu VM staging environment was prepared far enough to confirm:
+  - repo clone works
+  - virtual environment works
+  - editable install works from `pyproject.toml`
+  - project entrypoint is `python -m bot.main`
+  - runtime configuration is environment/override-file based
+
+### Deferred Runtime Testing
+
+Runtime boot testing has not started yet.
+
+Saved next staging test step:
+1. create `runtime_overrides.local.json` on the Ubuntu VM
+2. use a test bot token and private server/channel IDs
+3. confirm `.gitignore` excludes local secrets and SQLite runtime files
+4. run:
+
+   ```bash
+   python -m compileall -q .
+
+---
+
 ## Current State
 
 - `AdminCog` is fully decoupled from `RelationshipCog`

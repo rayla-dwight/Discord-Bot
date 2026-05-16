@@ -222,6 +222,27 @@ Remove response formatting, embed construction, and display-line generation from
 - UI layer becomes safer, cleaner, and easier to decouple further
 - Foundation established for replacing cog references with handler/service/presenter injection in future steps
 
+#### 2026-05-16 Stabilization Pass
+
+After the handler boundary migration, a focused stabilization pass was completed to make the Step 7 changes compile cleanly and prepare the bot for isolated runtime testing.
+
+Patched areas:
+- corrected handler/view constructor wiring after the move from `cog=` to `handler=`
+- fixed admin request picker wiring through `AdminViewHandler`
+- added missing `guided_request_picker_options()` passthrough
+- fixed relationship view handler method signatures to match extracted view call sites
+- fixed remaining relationship/admin view typo issues from the migration
+- corrected dashboard/embed builder call paths after presenter/embed separation
+- added missing DTO support needed by relationship record formatting
+- verified local compilation after the Step 7 stabilization patches
+
+Current Step 7 status:
+- source compilation: passing locally
+- staging runtime boot: pending
+- Discord interaction flow testing: pending
+
+Runtime verification is intentionally deferred until a private staging bot/server is configured.
+
 ---
 
 ### 8. Convert handler layer from cog bridge to orchestration boundary
@@ -474,7 +495,9 @@ Take advantage of newly extracted services and presenters by testing them direct
 4. [x] Introduce relationship read models / DTOs between query layer and cog
 5. [x] Move formatting/embed generation into presenters
 6. [x] Move Discord UI classes into separate `views` modules
-7. [X] Replace protected view calls with public handler methods
+7. [x] Replace protected view calls with public handler methods
+7.1. [x] Stabilize handler/view/presenter/embed wiring after extraction
+8. [ ] Convert handler layer from cog bridge to orchestration boundary
 8. [ ] Convert handler layer from cog bridge to orchestration boundary
 9. [ ] Consolidate shared Discord response helpers
 10. [ ] Audit remaining cog responsibilities before splitting
