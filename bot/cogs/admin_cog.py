@@ -450,8 +450,6 @@ class AdminCog(commands.Cog):
     # -------------------------------------------------------------------------
     # Temporary helper methods -- to be replaced in future refactoring
     # -------------------------------------------------------------------------
-    def _request_participant_for_action(self, request_id: str, *, role: str) -> discord.abc.User:
-        return self.relationship_queries.request_participant_for_action(request_id, role=role)
 
     def _relationship_type_choices(self, *, current: str = "", creatable_only: bool = False) -> list[str]:
         query = current.lower().strip()
