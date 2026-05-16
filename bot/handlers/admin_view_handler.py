@@ -104,12 +104,12 @@ class AdminViewHandler:
         )
 
     def get_request_participant_for_action(
-        self,
-        request_id: str,
-        *,
-        role: str,
+            self,
+            request_id: str,
+            *,
+            role: str,
     ) -> discord.abc.User:
-        return self.cog.get_request_participant_for_action(
+        return self.relationship_queries.request_participant_for_action(
             request_id,
             role=role,
         )

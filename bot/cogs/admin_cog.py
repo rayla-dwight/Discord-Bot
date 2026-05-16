@@ -262,14 +262,6 @@ class AdminCog(commands.Cog):
             user=user,
         )
 
-    def get_request_participant_for_action(
-            self,
-            request_id: str,
-            *,
-            role: str,
-    ) -> discord.abc.User:
-        return self._request_participant_for_action(request_id, role=role)
-
     async def _send_ephemeral(
         self,
         interaction: discord.Interaction,
