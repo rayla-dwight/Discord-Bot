@@ -24,6 +24,9 @@ class AdminViewHandler:
 
     def __init__(self, cog: AdminCog) -> None:
         self.cog = cog
+        self.relationship_queries = cog.relationship_queries
+        self.relationship_admin_service = cog.relationship_admin_service
+        self.relationship_service = cog.relationship_service
 
     async def send_ephemeral_response(
         self,
@@ -112,4 +115,4 @@ class AdminViewHandler:
         )
 
     def guided_request_picker_options(self) -> list[discord.SelectOption]:
-        return self.cog.relationship_queries.guided_request_picker_options()
+        return self.relationship_queries.guided_request_picker_options()
