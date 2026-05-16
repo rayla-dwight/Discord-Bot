@@ -17,7 +17,7 @@ import discord
 
 from bot.utils.ephemeral import send_managed_ephemeral
 from bot.cogs.admin_config_ui import build_admin_embed, generate_admin_audit_id
-from bot.models.service_results import AdminDebugRelationshipResult
+from bot.services.relationship_admin_service import AdminDebugRelationshipResult
 
 if TYPE_CHECKING:
     from bot.cogs.admin_cog import AdminCog
