@@ -136,21 +136,6 @@ class AdminCog(commands.Cog):
         self.view_handler = AdminViewHandler(self)
         self._cooldown_state: dict[tuple[str, int], float] = {}
 
-    async def send_ephemeral_response(
-            self,
-            interaction: discord.Interaction,
-            *,
-            content: str | None = None,
-            embed: discord.Embed | None = None,
-            view: discord.ui.View | None = None,
-    ) -> None:
-        await self._send_ephemeral(
-            interaction,
-            content=content,
-            embed=embed,
-            view=view,
-        )
-
     async def handle_relationship_action(
             self,
             interaction: discord.Interaction,
@@ -185,21 +170,6 @@ class AdminCog(commands.Cog):
         self.relationship_service.update_user_display_name(
             user_id=user.id,
             display_name=user.display_name,
-        )
-
-    async def send_ephemeral_response(
-            self,
-            interaction: discord.Interaction,
-            *,
-            content: str | None = None,
-            embed: discord.Embed | None = None,
-            view: discord.ui.View | None = None,
-    ) -> None:
-        await self._send_ephemeral(
-            interaction,
-            content=content,
-            embed=embed,
-            view=view,
         )
 
     def cache_relationship_display_names(

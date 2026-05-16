@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING
 
 import discord
 
+from bot.utils.ephemeral import send_managed_ephemeral
+
 if TYPE_CHECKING:
     from bot.cogs.admin_cog import AdminCog
 
@@ -29,14 +31,14 @@ class AdminViewHandler:
         self.relationship_service = cog.relationship_service
 
     async def send_ephemeral_response(
-        self,
-        interaction: discord.Interaction,
-        *,
-        content: str | None = None,
-        embed: discord.Embed | None = None,
-        view: discord.ui.View | None = None,
+            self,
+            interaction: discord.Interaction,
+            *,
+            content: str | None = None,
+            embed: discord.Embed | None = None,
+            view: discord.ui.View | None = None,
     ) -> None:
-        await self.cog.send_ephemeral_response(
+        await send_managed_ephemeral(
             interaction,
             content=content,
             embed=embed,
