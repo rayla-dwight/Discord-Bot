@@ -1354,7 +1354,7 @@ class AdminCog(commands.Cog):
                 reason_code="GUIDED_FLOW_OPENED",
                 audit_id=audit_id,
             ),
-            view=AdminRelationshipGuideView(cog=self),
+            view=AdminRelationshipGuideView(handler=self.view_handler),
         )
 
     @relationship_group.command(name="approve", description="Approve a pending relationship request by request ID or user.")
